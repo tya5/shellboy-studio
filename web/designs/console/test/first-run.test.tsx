@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from '../../../test/mounted-render';
@@ -22,7 +23,7 @@ async function mounted(f: Awaited<ReturnType<typeof fixtureModel>>, view: 'setup
   const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), designs: [], updatePrefs: () => {}, submitToken: async () => false };
   const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
   try {
-    await step(() => render(view === 'app' ? <App context={context} /> : view === 'setup' ? <Setup context={context} /> : <Conversation model={f.model} />, host));
+    await step(() => render(view === 'app' ? <App context={context} /> : view === 'setup' ? <Setup context={context} /> : <FixtureConversation model={f.model} />, host));
     await test(host, step);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 }
@@ -333,7 +334,7 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
   const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
   const accepted = signalArrival(() => f.data.pinnedThreadIds.value.includes(pinned.thread_id)
     && f.data.archivedList.value.acceptedRows?.some(row => row.thread_id === archived.thread_id)
-    && f.model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === saved.node_id) ? true : undefined);
+    && f.model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === saved.node_id) ? true : undefined);
   try {
     await act(async () => { render(<App context={context} />, host); await accepted.promise; });
     expect(node()).not.toBeNull();
@@ -382,7 +383,7 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
       expect(node()?.textContent).toContain(saved.excerpt);
       const reply = f.db.answer(fresh);
       if (!reply.ok) throw new Error(reply.code);
-      const acceptedReplacement = signalArrival(() => f.model.longReader.value?.acceptedView.current.rows
+      const acceptedReplacement = signalArrival(() => f.model.binding.value?.longReader.value?.acceptedView.current.rows
         .some(row => row.node_id === replacement.node_id && row.excerpt === replacement.excerpt) ? true : undefined);
       try {
         await act(async () => { f.t.ok(fresh.id, reply.result); await acceptedReplacement.promise; });

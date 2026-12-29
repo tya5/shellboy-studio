@@ -75,7 +75,7 @@ describe("AppModel over the fake transport", () => {
       const initial = await first;
       reply(initial, "first", "First full");
       await firstBody.promise;
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       const observed = signalArrival(() => reader.acceptedView.current.revision === 2 ? true : undefined);
       try {
         db.historyRevisions.lead = 2;
@@ -105,16 +105,16 @@ describe("AppModel over the fake transport", () => {
   it("drops a disposed conversation window from the model and starts fresh on return", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
     try {
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       expect(reader.acceptedView.peek().rows.length).toBeGreaterThan(0);
       model.navigate({ view: "analytics" });
-      expect(model.longReader.peek()).toBeUndefined();
+      expect(model.binding.peek()?.longReader.peek()).toBeUndefined();
       expect(reader.acceptedView.peek().rows).toEqual([]);
       expect(reader.rangeItems()).toEqual([]);
       model.openThread("lead");
       await settle(t, db);
-      expect(model.longReader.peek()).not.toBe(reader);
-      expect(model.longReader.peek()?.acceptedView.peek().rows.length).toBeGreaterThan(0);
+      expect(model.binding.peek()?.longReader.peek()).not.toBe(reader);
+      expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows.length).toBeGreaterThan(0);
     } finally { model.dispose(); }
   });
 
@@ -123,7 +123,7 @@ describe("AppModel over the fake transport", () => {
       owner.history.lead = Array.from({ length: 2_000 }, (_, ordinal) => ({ node_id: `row-${ordinal}`, kind: "user_message", selection: { ordinal } }));
     }});
     try {
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       const first = model.binding.peek()!.loadBody("row-1999");
       await flush();
       const complete = t.calls("history.read").at(-1)!;
@@ -191,7 +191,7 @@ describe("AppModel over the fake transport", () => {
         await pending;
       };
       await read("detail");
-      const unpin = model.longReader.peek()!.bodies.pin(HistoryBodies.key("detail"));
+      const unpin = model.binding.peek()?.longReader.peek()!.bodies.pin(HistoryBodies.key("detail"));
       try {
         await read("cold");
         budget.setLimit(budget.usage.peek().used + 64);
@@ -204,7 +204,7 @@ describe("AppModel over the fake transport", () => {
         await read("cold");
         expect(model.binding.value?.bodyState("incoming")).toBeUndefined();
         expect(model.binding.value?.bodyState("detail")?.text).toHaveLength(256);
-      } finally { unpin(); }
+      } finally { unpin?.(); }
     } finally { model.dispose(); }
   });
 
@@ -216,7 +216,7 @@ describe("AppModel over the fake transport", () => {
     try {
       expect(t.calls("history.read")).toHaveLength(0);
       const pending = model.binding.peek()!.loadBody("manual-user");
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       await flush();
       const call = t.calls("history.read").at(-1);
       expect(call).toBeDefined();
@@ -238,7 +238,7 @@ describe("AppModel over the fake transport", () => {
       const call = t.calls("history.read").at(-1);
       expect(call).toBeDefined();
       expect(call!.args).toMatchObject({ node_id: "savedassistant" });
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       expect(reader.bodies.get("savedassistant")).toMatchObject({ loading: true, text: undefined });
       t.ok(call!.id, { node_id: "savedassistant", kind: "assistant_response", text: "successful but stale" });
       model.navigate({ view: "analytics" });
@@ -257,7 +257,7 @@ describe("AppModel over the fake transport", () => {
     }});
     try {
       await flush(8);
-      expect(model.longReader.peek()!.acceptedView.peek().rows.find(row => row.node_id === "deferred-opaque")?.items).toBeNull();
+      expect(model.binding.peek()?.longReader.peek()!.acceptedView.peek().rows.find(row => row.node_id === "deferred-opaque")?.items).toBeNull();
       expect(t.calls("history.read")).toHaveLength(0);
       expect(model.binding.value?.bodyState("deferred-opaque")).toBeUndefined();
     } finally { model.dispose(); }
@@ -273,7 +273,7 @@ describe("AppModel over the fake transport", () => {
     }});
     try {
       await flush(8);
-      const mixedRows = model.longReader.peek()!.acceptedView.peek().rows;
+      const mixedRows = model.binding.peek()!.longReader.peek()!.acceptedView.peek().rows;
       expect(mixedRows.find(row => row.node_id === "mixed-node")?.items?.map(item => item.kind)).toEqual(["text", "reasoning_unavailable"]);
       expect(t.calls("history.read")).toHaveLength(0);
       await model.binding.peek()!.loadBody("mixed-node", { kind: "typed", identity: "prose" });
@@ -288,7 +288,7 @@ describe("AppModel over the fake transport", () => {
       owner.historyRevisions.lead = 2;
     }});
     try {
-      const handle = model.handle.peek();
+      const handle = model.binding.peek()?.handle;
       const pending = model.binding.peek()!.loadBody("body-node");
       await flush();
       const call = t.calls("history.read").at(-1);
@@ -301,8 +301,8 @@ describe("AppModel over the fake transport", () => {
       expect(visible.value).toBe("saved body");
       t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "i2.0", capabilities: ["history.window"] } } });
       await flush(8);
-      expect(model.handle.peek()).toBe(handle);
-      expect(model.longReader.peek()?.acceptedView.peek().rows.some(row => row.node_id === "body-node")).toBe(true);
+      expect(model.binding.peek()?.handle).toBe(handle);
+      expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows.some(row => row.node_id === "body-node")).toBe(true);
       expect(visible.value).toBeUndefined();
       expect(notifications).toContain(undefined);
       stop();
@@ -319,7 +319,7 @@ describe("AppModel over the fake transport", () => {
       await flush();
       const first = t.calls("history.read").at(-1);
       expect(first).toBeDefined();
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       const duplicate = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       expect(t.calls("history.read")).toHaveLength(1);
@@ -341,7 +341,7 @@ describe("AppModel over the fake transport", () => {
       await flush();
       const first = t.calls("history.read").at(-1);
       expect(first).toBeDefined();
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       const duplicate = model.binding.peek()!.loadBody("body-node", { kind: "typed", identity: "answer" });
       await flush();
       expect(t.calls("history.read")).toHaveLength(1);
@@ -358,8 +358,8 @@ describe("AppModel over the fake transport", () => {
 
   it("restarts the same handle, retires matching live, and rejects the old held callback", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
-    const handle = model.handle.peek();
-    const oldReader = model.longReader.peek();
+    const handle = model.binding.peek()?.handle;
+    const oldReader = model.binding.peek()?.longReader.peek();
     const matching = canonicalAttemptId(1), other = canonicalAttemptId(2);
     expect(handle).toBeDefined();
     expect(oldReader).toBeDefined();
@@ -376,7 +376,7 @@ describe("AppModel over the fake transport", () => {
     await settle(t, db);
     expect(handle!.handoff.value.some(record => record.attemptId === matching)).toBe(false);
     expect(handle!.handoff.value.find(record => record.attemptId === other)).toBe(otherIdentity);
-    const healthyRef = model.longReader.peek()!.acceptedView.peek();
+    const healthyRef = model.binding.peek()!.longReader.peek()!.acceptedView.peek();
     expect(healthyRef.displayPlan?.entries.filter(entry => entry.item.source.nodeId === "saved-a1")).toHaveLength(1);
 
     db.historyRevisions.lead = 3;
@@ -404,8 +404,8 @@ describe("AppModel over the fake transport", () => {
       }
     };
     await drainRequiredReplies();
-    const newReader = model.longReader.peek();
-    expect(model.handle.peek()).toBe(handle);
+    const newReader = model.binding.peek()?.longReader.peek();
+    expect(model.binding.peek()?.handle).toBe(handle);
     expect(newReader).toBeDefined();
     expect(newReader!.acceptedView.isCurrent(newReader!.acceptedView.peek())).toBe(true);
     expect(newReader!.acceptedView.peek().rows.some(row => row.node_id === "saved-a1")).toBe(true);
@@ -429,7 +429,7 @@ describe("AppModel over the fake transport", () => {
     db.historyRevisions.lead = 4;
     t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     await drainRequiredReplies();
-    const retirementReader = model.longReader.peek()!;
+    const retirementReader = model.binding.peek()?.longReader.peek()!;
     const retirementRef = retirementReader.acceptedView.peek();
     const publicationState = {
       reader: retirementReader,
@@ -443,7 +443,7 @@ describe("AppModel over the fake transport", () => {
     expect(savedRows).toHaveLength(1);
     expect(savedRows[0]!.provenance?.attempt_id).toBe(newMatching);
     expect(retirementReader.acceptedView.isCurrent(retirementRef)).toBe(true);
-    expect(publicationState.reader).toBe(model.longReader.peek());
+    expect(publicationState.reader).toBe(model.binding.peek()?.longReader.peek());
     expect(typeof publicationState.following).toBe("boolean");
     expect(typeof publicationState.historyTick).toBe("number");
     expect(publicationState.acceptedRevision).toBe(4);
@@ -456,7 +456,7 @@ describe("AppModel over the fake transport", () => {
     const oldResult = db.answer(held!);
     if (oldResult.ok) t.ok(held!.id, oldResult.result);
     await flush();
-    expect(model.longReader.peek()).toBe(retirementReader);
+    expect(model.binding.peek()?.longReader.peek()).toBe(retirementReader);
     expect(retirementReader.acceptedView.peek()).toBe(afterHealthyRef);
     expect(handle!.handoff.value.find(record => record.attemptId === other)).toBe(postRestartIdentity);
     model.dispose();
@@ -477,14 +477,14 @@ describe("AppModel over the fake transport", () => {
       db.work.lead = [{ kind: "shell", id, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running" }];
       db.outputs[id] = "Initial output";
     } });
-    const close = model.watchOutput(id);
+    const close = model.binding.peek()!.shellActivity.watchOutput(id);
     const hint = () => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
     try {
       await settle(t, db);
       db.outputs[id] = "Output while watched";
       hint();
       await settle(t, db);
-      expect(model.outputs.value.get(id)?.text).toBe("Output while watched");
+      expect(model.binding.value?.shellActivity.outputs.value.get(id)?.text).toBe("Output while watched");
 
       close();
       const before = t.calls("shell.read").length;
@@ -498,16 +498,16 @@ describe("AppModel over the fake transport", () => {
   it("shares pressure and pins between shell output and the send adoption owner", async () => {
     const { model, data, t, db } = await fixtureModel();
     const budget = data.retainedBudget;
-    const close = model.watchOutput("exec-1");
+    const close = model.binding.peek()!.shellActivity.watchOutput("exec-1");
     try {
       await settle(t, db);
-      expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
+      expect(model.binding.value?.shellActivity.outputs.value.get("exec-1")?.text).toContain("12 passed");
       const withOutput = budget.usage.peek().pinned;
       close();
       expect(budget.usage.peek().pinned).toBeLessThan(withOutput);
-      expect(model.outputs.value.get("exec-1")?.text).toContain("12 passed");
+      expect(model.binding.value?.shellActivity.outputs.value.get("exec-1")?.text).toContain("12 passed");
       budget.setLimit(budget.usage.peek().pinned);
-      expect(model.outputs.value.has("exec-1")).toBe(false);
+      expect(model.binding.value?.shellActivity.outputs.value.has("exec-1")).toBe(false);
       expect(await model.send(model.binding.peek(), "held by the send owner")).toBe(false);
       expect(t.calls("message.send")).toHaveLength(0);
       const before = budget.usage.peek().pinned;
@@ -683,7 +683,7 @@ describe("AppModel over the fake transport", () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"] });
     try {
       const calls = () => t.calls("history.window").filter(call => (call.args as { thread_id?: string }).thread_id === "lead").length;
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       expect(reader.status.peek()).toBe("ready");
       const rows = reader.acceptedView.peek().rows.map(row => row.node_id);
       expect(rows.length).toBeGreaterThan(0);
@@ -693,8 +693,8 @@ describe("AppModel over the fake transport", () => {
       expect(reader.acceptedView.peek().disposed).toBe(true);
       model.openThread("lead");
       await settle(t, db);
-      expect(model.longReader.peek()).not.toBe(reader);
-      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(rows);
+      expect(model.binding.peek()?.longReader.peek()).not.toBe(reader);
+      expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(rows);
       expect(calls()).toBe(before);
       model.openThread("broken");
       await settle(t, db);
@@ -712,7 +712,7 @@ describe("AppModel over the fake transport", () => {
       owner.history.lead = [{ node_id: "before-hint", kind: "user_message", selection: { ordinal: 0 } }];
     }});
     try {
-      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint"]);
+      expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint"]);
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await flush();
       const pending = t.calls("history.window").find(call => !db.answered.has(call.id));
@@ -724,13 +724,13 @@ describe("AppModel over the fake transport", () => {
       db.history.lead!.push({ node_id: "after-hint", kind: "user_message", selection: { ordinal: 1 } });
       const answer = db.answer.bind(db);
       db.answer = call => {
-        if (call.command === "history.window") expect(model.longReader.peek()?.acceptedView.peek().rows).toEqual([]);
+        if (call.command === "history.window") expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows).toEqual([]);
         return answer(call);
       };
       model.openThread("lead");
       await settle(t, db);
       expect(t.calls("history.window").length).toBeGreaterThan(before);
-      expect(model.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint", "after-hint"]);
+      expect(model.binding.peek()?.longReader.peek()?.acceptedView.peek().rows.map(row => row.node_id)).toEqual(["before-hint", "after-hint"]);
     } finally { model.dispose(); }
   });
 
@@ -739,7 +739,7 @@ describe("AppModel over the fake transport", () => {
       owner.history.lead = Array.from({ length: 400 }, (_, ordinal) => ({ node_id: `row-${ordinal}`, kind: "user_message", selection: { ordinal } }));
     }});
     try {
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       reader.view(0, 600, false);
       reader.requestOlder();
       await flush();
@@ -751,7 +751,7 @@ describe("AppModel over the fake transport", () => {
       const calls = t.calls("history.window").length;
       model.openThread("lead");
       await settle(t, db);
-      const warm = model.longReader.peek()!;
+      const warm = model.binding.peek()?.longReader.peek()!;
       expect(warm.following.peek()).toBe(false);
       expect(warm.isLoaded(300)).toBe(true);
       expect(t.calls("history.window")).toHaveLength(calls);
@@ -785,7 +785,7 @@ describe("AppModel over the fake transport", () => {
     const { model, t } = await fixtureModel();
     t.push({ t: "live", thread_id: "lead", attempt_id: "a1", gap: false, deltas: [{ offset: 0, reasoning: false, text: "partial" }] });
     await flush();
-    expect(model.handle.value!.preview.value).toMatchObject({ kind: "live", text: "partial", attemptId: "a1" });
+    expect(model.binding.value?.handle!.preview.value).toMatchObject({ kind: "live", text: "partial", attemptId: "a1" });
   });
 
   it("opens a different conversation even while display pins use the budget", async () => {
@@ -801,21 +801,21 @@ describe("AppModel over the fake transport", () => {
       try { t.ok(detail.id, db.details.broken); await published; }
       finally { stop?.(); }
       expect(model.selectedId.value).toBe("broken");
-      expect(model.handle.value?.threadId).toBe("broken");
+      expect(model.binding.value?.handle?.threadId).toBe("broken");
       expect(model.surface.value).toMatchObject({ kind: "admitted", error: undefined });
     } finally { model.dispose(); }
   });
 
   it("switching Thread cancels the old one's current-window reads and closing a step cancels its output read", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["history.window"] });
-    const stop = model.watchOutput("exec-1");
+    const stop = model.binding.peek()!.shellActivity.watchOutput("exec-1");
     await flush();
     const read = t.calls("shell.read").at(-1)!;
     stop();
     await flush();
     expect(t.cancels()).toContain(read.id);
     db.answered.add(read.id);
-    expect(model.outputs.value.has("exec-1")).toBe(false);
+    expect(model.binding.value?.shellActivity.outputs.value.has("exec-1")).toBe(false);
     model.openThread("broken");
     await flush();
     // Detail and sidebar reads may fill the link before the queued window read.
@@ -868,16 +868,16 @@ describe("per-thread reply duties", () => {
 
 it("output first load is loading, unchanged refresh is silent and real changes still replace", async () => {
   const { model, t, db } = await fixtureModel();
-  const stop = model.watchOutput("exec-1"); await flush();
-  expect(model.outputs.peek().get("exec-1")?.loading).toBe(true);
+  const stop = model.binding.peek()!.shellActivity.watchOutput("exec-1"); await flush();
+  expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")?.loading).toBe(true);
   let read = t.calls("shell.read").at(-1)!; db.answered.add(read.id); t.ok(read.id, { execution_id: "exec-1", text: "" }); await flush();
-  const saved = model.outputs.peek().get("exec-1");
+  const saved = model.binding.peek()?.shellActivity.outputs.peek().get("exec-1");
   stop();
-  const refresh = model.watchOutput("exec-1"); await flush(); expect(model.outputs.peek().get("exec-1")).toBe(saved);
-  refresh(); await flush(); expect(model.outputs.peek().get("exec-1")).toBe(saved);
-  const next = model.watchOutput("exec-1"); await flush(); read = t.calls("shell.read").at(-1)!; db.answered.add(read.id);
+  const refresh = model.binding.peek()!.shellActivity.watchOutput("exec-1"); await flush(); expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")).toBe(saved);
+  refresh(); await flush(); expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")).toBe(saved);
+  const next = model.binding.peek()!.shellActivity.watchOutput("exec-1"); await flush(); read = t.calls("shell.read").at(-1)!; db.answered.add(read.id);
   t.ok(read.id, { execution_id: "exec-1", text: "new synthetic output" }); await flush();
-  expect(model.outputs.peek().get("exec-1")?.text).toBe("new synthetic output"); expect(model.outputs.peek().get("exec-1")).not.toBe(saved);
+  expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")?.text).toBe("new synthetic output"); expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")).not.toBe(saved);
   next(); stop(); model.dispose();
 });
 
@@ -886,8 +886,8 @@ it("reads only the watched execution on an owner shell output position", async (
   const execution = (call: ReturnType<typeof t.calls>[number]) => (call.args as { execution_id?: string }).execution_id;
   const watched = (call: ReturnType<typeof t.calls>[number]) => execution(call) === "exec-1";
   const initial = t.request("shell.read", watched);
-  const close = model.watchOutput("exec-1");
-  const published = (text: string) => signalArrival(() => model.outputs.value.get("exec-1")?.text === text ? true : undefined);
+  const close = model.binding.peek()!.shellActivity.watchOutput("exec-1");
+  const published = (text: string) => signalArrival(() => model.binding.value?.shellActivity.outputs.value.get("exec-1")?.text === text ? true : undefined);
   const before = published("Before"), after = published("After");
   try {
     const first = await initial;
@@ -913,7 +913,7 @@ it("reads only the watched execution on an owner shell output position", async (
 it("reuses owner-confirmed complete output until a cold result is evicted", async () => {
   const { model, data, t, db } = await fixtureModel();
   const budget = data.retainedBudget;
-  const open = () => model.watchOutput("exec-1");
+  const open = () => model.binding.peek()!.shellActivity.watchOutput("exec-1");
   const close = open();
   try {
     await flush();
@@ -925,11 +925,11 @@ it("reuses owner-confirmed complete output until a cold result is evicted", asyn
     const before = t.calls("shell.read").length;
     const reopen = open();
     await flush();
-    expect(model.outputs.peek().get("exec-1")?.text).toBe("completed owner output");
+    expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")?.text).toBe("completed owner output");
     expect(t.calls("shell.read")).toHaveLength(before);
     reopen();
     budget.setLimit(budget.usage.peek().pinned);
-    expect(model.outputs.peek().has("exec-1")).toBe(false);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().has("exec-1")).toBe(false);
     budget.setLimit(64 * 1024 * 1024);
     const cold = open();
     await flush();
@@ -950,14 +950,14 @@ it("reads watched shell output past pressure and the old eight-page cap", async 
     };
   });
   const initial = dispatch();
-  const stop = model.watchOutput("exec-1");
+  const stop = model.binding.peek()!.shellActivity.watchOutput("exec-1");
   let unobserve: (() => void) | undefined;
   try {
     let call = await initial;
     const chunks = ["a".repeat(256), "b".repeat(512), ...Array.from({ length: 10 }, (_, i) => String(i))];
     const accepted = new Promise<void>(resolve => {
       unobserve = effect(() => {
-        if (model.outputs.value.get("exec-1")?.text === chunks.join("")) resolve();
+        if (model.binding.value?.shellActivity.outputs.value.get("exec-1")?.text === chunks.join("")) resolve();
       });
     });
     for (let i = 0; i < chunks.length; i++) {
@@ -969,13 +969,13 @@ it("reads watched shell output past pressure and the old eight-page cap", async 
     }
     await accepted;
     stop();
-    expect(model.outputs.peek().has("exec-1")).toBe(false);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().has("exec-1")).toBe(false);
   } finally { unobserve?.(); stop(); model.dispose(); }
 });
 
 it("restarts watched shell output on the same handle's live epoch change before the held reply", async () => {
   const { model, data, t } = await fixtureModel();
-  const handle = model.handle.peek()!;
+  const handle = model.binding.peek()?.handle!;
   const epoch = handle.liveEpoch();
   const tick = handle.historyTick.peek();
   const budget = data.retainedBudget;
@@ -986,14 +986,14 @@ it("restarts watched shell output on the same handle's live epoch change before 
     };
   });
   const first = dispatch();
-  const stop = model.watchOutput("exec-1");
+  const stop = model.binding.peek()!.shellActivity.watchOutput("exec-1");
   let unobserve: (() => void) | undefined;
   try {
     const held = await first;
     const successor = dispatch();
     // Terminal dedup pressure advances the live epoch without a History or placement hint.
     t.push({ t: "attempt_end", thread_id: handle.threadId, attempt_id: canonicalAttemptId(99), outcome: "not_adopted", seq: 1 });
-    expect(model.handle.peek()).toBe(handle);
+    expect(model.binding.peek()?.handle).toBe(handle);
     expect(handle.liveEpoch()).toBe(epoch + 1);
     expect(handle.historyTick.peek()).toBe(tick);
     const next = await successor;
@@ -1002,17 +1002,17 @@ it("restarts watched shell output on the same handle's live epoch change before 
     const published: string[] = [];
     const accepted = new Promise<void>(resolve => {
       unobserve = effect(() => {
-        const output = model.outputs.value.get("exec-1");
+        const output = model.binding.value?.shellActivity.outputs.value.get("exec-1");
         if (output && !output.loading) published.push(output.text);
         if (output?.text === "current output") resolve();
       });
     });
     t.ok(held.id, { execution_id: "exec-1", text: "retired", output_complete: true });
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "", loading: true });
+    expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")).toMatchObject({ text: "", loading: true });
     t.ok(next.id, { execution_id: "exec-1", text: "current output", output_complete: true });
     await accepted;
     expect(published).toEqual(["current output"]);
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "current output", loading: false, error: undefined });
+    expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")).toMatchObject({ text: "current output", loading: false, error: undefined });
   } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
 });
 
@@ -1035,25 +1035,25 @@ it("publishes the final shell charge and output together before a budget observe
   let unobserve: (() => void) | undefined;
   try {
     const single = dispatch();
-    stop = model.watchOutput(id);
+    stop = model.binding.peek()!.shellActivity.watchOutput(id);
     const singlePage = await single;
     const published = new Promise<void>(resolve => {
-      unobserve = effect(() => { if (model.outputs.value.get(id)?.text === text) resolve(); });
+      unobserve = effect(() => { if (model.binding.value?.shellActivity.outputs.value.get(id)?.text === text) resolve(); });
     });
     t.ok(singlePage.id, { execution_id: id, text, segments: [
       { stream: "stderr", start_byte: 0, end_byte: 2 }, { stream: "stderr", start_byte: 5, end_byte: 8 },
     ], output_complete: true });
     await published;
-    expect(model.outputs.peek().get(id)).toEqual(output);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().get(id)).toEqual(output);
     const singleCharge = budget.usage.peek().pinned - baseline;
     expect(singleCharge).toBeGreaterThan(0);
     unobserve?.();
     stop();
-    expect(model.outputs.peek().has(id)).toBe(false);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().has(id)).toBe(false);
     expect(budget.usage.peek().pinned).toBe(baseline);
 
     const first = dispatch();
-    stop = model.watchOutput(id);
+    stop = model.binding.peek()!.shellActivity.watchOutput(id);
     const head = await first;
     const continuation = dispatch("tail");
     t.ok(head.id, { execution_id: id, text: "head", segments: [{ stream: "stderr", start_byte: 0, end_byte: 2 }], cursor: "tail" });
@@ -1065,14 +1065,14 @@ it("publishes the final shell charge and output together before a budget observe
         const { pinned } = budget.usage.value;
         if (closed || pinned <= staged) return;
         closed = true;
-        const output = model.outputs.peek().get(id);
+        const output = model.binding.peek()?.shellActivity.outputs.peek().get(id);
         stop?.();
         resolve({ pinned, output });
       });
     });
     t.ok(terminal.id, { execution_id: id, text: suffix, segments: [{ stream: "stderr", start_byte: 1, end_byte: 4 }], output_complete: true });
     expect(await observed).toEqual({ pinned: baseline + singleCharge, output });
-    expect(model.outputs.peek().has(id)).toBe(false);
+    expect(model.binding.peek()?.shellActivity.outputs.peek().has(id)).toBe(false);
     expect(budget.usage.peek().pinned).toBe(baseline);
   } finally { unobserve?.(); stop?.(); model.dispose(); data.stop(); }
 });
@@ -1130,8 +1130,8 @@ it("shows the named uncovered saved reply only after its bounded owner reply", a
       };
     } });
   try {
-    await signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.node_id === input.node_id)).promise;
-    const view = model.longReader.peek()!.acceptedView;
+    await signalArrival(() => model.binding.value?.longReader.value?.acceptedView.current.rows.find(row => row.node_id === input.node_id)).promise;
+    const view = model.binding.peek()!.longReader.peek()!.acceptedView;
     const writing = signalArrival(() => view.current.replyRows?.find(row => row.nodeId === replyId && row.writing));
     t.push({ t: "live", thread_id: "lead", attempt_id: attempt, reply_id: replyId,
       position: { ordinal: 1, revision: 1 }, gap: false,

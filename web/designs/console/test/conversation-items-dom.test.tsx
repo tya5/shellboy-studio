@@ -73,12 +73,12 @@ describe('flat authoritative output-item DOM contract (normalized scaffold)',()=
     const Items=await renderer();const fixture=await fixtureModel();host=document.createElement('div');document.body.append(host);
     const cached={text:'',loading:false,error:undefined};retainShellOutput(fixture.model.retainedShellOutputs, shellOutputKey('lead', 'exec-A:1'), cached);
     const tools=[item('A:1','A','tool')];
-    const paint=async(anchorKey:string)=>act(async()=>render(<Items items={tools} toolSummaries={[{anchorKey,memberKeys:['A:1'],executionIds:['exec-A:1']}]} renderHeading={()=>'Tools'} renderItem={()=><Output model={fixture.model} id="exec-A:1" command="" complete/>}/>,host!));
+    const paint=async(anchorKey:string)=>act(async()=>render(<Items items={tools} toolSummaries={[{anchorKey,memberKeys:['A:1'],executionIds:['exec-A:1']}]} renderHeading={()=>'Tools'} renderItem={()=><Output model={fixture.model} binding={fixture.model.binding.value} id="exec-A:1" command="" complete/>}/>,host!));
     try{
       await paint('before');const body=host.querySelector('[data-item-key]')!,output=host.querySelector('.log')!;
       expect(output.textContent).toBe(fixture.model.t.value('details.outputEmpty'));
       await paint('after');expect(host.querySelector('[data-item-key]')).toBe(body);expect(host.querySelector('.log')).toBe(output);
-      expect(fixture.model.outputs.value.get('exec-A:1')).toBe(cached);expect(host.textContent).not.toContain(fixture.model.t.value('details.outputLoading'));
+      expect(fixture.model.binding.value?.shellActivity.outputs.value.get('exec-A:1')).toBe(cached);expect(host.textContent).not.toContain(fixture.model.t.value('details.outputLoading'));
     }finally{fixture.model.dispose();fixture.data.stop();}
   });
 

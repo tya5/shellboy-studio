@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
-import { Cancel, type Operations, type ShellboyData, type ThreadHandle } from "../../data/src";
+import { Cancel, type Operations, type ShellboyData } from "../../data/src";
 import type { Route } from "./route";
-import { type ConversationWindow } from "./window";
+import type { ConversationBinding } from "./conversation-binding";
 
 export interface HistoryViewportRange {
   readonly revision: number;
@@ -20,16 +20,16 @@ const empty: ReadonlyMap<string, RowMark> = new Map();
  * else empties it, so a scroll, a new cut or a lost link does not take a mark away (Studio issue 632).
  */
 export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, route: ReadonlySignal<Route>,
-  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>) {
+  binding: ReadonlySignal<ConversationBinding | undefined>) {
   const changed = signal(0);
   const held = signal<{ scope: string; marks: ReadonlyMap<string, HeldMark> }>();
   // The marks belong to a Thread of one data directory; another instance of it is the same history.
   const scope = computed(() => {
-    const thread = handle.value;
+    const thread = binding.value?.handle;
     return route.value.view === "conversation" && thread ? JSON.stringify([data.ownerDataDir.value, thread.threadId]) : undefined;
   });
   const demand = computed(() => {
-    const win = reader.value;
+    const win = binding.value?.longReader.value;
     const key = scope.value;
     if (!win || !key || data.connection.value !== "open") return undefined;
     const cut = win.acceptedView.current;
@@ -39,14 +39,14 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     return JSON.stringify([key, cut.epoch, changed.value, visible.demand]);
   });
   const unsubscribe = data.link.subscribe(event => {
-    const thread = handle.peek();
+    const thread = binding.peek()?.handle;
     if (!scope.peek() || !thread || event.kind !== "frame") return;
     const frame = event.frame;
     if (frame.t === "resync" || (frame.t === "changed" && frame.thread_ids.includes(thread.threadId))) changed.value++;
   });
   const stop = effect(() => {
     const request = demand.value;
-    const thread = handle.peek(), key = scope.peek();
+    const thread = binding.peek()?.handle, key = scope.peek();
     if (!key || !request || !thread) return;
     const [, , , { revision, first, last, owners }] = JSON.parse(request) as [string, number, number, HistoryViewportRange];
     const cancel = new Cancel();
@@ -64,7 +64,7 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
       }
       // Rows this answer covers take its marks; another row keeps its own while it is in the accepted window of this path.
       const covered = new Set(owners.map(row => row.rowKey));
-      const accepted = reader.peek()?.acceptedView.peek().range;
+      const accepted = binding.peek()?.longReader.peek()?.acceptedView.peek().range;
       const prior = held.peek();
       const marks = new Map<string, HeldMark>();
       if (prior?.scope === key && accepted) for (const [rowKey, mark] of prior.marks) {

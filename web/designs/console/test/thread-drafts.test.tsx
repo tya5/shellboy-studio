@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import "@preact/signals";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
@@ -14,12 +15,12 @@ it("restores a Thread's draft on return without submitting it from another Threa
   } });
   const host = document.createElement("div");
   document.body.append(host);
-  const area = () => host.querySelector<HTMLTextAreaElement>("#composer")!;
+  const area = () => host.querySelector<HTMLTextAreaElement>("[data-conversation-composer]")!;
   const type = (text: string) => { area().value = text; area().dispatchEvent(new Event("input", { bubbles: true })); };
   const enter = () => area().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   const open = (threadId: string) => act(async () => { model.navigate({ view: "conversation", threadId }); await settle(t, db); });
   try {
-    await act(async () => { render(<Conversation model={model} />, host); await settle(t, db); });
+    await act(async () => { render(<FixtureConversation model={model} />, host); await settle(t, db); });
     act(() => type("Only for A"));
     await open("b");
     expect(area().value).toBe("");

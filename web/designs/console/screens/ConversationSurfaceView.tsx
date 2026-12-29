@@ -79,7 +79,7 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
     {...(opener.slot === "header" ? { placement: "phone-header" as const } : {})} />;
 }
 
-type Reader = NonNullable<AppModel["longReader"]["value"]>;
+type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
 export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
   panel, panelView, panelCollapsed, panelBounds, resizePanel, sheetLabel, focusSheetClose,

@@ -1,3 +1,4 @@
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import { WINDOW_NODES } from "../../../ui-core/src/window";
 import { ViewportPlanner, type ViewportCut } from "../../../ui-core/src/viewport-planner";
 // @vitest-environment happy-dom
@@ -81,7 +82,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
   const accepted = details("lead", { title: "Lead" });
   const unexpected = () => { throw new Error("panel navigation must not use I/O"); };
   const model: Parameters<typeof ThreadSettingsPanel>[0]["model"] = {
-    t: signal(t), lang: signal("en"), details: signal(accepted), handle: { peek: () => ({ threadId: "lead" }) }, connection: signal("connected"), config: { connectionKind: () => "http" },
+    t: signal(t), lang: signal("en"), details: signal(accepted), connection: signal("connected"), config: { connectionKind: () => "http" },
     data: screenData({ owner: signal({ state: "connected", info: { instance_id: "selected", protocol_version: 95, capabilities: [] } }),
       capabilities: signal([]), pathBrowse: signal("available"), availability: signal("connected"), connection: signal("open"), threadRows: signal(new Map()) }),
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
@@ -372,16 +373,16 @@ it("keeps the same status row in place when another open Thread is chosen", asyn
     db.details.lead = details("lead", { title: "Lead" });
     db.details.child = details("child", { title: "Child" });
   } });
-  const View = () => <Conversation model={f.model} panelView={useConversationPanel({ placement: "dock", admittedThread: f.model.handle.value?.threadId,
+  const View = () => <FixtureConversation model={f.model} panelView={useConversationPanel({ placement: "dock", admittedThread: f.model.binding.value?.handle?.threadId,
     requestedThread: undefined, open: noop, close: noop })} />;
   const status = () => host.querySelectorAll<HTMLElement>('[data-conversation-row="status"]');
   try {
     await act(async () => { drawMounted(<OverlayHost><View /></OverlayHost>, host); await settle(f.t, f.db); });
-    expect(f.model.handle.value?.threadId).toBe("lead");
+    expect(f.model.binding.value?.handle?.threadId).toBe("lead");
     expect(status()).toHaveLength(1);
     const row = status()[0]!;
     await act(async () => { f.model.openThread("child"); await settle(f.t, f.db); });
-    expect(f.model.handle.value?.threadId).toBe("child");
+    expect(f.model.binding.value?.handle?.threadId).toBe("child");
     expect(status()).toHaveLength(1);
     expect(status()[0]).toBe(row);
   } finally { act(() => drawMounted(null, host)); f.model.dispose(); f.data.stop(); }
@@ -425,7 +426,7 @@ it("shows the destination's saved History without a previous Thread's live text 
     };
     await deliver(destination, "tail");
     await shown("destination tail History appears", tailText);
-    const reader = f.model.longReader.value!;
+    const reader = f.model.binding.value?.longReader.value!;
     for (const ordinal of [WINDOW_NODES, 0]) {
       const earlier = f.t.request("history.window", call => {
         const args = call.args as { thread_id: string; ordinal?: number };
@@ -516,7 +517,7 @@ it("does not register a mounted Work group again when the conversation renders w
   const { model, data } = await fixtureConversation({ nodes: [{ node_id: "work-node", kind: "assistant_response",
     selection: { ordinal: 0 }, items: [{ kind: "tool_call", item_identity: "call", execution_ids: ["shell-1"] }] }] });
   try {
-    const snapshot = model.longReader.value!.acceptedView.current;
+    const snapshot = model.binding.value!.longReader.value!.acceptedView.current;
     const plan = snapshot.displayPlan!;
     const registered: (string | null)[] = [];
     let cut: ViewportCut | undefined;
@@ -546,7 +547,7 @@ it("keeps an unresolved Work member from opening the windowed group until the us
   const { model, data } = await fixtureConversation({ nodes: [{ node_id: "work-node", kind: "assistant_response",
     selection: { ordinal: 0 }, items: [{ kind: "tool_call", item_identity: "call", execution_ids: ["shell-1"] }] }] });
   try {
-    const snapshot = model.longReader.value!.acceptedView.current;
+    const snapshot = model.binding.value!.longReader.value!.acceptedView.current;
     const accepted = snapshot.displayPlan!;
     const group = accepted.workGroups[0]!;
     const plan = { ...accepted, workGroups: [{ ...group, memberKeys: [...group.memberKeys, "unresolved-member"] }] };

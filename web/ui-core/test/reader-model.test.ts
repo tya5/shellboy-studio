@@ -10,7 +10,7 @@ import { fixtureModel } from "./fixture";
 describe("the long-thread reader in the model", () => {
   it("with history.window reads by position and never lists the history", async () => {
     const { model, t } = await fixtureModel({ capabilities: ["history.window"] });
-    expect(model.longReader.value).toBeDefined();
+    expect(model.binding.value?.longReader.value).toBeDefined();
     expect(t.calls("history.window").length).toBeGreaterThan(0);
     expect(t.calls("history.list")).toHaveLength(0);
   });
@@ -24,7 +24,7 @@ describe("the long-thread reader in the model", () => {
       },
     });
     const ready = signalArrival(() => {
-      const reader = model.longReader.value;
+      const reader = model.binding.value?.longReader.value;
       return reader?.acceptedView.current.total === 4 * WINDOW_NODES ? reader : undefined;
     });
     try {
@@ -72,7 +72,7 @@ describe("the long-thread reader in the model", () => {
       },
     });
     try {
-      const reader = model.longReader.peek()!;
+      const reader = model.binding.peek()?.longReader.peek()!;
       const before = reader.acceptedView.peek();
       const callsFor = (id: string) => t.calls("message.get").filter(call => (call.args as { message_id?: string }).message_id === id);
       const onCall = t.onCall;
@@ -109,7 +109,7 @@ describe("the long-thread reader in the model", () => {
       await settle(t, db);
       model.openThread("lead");
       await settle(t, db);
-      const replacement = model.longReader.peek()!;
+      const replacement = model.binding.peek()?.longReader.peek()!;
       const readsBeforeLateInputs = callsFor(first).length;
       reader.setVisibleRequestNodes(retiredMeasurement, [first]);
       t.ok(retiredCall.id, db.messages[first]);
@@ -125,18 +125,18 @@ describe("the long-thread reader in the model", () => {
 
   it("without it the reader stays off and history is unavailable without a legacy RPC", async () => {
     const { model, t } = await fixtureModel({ capabilities: [] });
-    expect(model.longReader.value).toBeUndefined();
+    expect(model.binding.value?.longReader.value).toBeUndefined();
     expect(t.calls("history.window")).toHaveLength(0);
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
   it("resumes positional History after an away hint", async () => {
     const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
-    const ready = signalArrival(() => model.longReader.value?.acceptedView.current.rows.length ? true : undefined);
+    const ready = signalArrival(() => model.binding.value?.longReader.value?.acceptedView.current.rows.length ? true : undefined);
     try {
       await ready.promise;
       model.showView("inbox");
-      expect(model.longReader.value).toBeUndefined();
+      expect(model.binding.value?.longReader.value).toBeUndefined();
       db.history.lead!.push({ node_id: "after-away", kind: "user_message", excerpt: "after away" });
       db.historyRevisions.lead = 2;
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false,
@@ -149,7 +149,7 @@ describe("the long-thread reader in the model", () => {
       let stop: (() => void) | undefined;
       const accepted = new Promise<void>(resolve => {
         stop = effect(() => {
-          if (model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "after-away")) resolve();
+          if (model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "after-away")) resolve();
         });
       });
       try { t.ok(next.id, reply.result); await accepted; }

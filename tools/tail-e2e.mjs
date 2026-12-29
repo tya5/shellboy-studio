@@ -379,7 +379,7 @@ try {
 
   // CDP sends a real pointer click at a point currently owned by the target.
   const hitTarget = (kind, text) => {
-    const composer = document.querySelector('#composer');
+    const composer = document.querySelector('[data-conversation-composer]');
     const scope = kind === 'Send' ? composer?.closest('.composer-root') : document;
     const element = kind === 'composer' ? composer : [...(scope?.querySelectorAll('button') ?? [])].find(button =>
       (button.getAttribute('aria-label') ?? button.innerText.trim()) === kind);
@@ -410,7 +410,7 @@ try {
   };
   const send = async (text, isAnswer) => {
     await click(await waitTarget('composer'));
-    await dom(() => document.activeElement?.id === 'composer');
+    await dom(() => document.activeElement?.matches('[data-conversation-composer]'));
     await call('Input.insertText', { text });
     const point = await waitTarget('Send', text);
     const receipt = isAnswer ? { loader: documentLoader, text, isAnswer } : undefined;
@@ -536,7 +536,7 @@ try {
   thread = created.reply.response?.result?.thread_id;
   assert(thread, 'New Thread receipt must identify the Thread');
   try {
-    await dom(id => location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread);
+    await dom(id => location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('[data-conversation-composer]'), thread);
   } catch (error) {
     if (!watchdog.aborted) console.error(await evaluate(() => document.body.innerText.slice(0, 1600)));
     throw error;

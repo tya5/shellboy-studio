@@ -8,7 +8,7 @@ type PublicConversationInput={readonly idleAtPress?:boolean;readonly nodes:reado
 export async function publicConversationFixture(input:PublicConversationInput){
  const fixture=await fixtureConversation(input);
  const publish=async(next:PublicConversationInput)=>{
-  const reader=fixture.model.longReader.peek();if(!reader)throw new Error('fixture has no current conversation reader');
+  const reader=fixture.model.binding.peek()?.longReader.peek();if(!reader)throw new Error('fixture has no current conversation reader');
   fixture.db.history.lead=[...next.nodes];fixture.db.work.lead=(next.work??[]).map(item=>({...item}));
   fixture.db.historyRevisions.lead=(reader.acceptedView.peek().revision??0)+1;
   reader.changed();await settle(fixture.t,fixture.db);
@@ -18,8 +18,8 @@ export async function publicConversationFixture(input:PublicConversationInput){
  return{...fixture,publish};
 }
 export function CurrentSavedView({fixture}:{fixture:Pick<Awaited<ReturnType<typeof fixtureConversation>>, "model">}){
- const reader=fixture.model.longReader.value;
+ const reader=fixture.model.binding.value?.longReader.value;
  if(!reader)return null;
  const snapshot=reader.acceptedView.current;
- return <section data-fixture-accepted-generation={snapshot.generation}><SavedWindowContent model={fixture.model} snapshot={snapshot}/></section>;
+ return <section data-fixture-accepted-generation={snapshot.generation}><SavedWindowContent model={fixture.model} binding={fixture.model.binding.value} snapshot={snapshot}/></section>;
 }

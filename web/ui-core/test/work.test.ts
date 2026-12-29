@@ -77,8 +77,8 @@ describe("bounded conversation work", () => {
       if (response.ok) t.ok(call.id, response.result); else t.ownerError(call.id, response.code);
     }
     await flush();
-    expect(model.handle.value?.work.value.value?.items.map(item => item.kind === "message" ? item.message_id : item.id)).toEqual(["m", "other"]);
-    const accepted = model.longReader.value?.acceptedView.current;
+    expect(model.binding.value?.handle?.work.value.value?.items.map(item => item.kind === "message" ? item.message_id : item.id)).toEqual(["m", "other"]);
+    const accepted = model.binding.value?.longReader.value?.acceptedView.current;
     expect(accepted?.displayPlan?.entries.some(entry => entry.item.source.nodeId === "m")).toBe(true);
     expect(model.conversation.value.some((row) => row.type === "message" && row.text === "Delivered message")).toBe(true);
     expect(model.work.value.pending.map((r) => r.id)).toEqual(["other"]);
@@ -133,11 +133,11 @@ describe("one Work projection per Thread", () => {
     try {
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
       await settle(t, db);
-      const shellRows = model.handle.value!.panelReads.shellRows.value;
+      const shellRows = model.binding.value!.handle.panelReads.shellRows.value;
       expect(shellRows.get("a")?.started_at).toBe("2026-01-01T00:00:01Z");
       expect(model.work.value.running.map(row => [row.id, row.startedAt])).toEqual([["a", "2026-01-01T00:00:01Z"], ["b", "2026-01-01T00:00:05Z"]]);
       // The Work tab of the selected Thread reads this same result (Conversation.tsx projectInspectorActivity).
-      expect(threadWork({ read: model.handle.value!.work.value, shells: shellRows, shellSummary: "Shell execution", connected: true }).running)
+      expect(threadWork({ read: model.binding.value?.handle!.work.value, shells: shellRows, shellSummary: "Shell execution", connected: true }).running)
         .toEqual(model.work.value.running);
     } finally { model.dispose(); }
   });

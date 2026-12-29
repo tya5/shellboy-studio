@@ -19,7 +19,7 @@ async function pickerFixture() {
         : call.command === "model.list" ? { ok: true, result: { connection: "provider", api: "responses", models: ["before", "next"] } }
           : answer(call);
     } });
-  await signalArrival(() => f.model.handle.value?.savedSettings.value?.model === "before" || undefined).promise;
+  await signalArrival(() => f.model.binding.value?.handle?.savedSettings.value?.model === "before" || undefined).promise;
   f.model.openModelPicker();
   await signalArrival(() => modelChoices(f.model.modelPicker.value.connections).some(row => row.model === "next") || undefined).promise;
   return { ...f, hold: (held: boolean) => { holdDetails = held; } };
@@ -35,7 +35,7 @@ it("shows the committed thread.set answer when no re-read follows", async () => 
     const reads = t.calls("thread.get").length;
     t.ok(call.id, committed(2, "next"));
     await done;
-    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+    expect(model.binding.value?.handle?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
     expect(model.modelPicker.value.error).toBeUndefined();
     expect(t.calls("thread.get")).toHaveLength(reads);
   } finally { model.dispose(); data.stop(); }
@@ -52,7 +52,7 @@ it("sends and shows two picks in a row with no re-read in between", async () => 
       t.ok(call.id, committed(revision, pick));
       await done;
       expect(model.modelPicker.value.error).toBeUndefined();
-      expect(model.handle.value?.savedSettings.value).toMatchObject({ model: pick, detail_revision: revision });
+      expect(model.binding.value?.handle?.savedSettings.value).toMatchObject({ model: pick, detail_revision: revision });
     }
     expect(t.calls("thread.set").map(call => (call.args as { model?: string }).model)).toEqual(["next", "before"]);
     expect(t.calls("thread.get")).toHaveLength(reads);
@@ -72,15 +72,15 @@ it("keeps the committed value when an older re-read arrives after it", async () 
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     const older = await reread;
     t.ok(older.id, { ...db.details.lead!, detail_revision: 1, model: "before" });
-    await signalArrival(() => model.handle.value?.detail.value.value?.detail_revision === 1 && !model.handle.value.detail.value.loading || undefined).promise;
-    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+    await signalArrival(() => model.binding.value?.handle?.detail.value.value?.detail_revision === 1 && !model.binding.value?.handle.detail.value.loading || undefined).promise;
+    expect(model.binding.value?.handle?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
     // The matching re-read certifies the committed value again.
     hold(false);
     db.threads.lead = { ...db.threads.lead!, detail_revision: 2 };
     Object.assign(db.details.lead!, { detail_revision: 2, model: "next" });
     t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
-    await signalArrival(() => model.handle.value?.captureSavedSettings()?.isCurrent() || undefined).promise;
-    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
+    await signalArrival(() => model.binding.value?.handle?.captureSavedSettings()?.isCurrent() || undefined).promise;
+    expect(model.binding.value?.handle?.savedSettings.value).toMatchObject({ model: "next", detail_revision: 2 });
   } finally { model.dispose(); data.stop(); }
 });
 
@@ -92,12 +92,12 @@ it("awaits a pending hint's re-read before the committed value allows the next e
     const call = await first;
     t.ok(call.id, committed(2, "next"));
     await done;
-    expect(model.handle.value?.captureSavedSettings()?.isCurrent()).toBe(true);
+    expect(model.binding.value?.handle?.captureSavedSettings()?.isCurrent()).toBe(true);
     hold(true);
     const reread = t.request("thread.get", () => true);
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     const held = await reread;
-    expect(model.handle.value?.captureSavedSettings()).toBeUndefined();
+    expect(model.binding.value?.handle?.captureSavedSettings()).toBeUndefined();
     const second = t.request("thread.set", () => true);
     const next = model.selectPickerModel({ connection: "provider", model: "before" });
     expect(t.calls("thread.set")).toHaveLength(1);
@@ -108,7 +108,7 @@ it("awaits a pending hint's re-read before the committed value allows the next e
     t.ok(sent.id, committed(3, "before"));
     await next;
     expect(model.modelPicker.value.error).toBeUndefined();
-    expect(model.handle.value?.savedSettings.value).toMatchObject({ model: "before", detail_revision: 3 });
+    expect(model.binding.value?.handle?.savedSettings.value).toMatchObject({ model: "before", detail_revision: 3 });
   } finally { model.dispose(); data.stop(); }
 });
 

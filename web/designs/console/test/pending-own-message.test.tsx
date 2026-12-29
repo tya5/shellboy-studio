@@ -1,3 +1,4 @@
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import type { CallReply } from "../../../data/src/link";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -101,14 +102,14 @@ it("auto-loads one authoritative body for ordered prose leaves", async () => {
   const answer = db.answer(detail);
   if (!answer.ok) throw new Error(answer.code);
   await act(async () => { t.ok(detail.id, answer.result); });
-  const handle = model.handle.peek()!;
-  const reader = model.longReader.peek()!;
+  const handle = model.binding.peek()?.handle!;
+  const reader = model.binding.peek()?.longReader.peek()!;
   expect(handle.threadId).toBe('t');
   expect(reader.isCurrentThread(handle)).toBe(true);
   const loadBody = vi.spyOn(model.binding.peek()!, 'loadBody');
   const matchesNode = (call: HistoryReadCall) => requestedHistoryNode(call) === 'two-prose';
   const requestedBody = t.request('history.read', matchesNode);
-  await act(async () => { render(<OrderedHistory model={model} handle={handle} win={reader} t={model.t.value} />, host); });
+  await act(async () => { render(<OrderedHistory model={model} binding={model.binding.value!} win={reader} t={model.t.value} />, host); });
   const read = await requestedBody;
   act(() => {});
   const prose = () => [...host.querySelectorAll('[data-node="two-prose"] .message-markdown')]
@@ -239,7 +240,7 @@ it.each(["unsent", "Core admission"] as const)("a %s replay failure leaves Check
  const callLink = data.link.call.bind(data.link);
  const spy = vi.spyOn(data.link, "call");
  try {
-  act(() => render(<Conversation model={model} panelCollapsed />, host));
+  act(() => render(<FixtureConversation model={model} panelCollapsed />, host));
   const original = t.request("message.send", call => (call.args as { text: string }).text === text);
   const sent = model.send(model.binding.peek(), text);
   const first = await original;
@@ -295,7 +296,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
-  const composer=host.querySelector<HTMLTextAreaElement>('#composer')!;
+  const composer=host.querySelector<HTMLTextAreaElement>('[data-conversation-composer]')!;
   await act(async()=>{composer.value='Own submitted message';composer.dispatchEvent(new Event('input',{bubbles:true}));});
   await act(async()=>{composer.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush(8);});
   expect(pendingOf(f.model)).toBeDefined();
@@ -384,7 +385,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   return this.matches('.conversation-height-token, [data-viewport-key]') ? new DOMRect(rect.x, rect.y, rect.width, 40) : rect;
  };
  try {
-  await act(async () => { render(<Conversation model={f.model} panelCollapsed/>,host); await settle(f.t,f.db); });
+  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed/>,host); await settle(f.t,f.db); });
   const box=host.querySelector<HTMLElement>('.scroll-frame > .scroll')!;
   const rect=box.getBoundingClientRect();
   box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect=()=>new DOMRect(rect.x, -box.scrollTop, rect.width, rect.height);
@@ -394,7 +395,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    box.dispatchEvent(new WheelEvent('wheel',{deltaY:-800,bubbles:true}));
    box.scrollTop=1; box.dispatchEvent(new Event('scroll')); await flush();
   });
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   expect(win.following.peek()).toBe(false);
   expect(host.querySelector('[data-node="old-200"]')).toBeNull();
   const windowReads = f.t.calls('history.window').length;
@@ -425,8 +426,8 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   if (outcome==='scope ended') await act(async () => {
    f.model.openThread('lead');
    await settle(f.t,f.db);
-   expect(f.model.longReader.peek()?.following.peek()).toBe(false);
-   f.model.longReader.peek()?.jumpToEnd();
+   expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
+   f.model.binding.peek()?.longReader.peek()?.jumpToEnd();
    await settle(f.t,f.db);
   });
   else {
@@ -515,7 +516,7 @@ it('the mounted composer sends once in a Thread whose send is held and sends in 
  const enter=()=>host.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
  const sendButton=()=>host.querySelector<HTMLButtonElement>(`button[aria-label="${f.model.t.peek()('composer.send')}"]`)!;
  try{
-  await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
+  await act(async()=>{render(<FixtureConversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
   await act(async()=>{type('In lead');enter();enter();await flush(8);});
   const held=f.t.calls('message.send');expect(held.map(call=>call.args)).toMatchObject([{thread_id:'lead',text:'In lead'}]);
   f.db.answered.add(held[0]!.id);
@@ -531,7 +532,7 @@ it('reserves eight entries and UTF-8 bytes before dispatch without evicting ackn
  try{
   for(let i=0;i<8;i++){
    const sending=f.model.send(f.model.binding.peek(), `Accepted ${i}`);await flush(4);const call=f.t.calls('message.send').at(-1)!;
-   f.t.ok(call.id,{message_id:`saved-${i}`,thread_id:f.model.handle.peek()!.threadId});expect(await sending).toBe(true);
+   f.t.ok(call.id,{message_id:`saved-${i}`,thread_id:f.model.binding.peek()?.handle!.threadId});expect(await sending).toBe(true);
    expect(pendingOf(f.model)).toBeUndefined();expect(f.model.acceptedSends.peek()).toHaveLength(i+1);
   }
   expect(await f.model.send(f.model.binding.peek(), 'Ninth draft')).toBe(false);expect(f.t.calls('message.send')).toHaveLength(8);
@@ -601,7 +602,7 @@ for (const renderMode of ['app','ordered'] as const) it(`actual own cohort diffe
  const sendAndAck=async(text:string,id:string)=>{const area=host.querySelector<HTMLTextAreaElement>('textarea');if(renderMode==='app'){area!.value=text;area!.dispatchEvent(new Event('input',{bubbles:true}));area!.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await flush();}else{const sent=f.model.send(f.model.binding.peek(), text);await flush();expect(pendingOf(f.model)?.text).toBe(text);void sent;}const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);await act(async()=>{f.t.ok(call.id,{message_id:id,thread_id:'t'});await flush(8);});};
  const paint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);await flush(12);};
  try{
-  await act(async()=>{if(renderMode==='app')render(<App context={context}/>,host);else {await settle(f.t,f.db);const handle=f.model.handle.peek()!,win=f.model.longReader.peek()!;render(<OrderedHistory model={f.model} handle={handle} win={win} t={f.model.t.peek()}/>,host);}await settle(f.t,f.db);});
+  await act(async()=>{if(renderMode==='app')render(<App context={context}/>,host);else {await settle(f.t,f.db);const handle=f.model.binding.peek()?.handle!,win=f.model.binding.peek()?.longReader.peek()!;render(<OrderedHistory model={f.model} binding={f.model.binding.value!} win={win} t={f.model.t.peek()}/>,host);}await settle(f.t,f.db);});
   await sendAndAck('Original A','a');await sendAndAck('Original B','b');
   expect(f.model.acceptedSends.peek().map(row=>row.messageId)).toEqual(['a','b']);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
   f.db.history.t=[node('a'),node('b','Saved B',true)];await act(paint);expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(1);expect(f.model.acceptedSends.peek().map(send=>send.messageId)).toEqual(['a']);expect(host.textContent).toContain('Saved B');
@@ -613,7 +614,7 @@ it('actual committed local region rejects stale cohort retirement and retires on
  try{
   const accept=async(text:string,id:string)=>{const sent=f.model.send(f.model.binding.peek(), text);await flush();const call=f.t.calls('message.send').at(-1)!;f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});expect(await sent).toBe(true);};
   await accept('A','a');
-  const win=f.model.longReader.value!,old=win.acceptedView.peek();
+  const win=f.model.binding.value?.longReader.value!,old=win.acceptedView.peek();
   const node=(id:string,ordinal:number):HistoryItem=>({node_id:id,kind:'user',selection:{ordinal},items:[{kind:'text',item_identity:id,text:id,text_complete:true}],provenance:{sender:{kind:'human'},client_operation_id:sentId(f.t.calls('message.send')[id==='a'?0:1]!)}});
   f.db.history.lead=[node('a',0)];let newer:Promise<boolean>|undefined,reentered=false;
   const stop=win.acceptedView.subscribe(ref=>{
@@ -708,7 +709,7 @@ it('a blocked Send says the state of its Thread\'s open send; the bound has its 
  const dispatch=async(text:string)=>{const call=f.t.request('message.send',frame=>(frame.args as {text?:string}).text===text);const sent=f.model.send(f.model.binding.peek(), text);return {call:await call,sent};};
  const discard=async()=>{await act(async()=>{f.model.discardSend(pendingOf(f.model));});};
  try{
-  await act(async()=>{render(<Conversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
+  await act(async()=>{render(<FixtureConversation model={f.model} panelCollapsed/>,host);await settle(f.t,f.db);});
   await act(async()=>{const box=host.querySelector('textarea')!;box.value='Words typed meanwhile';box.dispatchEvent(new Event('input',{bubbles:true}));});
   let open=await dispatch('Continue');
   await says(t('composer.pending.sending'));
@@ -741,7 +742,7 @@ it('keeps the held summary and its count after a running refusal; B is drawn the
   return { call: await request, sent };
  };
  try {
-  await act(async () => { render(<Conversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
+  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
   const held = summary();
   const a = await start('Refusal A');
   await act(async () => { f.t.ownerError(a.call.id, 'temporary_failure'); expect(await a.sent).toBe(false); });
@@ -767,7 +768,7 @@ it('keeps Unconfirmed in its pending row across reconnect without replaying', as
  const labels = () => [...row()!.querySelectorAll('.notice button')].map(button => button.textContent);
  const t = f.model.t.peek();
  try {
-  await act(async () => { render(<Conversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
+  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed/>, host); await settle(f.t, f.db); });
   const requested = f.t.request('message.send', () => true);
   let sent!: Promise<boolean>;
   await act(async () => { sent = f.model.send(f.model.binding.peek(), 'Continue'); });
@@ -834,7 +835,7 @@ it('accepted live preview retires after saved >16KiB body loads through the ordi
  const f=await fixtureModel({capabilities:['history.window'],route:'conversation',threadId:'t',configure(db){db.threads={t:summary('t')};db.details.t=details('t');db.history.t=rows;const base=db.answer.bind(db);db.answer=call=>{if(call.command==='history.read')return {ok:true,result:{node_id:'saved-assistant',kind:'assistant_response',text:full,provenance:{sender:{kind:'assistant'},attempt_id:attempt}}};return call.command==='history.window'?{ok:true,result:{thread_id:'t',revision:1,total:rows.length,items:rows}}:base(call)}}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
-  const handle=f.model.handle.peek()!,accepted=f.model.longReader.peek()!.acceptedView;
+  const handle=f.model.binding.peek()?.handle!,accepted=f.model.binding.peek()!.longReader.peek()!.acceptedView;
   type Tuple={source:'accepted'|'live';generation:number;live:number;canonical:boolean};
   const tuples:Tuple[]=[];let collecting=false;
   const record=(tuple:Tuple)=>{if(collecting)tuples.push(tuple);};
@@ -848,10 +849,10 @@ it('accepted live preview retires after saved >16KiB body loads through the ordi
   rows=[{node_id:'saved-assistant',kind:'assistant_response',selection:{ordinal:0},items:[{kind:'text',item_identity:'answer',text:excerpt,text_complete:false}],provenance:{sender:{kind:'assistant'},attempt_id:attempt}},{node_id:'newer-complete',kind:'assistant_response',selection:{ordinal:1},items:[{kind:'text',item_identity:'newer',text:'newer complete',text_complete:true}],provenance:{sender:{kind:'assistant'}}}];f.db.history.t=rows;
   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['t'],list:false});await settle(f.t,f.db);});
   expect(handle.handoff.value.some(record=>record.attemptId===attempt)).toBe(false);expect(tuples.length).toBeGreaterThan(1);
-  const committedRef=f.model.longReader.peek()!.acceptedView.peek(),planSources=committedRef.displayPlan!.entries.map(entry=>entry.item.source);
+  const committedRef=f.model.binding.peek()!.longReader.peek()!.acceptedView.peek(),planSources=committedRef.displayPlan!.entries.map(entry=>entry.item.source);
   expect(committedRef.rows.some(row=>row.node_id==='saved-assistant'&&row.kind==='assistant_response'&&row.provenance?.attempt_id===attempt)).toBe(true);
   expect(planSources.filter(source=>"domain" in source&&source.domain==='live'&&source.attemptId===attempt)).toHaveLength(0);
-  expect(f.model.handle.peek()!.handoff.value).toHaveLength(0);
+  expect(f.model.binding.peek()?.handle!.handoff.value).toHaveLength(0);
   const states=tuples.map(({source,canonical,live})=>({source,canonical,live}));
   const invalid=states.filter(tuple=>!(tuple.canonical===false&&tuple.live===1 || tuple.canonical===true&&tuple.live===0));
   if(invalid.length)throw new Error(`Invalid accepted/live transition tuples: ${JSON.stringify(states)}`);
@@ -933,8 +934,8 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
   const oldCall = await body;
   act(() => {});
   expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(2);
-  const reader = f.model.longReader.peek()!;
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().revision).toBe(2);
+  const reader = f.model.binding.peek()?.longReader.peek()!;
   const revisionThree = new Promise<void>(resolve => {
    const dispose = reader.acceptedView.subscribe(view => {
     if (view.revision === 3) { dispose(); resolve(); }
@@ -942,8 +943,8 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
   });
   f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
   await act(async () => { reader.jumpToEnd(); await revisionThree; });
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
-  expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().revision).toBe(3);
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
   expect(f.model.binding.value?.bodyState('old-tail')?.loading).toBe(true);
   const settled = signalArrival(() => !f.model.binding.value?.bodyState('old-tail')?.loading ? true : undefined);
   try {
@@ -984,7 +985,7 @@ it("retries the same newest body on the next accepted tail after abandonment", a
       f.model.openThread("lead");
       await initial;
     });
-    const reader = f.model.longReader.peek()!;
+    const reader = f.model.binding.peek()?.longReader.peek()!;
     const accepted = signalArrival(() => {
       const view = reader.acceptedView.current;
       return view.ownerPlacement && view.rows.some(row => row.node_id === newer.node_id) ? true : undefined;
@@ -1043,8 +1044,8 @@ it("mounted click joins the held old cursor read", async () => {
   const oldCall = await body;
   act(() => {});
   expect(host.querySelector('[data-node="old-tail"]')?.textContent).toContain('old prefix');
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(2);
-  const reader = f.model.longReader.peek()!;
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().revision).toBe(2);
+  const reader = f.model.binding.peek()?.longReader.peek()!;
   const oldRow=host.querySelector('[data-node="old-tail"]');expect(oldRow).not.toBeNull();const oldButton=[...oldRow!.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent?.includes(f.model.t.value('convo.fullMessage')));expect(oldButton).not.toBeNull();expect(oldButton!.disabled).toBe(false);expect(oldButton!.getAttribute('aria-disabled')).toBeNull();expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);await act(async()=>{oldButton!.click();});expect(oldButton!.getAttribute('aria-busy')).toBe('true');expect(f.t.calls('history.read').filter(call => requestedHistoryNode(call) === 'old-tail').map(call=>call.args)).toEqual([{node_id:'old-tail'}]);
   const revisionThree = new Promise<void>(resolve => {
    const dispose = reader.acceptedView.subscribe(view => {
@@ -1053,8 +1054,8 @@ it("mounted click joins the held old cursor read", async () => {
   });
   f.db.history.t=[old,newer];f.db.historyRevisions.t=3;
   await act(async () => { reader.jumpToEnd(); await revisionThree; });
-  expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(3);
-  expect(f.model.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().revision).toBe(3);
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().rows.map(row=>row.node_id)).toEqual(['old-tail','new-tail']);expect(host.querySelector('[data-node="new-tail"]')?.textContent).toContain('new complete');
   const cursor = f.t.request('history.read', call => requestedHistoryNode(call) === 'old-tail' && (call.args as { cursor?: string }).cursor === 'stale-next' && call.selected_instance === undefined);
   act(() => f.t.ok(oldCall.id,{node_id:'old-tail',kind:'assistant_response',text:'OLD_PREFIX\nOLD_FULL',next_cursor:'stale-next'}));
   const cursorCall = await cursor;
@@ -1109,7 +1110,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
  const adopt = async (...savedRows: HistoryItem[]) => {
   history.push(...savedRows); f.db.history.lead = [...history]; f.db.historyRevisions.lead!++;
   await act(async () => { f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}); await settle(f.t,f.db); await flush(16); });
-  expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(expect.arrayContaining(savedRows.map(row => expect.objectContaining({node_id:row.node_id}))));
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().rows).toEqual(expect.arrayContaining(savedRows.map(row => expect.objectContaining({node_id:row.node_id}))));
  };
  try {
   await act(async () => { render(<App context={context}/>,host); await settle(f.t,f.db); });
@@ -1117,7 +1118,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   if (streaming) await act(async () => { live(r0,'R0'); await flush(); expect(scheduled.length).toBeGreaterThan(0); });
   const pRow = await send('P', scenario === 'held');
   if (streaming) await act(async () => {
-   expect(f.model.handle.peek()!.handoff.peek()).toEqual([]);
+   expect(f.model.binding.peek()?.handle!.handoff.peek()).toEqual([]);
    live(r1,'R1'); await flush(); scheduled.splice(0).forEach(publish => publish());
   });
   const qRow = scenario === 'two sends' ? await send('Q') : undefined;
@@ -1129,7 +1130,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
    await adopt(saved('P',1));
    expect(order()).toEqual(['H','R0','P','R1']);
    expect(rows()[2]).toBe(pRow);
-   expect(f.model.handle.peek()!.handoff.peek().map(record => record.attemptId)).toEqual([r0,r1]);
+   expect(f.model.binding.peek()?.handle!.handoff.peek().map(record => record.attemptId)).toEqual([r0,r1]);
    await act(async () => {
     f.t.push({t:'attempt_end',thread_id:'lead',attempt_id:r0,outcome:'not_adopted',seq:12});
     live(r0,'R0'); await flush(); scheduled.splice(0).forEach(publish => publish());
@@ -1156,7 +1157,7 @@ async function witnessOwnSendPublication(scenario: 'streaming' | 'two sends' | '
   expect(rows()[pIndex]!.getAttribute('data-node')).toBe('P');
   expect(rows()[pIndex]!.getAttribute('data-item-key')).toBe(JSON.stringify(['P', JSON.stringify(['P','/content/0'])]));
   expect(rows()[pIndex]).toBe(pRow);
-  expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.retire).toEqual([]);
+  expect(f.model.binding.peek()!.longReader.peek()!.acceptedView.peek().displayPlan?.localRegion.retire).toEqual([]);
   if (scenario === 'two sends') {
    await adopt(saved('Q',2));
    expect(order()).toEqual(expected);
@@ -1194,8 +1195,8 @@ it.each([false, true])('applies a dropped attempt end with the resync history cu
    await flush();});
   expect(host.textContent).toContain('old preview');
   expect(host.textContent).not.toContain('successor preview');
-  const accepted = f.model.longReader.peek()!.acceptedView;
-  const handoff = f.model.handle.peek()!.handoff;
+  const accepted = f.model.binding.peek()!.longReader.peek()!.acceptedView;
+  const handoff = f.model.binding.peek()!.handle.handoff;
   const states: [boolean,boolean][] = [];
   const stop = accepted.subscribe(ref=>states.push([ref.rows.some(row=>row.node_id==='saved-response'),handoff.peek().some(row=>row.attemptId===attempt)]));
   f.db.historyRevisions.lead = 2;
@@ -1279,8 +1280,8 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
  const host=document.createElement("div");document.body.append(host);
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:"console",themes:[{name:"light"}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
-  await act(async()=>{render(<Conversation model={f.model}/>,host);await settle(f.t,f.db);});
-  const composer=host.querySelector<HTMLTextAreaElement>("#composer")!;
+  await act(async()=>{render(<FixtureConversation model={f.model}/>,host);await settle(f.t,f.db);});
+  const composer=host.querySelector<HTMLTextAreaElement>("[data-conversation-composer]")!;
   const sentBefore=f.t.calls("message.send").length;
   composer.value="model-default";composer.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText"}));
   await act(async()=>{await flush(4);});
@@ -1432,7 +1433,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 
 it.each(['cancelled', 'target_unavailable', 'cancel here'] as const)('#642 requires exact proof of a held cancellation: %s', async terminal => {
  const f = await fixtureModel({ route:'conversation', threadId:'lead', ownerResponds: () => true });
- const ready = signalArrival(() => f.model.selectedRow.value?.status === "running" && f.model.handle.value?.work.value.value ? true : undefined);
+ const ready = signalArrival(() => f.model.selectedRow.value?.status === "running" && f.model.binding.value?.handle?.work.value.value ? true : undefined);
  const id = 'exact-held-send';
  const readWork = () => f.t.request('status', call => (call.args as {thread_id?:string}).thread_id === 'lead');
  const readExact = () => f.t.request('message.get', call => (call.args as {message_id?:string}).message_id === id);
@@ -1482,14 +1483,14 @@ it.each(['ack during Work read', 'ack after Work', 'ack after recovery Work', 'o
   const witnesses: {dispose():void}[] = [];
   const watch = <T,>(select:()=>T|undefined) => { const witness=signalArrival(select); witnesses.push(witness); return witness.promise; };
   try {
-   await watch(() => f.model.selectedRow.value?.status === 'running' && f.model.handle.value?.work.value.value ? true : undefined);
+   await watch(() => f.model.selectedRow.value?.status === 'running' && f.model.binding.value?.handle?.work.value.value ? true : undefined);
    const requested = f.t.request('message.send', () => true);
    const sending = f.model.send(f.model.binding.peek(), text), original = await requested;
    const message = {message_id:id,thread_id:thread,delivery_status:'held'};
    const ack = async () => { f.t.ok(original.id,message); expect(await sending).toBe(true); expect(pending()).toBe(text); };
-   const previous = f.model.handle.peek()!.work.peek().value;
+   const previous = f.model.binding.peek()?.handle!.work.peek().value;
    const accepted = watch(() => {
-    const work = f.model.handle.value?.work.value;
+    const work = f.model.binding.value?.handle?.work.value;
     return work?.value && work.value !== previous && !work.stale && !work.error ? true : undefined;
    });
    const work = readWork();
@@ -1553,8 +1554,8 @@ describe.each(['accepted cut', 'before first cut', 'after leaving and returning'
    }});
   const host = document.body.appendChild(document.createElement('div'));
   const ui = model.t.peek();
-  const cut = () => model.longReader.value?.acceptedView.current.placement?.instance_id === 'i1' ? true : undefined;
-  const ready = signalArrival(() => model.selectedRow.value?.status === 'idle' && model.handle.value?.work.value.value && (!holdHistory ? cut() : true) ? true : undefined);
+  const cut = () => model.binding.value?.longReader.value?.acceptedView.current.placement?.instance_id === 'i1' ? true : undefined;
+  const ready = signalArrival(() => model.selectedRow.value?.status === 'idle' && model.binding.value?.handle?.work.value.value && (!holdHistory ? cut() : true) ? true : undefined);
   const composer = () => host.querySelector<HTMLTextAreaElement>('textarea')!;
   const type = (text:string) => { const box = composer(); box.value = text; box.dispatchEvent(new Event('input',{bubbles:true})); };
   const sendButton = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${ui('composer.send')}"]`)!;
@@ -1562,7 +1563,7 @@ describe.each(['accepted cut', 'before first cut', 'after leaving and returning'
   const rows = () => [...host.querySelectorAll<HTMLElement>('[data-pending-own-message][data-send-state="refused"]')];
   const has = (row:HTMLElement, label:'composer.discard'|'composer.retry'|'composer.editSend') => [...row.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === ui(label))!;
   try {
-   await act(async () => {render(<Conversation model={model} panelCollapsed/>,host); await ready.promise;});
+   await act(async () => {render(<FixtureConversation model={model} panelCollapsed/>,host); await ready.promise;});
    expect(!!cut()).toBe(!holdHistory);
    const requested = nextSend(first);
    await act(async () => {type(first);});
@@ -1576,7 +1577,7 @@ describe.each(['accepted cut', 'before first cut', 'after leaving and returning'
    }
    await act(async () => {t.ownerError(original.id,'invalid_argument','Definite refusal of A');});
    if (order === 'after leaving and returning') {
-    const back = signalArrival(() => model.selectedId.value === thread && model.handle.value?.work.value.value ? true : undefined);
+    const back = signalArrival(() => model.selectedId.value === thread && model.binding.value?.handle?.work.value.value ? true : undefined);
     try {await act(async () => {model.applyRoute({view:'conversation',threadId:thread});}); await back.promise;}
     finally {back.dispose();}
    }
@@ -1655,7 +1656,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
    return {call,outcome};
   };
   try {
-   await watch(() => model.selectedRow.value?.status === (idleAtPress ? 'idle' : 'running') && model.handle.value?.work.value.value && model.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
+   await watch(() => model.selectedRow.value?.status === (idleAtPress ? 'idle' : 'running') && model.binding.value?.handle?.work.value.value && model.binding.value?.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
    if (scenario === 'refusal') {
     model.pageDrafts.text({thread},first);
     const send = press(first,true);
@@ -1685,23 +1686,23 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     db.historyRevisions[thread] = 2;
     db.history[thread] = [{...node,items:null,items_unavailable_reason:'response_budget'}];
     hint(); const request = await typed;
-    const plan = () => model.longReader.value?.acceptedView.current.displayPlan;
+    const plan = () => model.binding.value?.longReader.value?.acceptedView.current.displayPlan;
     expect(plan()?.localRegion.deferredInputs?.size).toBe(1);
     expect(plan()?.entries.some(entry => entry.own?.text === first)).toBe(idleAtPress);
     expect(plan()?.entries.some(entry => entry.item.source.nodeId === 'first')).toBe(idleAtPress);
     const exactCalls = () => t.calls('history.window').filter(next=>exact(next.args as HistoryWindowArgs));
     const reply = (id:number) => t.ok(id,{thread_id:thread,revision:2,total:1,placement:{instance_id:instance,read_sequence:++sequence,outstanding_inputs:[{client_operation_id:call.operation_id,position:{node_id:'first',ordinal:0}}]},items:[{...node,items:[{kind:'text',item_identity:'text',text:first,text_complete:true}]}]});
     if (scenario === 'late after leaving') {
-     const reader = model.longReader.peek()!;
-     const successor = watch(() => model.handle.value?.threadId === 'child' && model.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
+     const reader = model.binding.peek()?.longReader.peek()!;
+     const successor = watch(() => model.binding.value?.handle?.threadId === 'child' && model.binding.value?.longReader.value?.acceptedView.current.displayPlan ? true : undefined);
      model.applyRoute({view:'conversation',threadId:'child'});
      await successor;
      expect(t.cancels()).toContain(request.id);
-     const cut = model.longReader.peek()!.acceptedView.peek();
+     const cut = model.binding.peek()!.longReader.peek()!.acceptedView.peek();
      const sends = model.ownSends.peek();
      await act(async () => {reply(request.id);});
      expect(reader.acceptedView.peek().disposed).toBe(true);
-     expect(model.longReader.peek()!.acceptedView.peek()).toBe(cut);
+     expect(model.binding.peek()!.longReader.peek()!.acceptedView.peek()).toBe(cut);
      expect(model.ownSends.peek()).toBe(sends);
      return;
     }
@@ -1711,18 +1712,18 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
      expect(exactCalls()).toHaveLength(1);
      expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
      const secondRead = t.request('history.window', next => exact(next.args as HistoryWindowArgs));
-     model.longReader.peek()!.jumpToEnd();
+     model.binding.peek()?.longReader.peek()!.jumpToEnd();
      bodyRead = await secondRead;
      expect(exactCalls()).toHaveLength(2);
     }
     if (scenario === 'hydrate tail after append') {
      const appended = watch(() => {
-      const current = model.longReader.value?.acceptedView.current;
+      const current = model.binding.value?.longReader.value?.acceptedView.current;
       return current?.revision === 3 && current.total === 2 ? true : undefined;
      });
      db.historyRevisions[thread] = 3;
      db.history[thread].push({node_id:'appended',kind:'user',items:null,items_unavailable_reason:'response_budget',provenance:{sender:{kind:'human'}}});
-     model.longReader.peek()!.jumpToEnd();
+     model.binding.peek()?.longReader.peek()!.jumpToEnd();
      await appended;
      expect(exactCalls()).toHaveLength(1);
     }
@@ -1732,7 +1733,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     expect(plan()?.entries.filter(entry=>entry.item.source.nodeId === 'first')).toMatchObject([{item:{source:{kind:'user',text:first}}}]);
     expect(model.ownSendPendingRows(thread).at(-1)).toBeUndefined();
     if (scenario === 'hydrate tail after append') {
-     expect(model.longReader.peek()!.acceptedView.peek()).toMatchObject({revision:3,total:2});
+     expect(model.binding.peek()!.longReader.peek()!.acceptedView.peek()).toMatchObject({revision:3,total:2});
      expect(plan()?.entries.some(entry=>entry.item.source.nodeId === 'appended')).toBe(true);
     }
     expect(exactCalls()).toHaveLength(scenario === 'retry on publication' ? 2 : 1);
@@ -1753,7 +1754,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
    }
    if (scenario === 'held restart') {
     const replacementWork = work();
-    const qualified = watch(() => model.longReader.value?.acceptedView.current.placement?.instance_id === 'i2' ? true : undefined);
+    const qualified = watch(() => model.binding.value?.longReader.value?.acceptedView.current.placement?.instance_id === 'i2' ? true : undefined);
     instance = 'i2';
     t.push({t:'owner',event:'restarted',owner:{state:'connected',info:{protocol_version:5,instance_id:'i2',operation_epoch:'epoch-2',capabilities}}});
     expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
@@ -1770,7 +1771,7 @@ it.each(['Turn ended', 'held restart', 'two running sends', 'applied before Hist
     const receipt = await checking;
     t.ok(receipt.id,{thread_id:thread,message_id:'first',delivery_status:'applied'});
     expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
-    const failed = watch(() => model.longReader.value?.error.value);
+    const failed = watch(() => model.binding.value?.longReader.value?.error.value);
     t.ownerError(request.id,'io_failed','History read failed'); await failed;
     expect(model.ownSendPendingRows(thread).at(-1)?.text).toBe(first);
    }
@@ -1810,7 +1811,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement keeps send text once
      f.t.ok((await initial).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: { instance_id: 'i1', read_sequence: 1 } });
    });
    if (state === 'during a Run') expect(host.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]')?.disabled).toBe(false);
-   const composer = host.querySelector<HTMLTextAreaElement>('#composer')!;
+   const composer = host.querySelector<HTMLTextAreaElement>('[data-conversation-composer]')!;
    await act(async () => { composer.value = text; composer.dispatchEvent(new Event('input', { bubbles: true })); });
    await act(async () => {
      composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -1850,7 +1851,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement keeps send text once
    try { await textVisible.promise; } finally { textVisible.stop(); }
    expect(chrome()).toEqual(footer);
    const placed = window([operation], reply);
-   const placedVisible = signalArrival(() => f.model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
+   const placedVisible = signalArrival(() => f.model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
    const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, provenance: { sender: { kind: 'human' } } } as const;
    await act(async () => {
      hint();
@@ -2033,7 +2034,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
  const groups = () => [...host.querySelectorAll('details[data-work-group]')];
  const placed = (revision: number, saved: boolean) => signalArrival(() => {
-   const view = f.model.longReader.value?.acceptedView.current;
+   const view = f.model.binding.value?.longReader.value?.acceptedView.current;
    if (view?.revision !== revision) return undefined;
    return view.rows.some(node => node.node_id === reply) === saved ? view : undefined;
  });
@@ -2238,7 +2239,7 @@ it('shows the first delta after an accepted placement with no further History re
    const args = call.args as WindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true && args.expect_node_id === undefined;
  });
- const placed = signalArrival(() => f.model.longReader.value?.acceptedView.current.observedReply?.reply_id === reply ? true : undefined);
+ const placed = signalArrival(() => f.model.binding.value?.longReader.value?.acceptedView.current.observedReply?.reply_id === reply ? true : undefined);
  const writingRow = () => host.querySelector(`.conversation-row[data-node="${reply}"]`);
  try {
    await act(async () => {

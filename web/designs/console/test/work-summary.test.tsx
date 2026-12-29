@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import "@preact/signals";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
@@ -15,7 +16,7 @@ it("updates the running tail's work summary when another saved member arrives", 
   const host = document.createElement("div");
   document.body.append(host);
   try {
-    await act(async () => { render(<Conversation model={f.model} />, host); await settle(f.t, f.db); });
+    await act(async () => { render(<FixtureConversation model={f.model} />, host); await settle(f.t, f.db); });
     const heading = () => [...host.querySelectorAll("summary")].find(node => node.textContent?.includes("reasoning step"));
     expect(heading()?.textContent).toContain("1 reasoning step");
     expect(heading()?.getAttribute("aria-label")).toContain("1 reasoning step");

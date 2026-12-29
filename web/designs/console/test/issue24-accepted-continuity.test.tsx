@@ -62,7 +62,7 @@ it('keeps initially visible final bodies through live handoff and a refreshed ac
     });
     await settle(r.t, r.db);
     for (let i = 0; i < 12; i++) await Promise.resolve();
-    const reader = r.model.longReader.value!;
+    const reader = r.model.binding.value?.longReader.value!;
     const visible = () => [...host.querySelectorAll<HTMLElement>('[data-node]')].map(element => ({
       element,
       node: element.getAttribute('data-node'),
@@ -150,8 +150,8 @@ it.each([
   });
   try {
     await settle(r.t, r.db);
-    const reader = r.model.longReader.value!;
-    const handle = r.model.handle.value!;
+    const reader = r.model.binding.value?.longReader.value!;
+    const handle = r.model.binding.value?.handle!;
     const initial = reader.acceptedView.peek(),originalRows=JSON.stringify(reader.acceptedView.peek().rows),cap=reader.acceptedView.currentCapability;
     const initialCall = r.t.calls('history.window')[0]!;
     expect(initialCall.args).toMatchObject({ before: 99, after: 0, items: true });

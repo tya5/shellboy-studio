@@ -16,7 +16,7 @@ const button = (host: HTMLElement, label: string) => host.querySelector<HTMLButt
 async function mount(options: { localAttachments?: boolean; allowImages?: boolean } = {}) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: options.localAttachments });
   const host = document.body.appendChild(document.createElement("div"));
-  act(() => render(<ConversationComposer model={f.model} allowImages={options.allowImages} />, host));
+  act(() => render(<ConversationComposer model={f.model} binding={f.model.binding.value} allowImages={options.allowImages} />, host));
   await act(async () => { await settle(f.t, f.db); });
   const dispose = () => { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); };
   return { ...f, host, dispose, label: (key: Parameters<typeof f.model.t.value>[0]) => f.model.t.value(key) };

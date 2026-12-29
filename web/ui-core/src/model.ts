@@ -4,7 +4,7 @@ import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { ConversationBinding } from "./conversation-binding";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import type { TrimAskSettlement } from "./thread-trim";
-import type { OutputState, RetainedShellOutputs } from "./shell-activity";
+import type { RetainedShellOutputs } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
@@ -39,10 +39,10 @@ import { AppRequests } from "./app-request";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ShellEntry, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, type ReplySide } from "../../data/src";
 import { threadWork, type ThreadWork } from "./work";
-import { forgetReadingPlace, type ConversationWindow, type WindowAcceptedSnapshot } from "./window";
+import { forgetReadingPlace, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
@@ -149,8 +149,6 @@ function ownSendCharge(thread: string, held: { text: string } | { failure: SendF
 }
 /** The conversation projection's key scope for own rows. */
 
-const EMPTY_SHELLS: ReadonlyMap<string, ShellEntry> = new Map();
-const EMPTY_OUTPUTS: ReadonlyMap<string, OutputState> = new Map();
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
 
@@ -197,7 +195,7 @@ export class AppModel {
   // Browser page memory only; a draft belongs to its Thread in the connected data directory (#613).
   readonly pageDrafts = new PageDrafts();
   composerTarget(): DraftTarget | undefined {
-    const thread = this.handle.value?.threadId;
+    const thread = this.binding.value?.handle?.threadId;
     return thread ? { thread } : undefined;
   }
   sendComposer(binding: ConversationBinding | undefined, target: DraftTarget, text: string): Promise<boolean> {
@@ -212,7 +210,7 @@ export class AppModel {
   loadPairingHosts(): Promise<void> { return this.pairingTool.hosts(); }
   createPairing(host: string): Promise<void> { return this.pairingTool.create(host); }
 
-  readonly threadSettings = computed(() => { const details = this.details.value; const saved = this.handle.value?.savedSettings.value; return details && saved ? readThreadSettings(details, saved) : undefined; });
+  readonly threadSettings = computed(() => { const details = this.details.value; const saved = this.binding.value?.handle?.savedSettings.value; return details && saved ? readThreadSettings(details, saved) : undefined; });
   readonly pendingTrimReview = signal<{ threadId: string; instance: string; epoch: string }>();
 
   openThreadTrim(threadId: string, instance: string, epoch: string): void {
@@ -255,7 +253,7 @@ export class AppModel {
   readonly pending: PendingAdapter;
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
-  get replyPages() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).replies; }
+  get replyPages() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection<ConversationBinding>());
   private readonly tabs = signal<ConversationTabs>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
@@ -330,9 +328,6 @@ export class AppModel {
 
 
   readonly binding = computed(() => this.selection.value.active?.handle);
-  readonly handle = computed(() => this.binding.value?.handle);
-  /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
-  readonly longReader = computed(() => this.binding.value?.longReader.value);
   get historySupport(): "unknown" | "supported" | "unsupported" {
     const owner = this.source.owner.value;
     if (this.source.connection.value !== "open" || owner.state !== "connected") return "unknown";
@@ -355,14 +350,11 @@ export class AppModel {
   /** The selected Thread's one Work projection (`threadWork`): status row, held row and Work tab read it. */
   readonly work: ReadonlySignal<ThreadWork>;
 
-  readonly shells = computed(() => this.binding.value?.shellActivity.shells.value ?? EMPTY_SHELLS);
-  readonly outputs = computed(() => this.binding.value?.shellActivity.outputs.value ?? EMPTY_OUTPUTS);
 
-  watchOutput(id: string): () => void { return this.binding.peek()?.shellActivity.watchOutput(id) ?? (() => {}); }
 
-  get attachmentSection() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).attachments; }
-  get contextCommands() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).commands; }
-  get artifacts() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).artifacts; }
+  get attachmentSection() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).attachments; }
+  get contextCommands() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).commands; }
+  get artifacts() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).artifacts; }
   private readonly panel = new RightPanel();
   readonly panelTab = this.panel.tab;
   readonly panelLayoutTab = this.panel.layoutTab;
@@ -429,9 +421,9 @@ export class AppModel {
   senderPageAfter(read: () => Promise<void>): void {
     const owner = this.source.owner.peek();
     const route = this.route.peek();
-    const handle = this.handle.peek();
+    const handle = this.binding.peek()?.handle;
     void read().then(() => {
-      if (this.source.owner.peek() === owner && this.route.peek() === route && this.handle.peek() === handle && route.view === "conversation") this.senderPageSelected();
+      if (this.source.owner.peek() === owner && this.route.peek() === route && this.binding.peek()?.handle === handle && route.view === "conversation") this.senderPageSelected();
     });
   }
 
@@ -461,7 +453,7 @@ export class AppModel {
     let cursor: ReturnType<typeof observeSelectionRead>["cursor"] = {};
     this.disposers.push(effect(() => {
       const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
-      const handle = this.handle.value;
+      const handle = this.binding.value?.handle;
       let detail: ThreadDetails | undefined;
       if (id && handle?.threadId === id) {
         handle.detail.value;
@@ -585,7 +577,7 @@ export class AppModel {
     this.sidebarRow = projectThread;
     this.pendingCount = computed(() => countFromCut({ loaded: this.pending.loaded?.value, complete: this.pending.complete?.value }, this.pending.items.value.length));
     this.connection = this.source.availability;
-    this.picker = new ModelPicker(this.source, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
+    this.picker = new ModelPicker(this.source, this.config, { route: this.route, handle: computed(() => this.binding.value?.handle), selected: this.selectedId });
     this.modelPicker = this.picker.view;
     const settingsSession = computed(() => this.route.value.view === "settings" || (this.route.value.view === "setup" && this.route.value.step === "share")
       || this.modelPicker.value.open);
@@ -599,7 +591,7 @@ export class AppModel {
         if ((session || conversation) && canRead) this.config.ensure();
       });
     }));
-    this.details = computed(() => this.handle.value?.detail.value.value);
+    this.details = computed(() => this.binding.value?.handle?.detail.value.value);
     // The selected Thread's row by its ID: a commit of another Thread notifies neither it nor the work (Studio issue 612).
     const selectedRows = rowsOf(this.source, () => { const id = this.selectedId.value; return id === undefined ? [] : [id]; });
     this.selectedRow = computed(() => {
@@ -611,10 +603,11 @@ export class AppModel {
     this.work = computed(() => this.binding.value?.work.value ?? (this.connection.value === "connected" ? idleWork : unavailableWork));
     this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
     this.conversation = computed(() => {
-      const historyWindow = this.longReader.value;
-      return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), this.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
+      const binding = this.binding.value;
+      const historyWindow = binding?.longReader.value;
+      return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), binding?.shellActivity.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
     });
-    const marks = observeHistoryBranchMarks(this.source, this.ops, this.route, this.handle, this.longReader);
+    const marks = observeHistoryBranchMarks(this.source, this.ops, this.route, this.binding);
     this.rowMarks = marks.value;
     this.disposers.push(marks.close);
     this.context = computed(() => {
@@ -627,7 +620,7 @@ export class AppModel {
       const threadId = this.selectedId.value;
       if (threadId === undefined) return undefined;
       // thread.get is evidence only where this tab reads it: the open Thread's handle. Without one, the summary alone.
-      const handle = this.handle.value;
+      const handle = this.binding.value?.handle;
       const detail = handle && handle.context.threadId === threadId ? handle.detail.value.value ?? "reading" : undefined;
       return threadControls({ threadId, summary: this.selectedRow.value?.summary, execution: this.selectedExecution.value, detail, ownerId: this.connectedOwnerId.value });
     });
@@ -635,9 +628,10 @@ export class AppModel {
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
-      const w = this.longReader.value;
+      const binding = this.binding.value;
+      const w = binding?.longReader.value;
       if (w) w.version.value;
-      const steps = collectExecutionSteps(w?.heldSteps() ?? [], this.shells.value);
+      const steps = collectExecutionSteps(w?.heldSteps() ?? [], binding?.shellActivity.shells.value);
       return steps.find(step => step.executionId === id);
     });
   }
@@ -659,7 +653,7 @@ export class AppModel {
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.disposers.push(effect(() => {
       if (!this.tabs.value) return;
-      const handle = this.handle.value;
+      const handle = this.binding.value?.handle;
       const error = handle?.detail.value.error;
       if (handle && error?.kind === "owner" && error.code === "thread_not_found")
         untracked(() => this.onThreadSetDeleted([handle.threadId]));
@@ -675,7 +669,7 @@ export class AppModel {
     this.trackSidebarRead();
     // Pending-reply detail admits the first lease; transient detail changes do not release it.
     const replyHandle = computed(() => {
-      const handle = this.handle.value;
+      const handle = this.binding.value?.handle;
       if (!handle || this.route.value.view !== "conversation") return;
       return this.details.value?.pending_replies || handle.panelReads.replies.owed_by.peek().loaded || handle.panelReads.replies.asked_by.peek().loaded ? handle : undefined;
     });
@@ -737,20 +731,20 @@ export class AppModel {
     let senderOwnerGeneration = 0;
     const senderOwner = computed(() => {
       const owner = this.source.owner.value;
-      const win = this.longReader.peek();
+      const win = this.binding.peek()?.longReader.peek();
       return { owner, generation: ++senderOwnerGeneration, oldWindow: win as unknown, oldVersion: win?.version.peek() ?? 0 };
     });
     // The sender IDs the page names. Rows are not read here, so a commit of a Thread walks no window (Studio issue 612).
     const senderNames = computed(() => {
       const { owner, generation, oldWindow, oldVersion } = senderOwner.value;
-      const h = this.handle.value;
+      const h = this.binding.value?.handle;
       const route = this.route.value;
       const connected = this.source.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
       const page = this.senderPage.value;
       const reply = this.selectedReply.value;
       const detailIds = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
         .filter((id): id is string => typeof id === "string") : [];
-      const win = this.longReader.value;
+      const win = this.binding.value?.longReader.value;
       if (win) win.version.value;
       const items = win ? (win === oldWindow && win.version.peek() === oldVersion ? [] : win.rangeItems()) : [];
       const ids: string[] = [];
@@ -776,7 +770,7 @@ export class AppModel {
       navigate: route => this.navigate(route),
     }));
     this.disposers.push(effect(() => {
-      const h = this.handle.value;
+      const h = this.binding.value?.handle;
       const active = this.route.value.view === "conversation";
       if (!h) return;
       untracked(() => h.setWorkActive(active));
@@ -788,7 +782,7 @@ export class AppModel {
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
   receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
-    const handle = this.handle.value;
+    const handle = this.binding.value?.handle;
     const owner = this.source.owner.value;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
     const cached = handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id])) : undefined;
@@ -812,8 +806,8 @@ export class AppModel {
       const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       if (instance !== factOwner) { factOwner = instance; rows.clear(); }
-      const handle = this.handle.value;
-      const reader = this.longReader.value;
+      const handle = this.binding.value?.handle;
+      const reader = this.binding.value?.longReader.value;
       const epoch = handle?.liveEpochSignal.value;
       if (!handle || !instance) return;
       const keyOf = (id: string) => JSON.stringify([instance, handle.threadId, id]);
@@ -1201,7 +1195,7 @@ export class AppModel {
 
   openSentQuestionInInbox(id: string): void {
     const detail = this.panelDetail.peek();
-    const context = this.handle.peek()?.context;
+    const context = this.binding.peek()?.handle?.context;
     if (this.route.peek().view !== "conversation" || detail?.kind !== "reply" || detail.replySide !== "asked_by"
       || detail.id !== id || !context || context.owner !== this.source.ownerContext) return;
     const page = this.replyPages.asked_by.peek();
@@ -1488,7 +1482,7 @@ export class AppModel {
   }
 
   localSendAdmission(text:string) {
-    const handle=this.handle.value;
+    const handle=this.binding.value?.handle;
     if(!handle||handle.threadId!==this.selectedId.value)return "unavailable" as const;
     const admission=this.sendAdmission(handle.threadId,text);
     if(admission!=="ready")return admission;
@@ -1499,7 +1493,7 @@ export class AppModel {
     if (!record || !this.ownSends.value.includes(record) || record.kind !== "plain" || owner.state !== "connected") return false;
     // Unconfirmed: its own ID, only to the instance it was first sent to. Refused with its text: a new ID (#618).
     const sendable = record.state === "unconfirmed" ? owner.info.instance_id === record.instance : record.state === "refused";
-    return sendable && this.handle.value?.threadId === record.thread && this.selectedId.value === record.thread
+    return sendable && this.binding.value?.handle?.threadId === record.thread && this.selectedId.value === record.thread
       && this.sendAdmission(record.thread, record.text, record) === "ready";
   }
   /** Send is blocked in a Thread by its own open send or by its count of unsaved accepted rows (#618). */
@@ -1706,7 +1700,7 @@ export class AppModel {
   closePanelDetail(): void { this.panel.close(); }
 
   private panelOperationFacts() {
-    const handle = this.handle.value;
+    const handle = this.binding.value?.handle;
     const work = handle?.work.value;
     return {
       pending: lastAcceptedPage(work),
@@ -1732,7 +1726,7 @@ export class AppModel {
   }
 
   private definitionActionState(kind: DefinitionKind) {
-    const handle = this.handle.value;
+    const handle = this.binding.value?.handle;
     const connected = this.source.owner.value.state === "connected";
     return { connected, threadId: handle?.threadId, facts: connected ? handle?.definitions[kind].value : undefined };
   }
@@ -1753,7 +1747,7 @@ export class AppModel {
     const source: "pending" | ReplySide = action.kind === "cancel" && action.target === "pending" ? "pending" : side;
     const reply = source === "pending" ? undefined : facts[source].items.find(row => row.message_id === id);
     if (action.kind === "answer" && (!reply || source !== "owed_by" && !(reply.recipient.kind === "name" && reply.recipient.name === "human"))) return { kind: "absent" } as const;
-    const handle = this.handle.value;
+    const handle = this.binding.value?.handle;
     if (!handle || this.connection.value !== "connected") return { kind: "blocked", reason: "activity.actionDisconnected" } as const;
     const operations = this.panelOperations.value;
     const previous = operations.get(id);
@@ -1829,25 +1823,12 @@ export class AppModel {
     if (current()) claim.settle(this.failure("run.stop", out));
   }
 
-  /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
-  shellRunning(executionId: string): boolean {
-    return this.binding.value?.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
-  }
-
-  canActOnShell(executionId: string): boolean {
-    return this.connection.value === "connected" && this.shellRunning(executionId);
-  }
-
-  async backgroundShell(executionId: string, report?: FeedbackClaim): Promise<void> {
-    if (!this.canActOnShell(executionId)) return;
+  async actOnShell(binding: ConversationBinding, executionId: string, action: "background" | "stop", report?: FeedbackClaim): Promise<void> {
+    const current = binding.capture(() => this.connection.peek() === "connected");
+    if (!current() || !binding.shellActivity.isRunning(executionId)) return;
     const claim = report ?? this.claimReport();
-    claim.settle(this.failure("shell.background", await this.ops.shellBackground(executionId)));
-  }
-
-  async stopShell(executionId: string, report?: FeedbackClaim): Promise<void> {
-    if (!this.canActOnShell(executionId)) return;
-    const claim = report ?? this.claimReport();
-    claim.settle(this.failure("shell.stop", await this.ops.shellStop(executionId)));
+    const result = await (action === "background" ? this.ops.shellBackground(executionId) : this.ops.shellStop(executionId));
+    if (current()) claim.settle(this.failure(action === "background" ? "shell.background" : "shell.stop", result));
   }
 
   async stopRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {

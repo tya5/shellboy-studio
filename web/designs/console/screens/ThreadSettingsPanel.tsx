@@ -1,9 +1,10 @@
+import { MountedConversation } from "./conversation-host";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { ownedScrollport } from '../system/owned-scrollport';
 import type { ComponentProps } from "preact";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { rowsOf } from "../../../ui-core/src/threads";
 import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
 import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
@@ -47,11 +48,12 @@ type ThreadSettingsModel = PathPickerModel & {
   config: Pick<AppModel["config"], "connectionKind">;
   data: Pick<AppModel["data"], "capabilities" | "threadRows">;
   ops: Pick<AppModel["ops"], "setThreadSetting">;
-  handle: { peek(): { threadId: string } | undefined };
   connection: AppModel["connection"];
 };
 
-export function useThreadSettingsPanel({ model, details, saved, action, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; readOnly?: boolean; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+type SettingScope = Pick<NonNullable<AppModel["binding"]["value"]>, "threadId" | "capture">;
+
+export function useThreadSettingsPanel({ model, scope, details, saved, action, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; scope?: SettingScope; readOnly?: boolean; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const heading = useRef<HTMLHeadingElement>(null);
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
@@ -76,7 +78,8 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const own = useMemo(() => rowsOf(model.data, () => [details.thread_id]), [model.data, details.thread_id]);
   const summaryTitle = own.value.get(details.thread_id)?.summary.title;
   const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, summaryTitle ?? saved.title);
-  const options = { model, details, saved, action, enabled, unavailable, connected, highlight };
+  const mounted = useContext(MountedConversation);
+  const options = { model, binding: scope ?? mounted, details, saved, action, enabled, unavailable, connected, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
   const tokens = useThreadSetting({ ...options, row: maxTokens });
   const threshold = useThreadSetting({ ...options, row: compactAt });
@@ -103,7 +106,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} /><SettingPathPicker picker={picker} /></>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, connected, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; connected: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { busy: boolean; spec: (formBusy: boolean) => PropertyRowSpec; picker?: SettingPathPick } {
+function useThreadSetting({ model, binding, row, details, saved, action, enabled, unavailable, connected, cwdSupported, highlight }: { model: ThreadSettingsModel; binding?: SettingScope; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; connected: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { busy: boolean; spec: (formBusy: boolean) => PropertyRowSpec; picker?: SettingPathPick } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -146,12 +149,12 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     if (!action?.isCurrent()) { setError(t("threadSettings.saveNotReady")); return; }
     if (row.own !== unreadable && value === wireValue(shown)) { close(); return; }
     const scope = lifetime.current;
-    const handle = model.handle.peek();
+    const current = binding?.capture(() => lifetime.current === scope && binding.threadId === thread);
     const owner = peekOwnerScope(model.data);
-    if (!scope || !handle || handle.threadId !== thread || model.connection.peek() !== "connected") return;
+    if (!scope || !current?.() || model.connection.peek() !== "connected") return;
     setSaving(true); setError(undefined); setUndo(undefined);
-    const out = await model.ops.setThreadSetting(thread, row.field, value, { canSend: action.isCurrent, onSent() {} });
-    if (lifetime.current !== scope || model.handle.peek() !== handle || peekOwnerScope(model.data) !== owner) return;
+    const out = await model.ops.setThreadSetting(thread, row.field, value, { canSend: () => current() && action.isCurrent(), onSent() {} });
+    if (!current() || peekOwnerScope(model.data) !== owner) return;
     setSaving(false);
     if (!out.ok) {
       const details = out.error.kind === "owner" ? out.error.details as { reason?: unknown; capability?: unknown } | undefined : undefined;

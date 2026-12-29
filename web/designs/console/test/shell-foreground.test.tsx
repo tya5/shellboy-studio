@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 // Studio #167 (Core #437): running shells in Activity say Foreground or Background from the typed
 // owner foreground fact, and the row menu acts on the exact shell execution.
 import "@preact/signals";
@@ -45,10 +46,10 @@ async function open(lang: Lang = "en", phone = false, modelStep = false, configu
   document.body.append(host);
   const View = () => {
     const [requestedThread, setRequestedThread] = useState<string>();
-    const thread = f.model.handle.value?.threadId;
+    const thread = f.model.binding.value?.handle?.threadId;
     const panel = useConversationPanel({ placement: phone ? "header" : "dock",
       admittedThread: thread, requestedThread, open: () => setRequestedThread(thread), close: () => setRequestedThread(undefined) });
-    return <Conversation model={f.model} panelView={panel} />;
+    return <FixtureConversation model={f.model} panelView={panel} />;
   };
   await act(async () => { render(<View />, host!); if (!automaticOwner) await settle(f.t, f.db); });
   return f;

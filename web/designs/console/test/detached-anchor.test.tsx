@@ -20,7 +20,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = rows(), scheduler?: ReturnType<typeof animationClock>["scheduler"]) {
   const f = await publicConversationFixture({ nodes });
-  const win = f.model.longReader.peek()!;
+  const win = f.model.binding.peek()?.longReader.peek()!;
   const host = document.createElement('div');
   document.body.append(host);
   const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
@@ -45,7 +45,7 @@ async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = r
   const close = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win}
-      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, scheduler));
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host, scheduler));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const detach = () => {
       box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -1 }));

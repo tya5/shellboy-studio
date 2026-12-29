@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import { formatBytes } from "../../../ui-core/src";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import "@preact/signals";
@@ -32,7 +33,7 @@ const enter = (host: HTMLElement, text: string) => {
 type Fixture = Awaited<ReturnType<typeof fixtureModel>>;
 async function selectThread(model: Fixture["model"], id: string, node?: string) {
   const selected = signalArrival(() => model.details.value?.thread_id === id && (!node ||
-    model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node)) ? true : undefined);
+    model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node)) ? true : undefined);
   try { await act(async () => { model.applyRoute({ view: "conversation", threadId: id }); await selected.promise; }); }
   finally { selected.dispose(); }
   if (node) await act(() => vi.dynamicImportSettled());
@@ -78,7 +79,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
   const host = document.createElement("div");
   document.body.append(host);
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     act(() => { pick(host, [png("first.png"), png("second.png"), png("third.png"), png("remove.png")]); enter(host, "画像を見て"); });
     expect(host.querySelector('img[alt="first.png"]')).not.toBeNull();
     act(() => { const remove = button(host, "Remove remove.png"); remove.focus(); remove.click(); });
@@ -89,7 +90,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     const held = await core.heldCommit!;
     expect([...host.querySelectorAll('[role="status"]')].some(el => el.textContent === "Uploading…")).toBe(true);
     act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "child" }); });
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="third.png"]')).toBeNull();
     act(() => enter(host, "Child draft"));
@@ -98,7 +99,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(host.querySelector("textarea")!.value).toBe("Child draft");
     expect(t.calls("draft.submit")).toHaveLength(0);
     act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "lead" }); });
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     expect(host.querySelector("textarea")!.value).toBe("画像を見て");
     expect(host.textContent).toContain("Attached");
     expect(host.textContent).toContain("Not processed");
@@ -131,7 +132,7 @@ it("sends an image with no text through one draft submission (#525)", async () =
   transfers(f);
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     expect(button(host, "Send").getAttribute("aria-disabled")).toBe("true");
     act(() => pick(host, [png("only.png")]));
     const send = button(host, "Send");
@@ -157,10 +158,10 @@ it("#642 retires an actual files-only send only when its attachment is in accept
   respondAsOwner(t, f.db, call => call.command !== "draft.submit" && !(call.command === "history.window" && exact(call.args)));
   const host = document.body.appendChild(document.createElement("div"));
   const accepted = signalArrival(() => model.acceptedSends.value.find(row => row.messageId === "image-node"));
-  const readRevision = (revision:number) => signalArrival(() => model.longReader.value?.acceptedView.current.revision === revision ? true : undefined);
-  const deferred = readRevision(2), painted = signalArrival(() => model.acceptedSends.value.length ? undefined : model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "image-node" && row.items?.some(item => item.kind === "attachment")) ? true : undefined);
+  const readRevision = (revision:number) => signalArrival(() => model.binding.value?.longReader.value?.acceptedView.current.revision === revision ? true : undefined);
+  const deferred = readRevision(2), painted = signalArrival(() => model.acceptedSends.value.length ? undefined : model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "image-node" && row.items?.some(item => item.kind === "attachment")) ? true : undefined);
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     act(() => pick(host, [png("only.png")]));
     const pending = t.request("draft.submit", leadSubmit);
     const commit = t.request("draft.image", call => (call.args as DraftUpload).action.type === "commit");
@@ -182,7 +183,7 @@ it("#642 retires an actual files-only send only when its attachment is in accept
     expect(model.acceptedSends.value).toHaveLength(1);
     t.ok((await read).id,{thread_id:"lead",revision:2,total:1,items:[{...node,items:[{kind:"attachment",item_identity:"image-item",attachment_id:"managed-1"}]}]});
     await painted.promise;
-    expect(model.longReader.value?.acceptedView.current.displayPlan?.entries).toEqual(expect.arrayContaining([expect.objectContaining({item:expect.objectContaining({source:expect.objectContaining({kind:"attachment",attachmentId:"managed-1"})})})]));
+    expect(model.binding.value?.longReader.value?.acceptedView.current.displayPlan?.entries).toEqual(expect.arrayContaining([expect.objectContaining({item:expect.objectContaining({source:expect.objectContaining({kind:"attachment",attachmentId:"managed-1"})})})]));
     expect(model.acceptedSends.value).toEqual([]);
   } finally {accepted.dispose(); deferred.dispose(); painted.dispose(); act(() => render(null,host)); host.remove(); model.dispose(); data.stop();}
 });
@@ -196,7 +197,7 @@ it.each([
   transfers(f);
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     act(() => { pick(host, [png("kept.png")]); enter(host, "With image"); });
     const sendDraft = vi.spyOn(model, "sendComposer");
     const pending = t.request("draft.submit", leadSubmit);
@@ -221,7 +222,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
   const node = "new-image-message";
   const accept = { thread_id: "lead", message_id: node };
   try {
-    act(() => render(<Conversation model={model} panelCollapsed />, host));
+    act(() => render(<FixtureConversation model={model} panelCollapsed />, host));
     expect(host.querySelector("textarea:not([readonly])")).not.toBeNull();
     const sendDraft = vi.spyOn(model, "sendComposer");
     const pending = t.request("draft.submit", leadSubmit);
@@ -251,7 +252,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     });
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="image.png"]')).toBeNull();
-    const published = signalArrival(() => model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
+    const published = signalArrival(() => model.binding.value?.longReader.value?.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
     try { await act(async () => {
       db.history.lead!.push({ kind: "user", node_id: node, items: [{ kind: "text", item_identity: "new-text", text: "Sent with image", text_complete: true }, { kind: "unavailable", item_identity: "opaque-ref", reason: "opaque" }] });
       db.historyRevisions.lead = 2;
@@ -307,7 +308,7 @@ it.each([
   respondAsOwner(t, db, () => true);
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    act(() => render(<ConversationComposer model={model} binding={model.binding.value} allowImages />, host));
     act(() => { pick(host, [png("staged.png"), textFile()]); enter(host, "Typed before the restart"); });
     // The first Send registers both attachments with i1 and is refused, so they are bound to that instance.
     const sendDraft = vi.spyOn(model, "sendComposer");
@@ -350,7 +351,7 @@ it("keeps the draft in the composer when its upload is in flight over a Core res
   respondAsOwner(t, db, () => true);
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    act(() => render(<Conversation model={model} panelCollapsed />, host));
+    act(() => render(<FixtureConversation model={model} panelCollapsed />, host));
     act(() => { pick(host, [png("staged.png"), textFile()]); enter(host, "Sent over the restart"); });
     const sendDraft = vi.spyOn(model, "sendComposer");
     const held = t.request("draft.image", call => (call.args as DraftUpload).action.type === "commit");
@@ -373,7 +374,8 @@ it.each([{ localAttachments: true, allowImages: false }, { localAttachments: fal
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments });
   const host = document.createElement("div");
   document.body.append(host);
-  const mount = () => render(<ConversationComposer model={model} allowImages={allowImages} />, host);
+  const Host = () => <ConversationComposer model={model} binding={model.binding.value} allowImages={allowImages} />;
+  const mount = () => render(<Host />, host);
   try {
     act(mount);
     expect(host.querySelector('input[type="file"]')).toBeNull();
@@ -436,7 +438,7 @@ it("transfers all four device image formats and a named file through one draft",
   const files = [png("pasted-image"), new File(["jpeg"], "b.jpg", { type: "image/jpeg" }), new File(["gif"], "c.gif", { type: "image/gif" }),
     new File(["webp!"], "d.webp", { type: "image/webp" }), new File(["notes"], "notes.txt", { type: "text/plain" })];
   try {
-    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
+    await act(async () => { render(<FixtureConversation model={model} panelCollapsed />, host); await settle(t, db); });
     act(() => {
       const paste = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(paste, "clipboardData", { value: { files: [files[0], new File(["skip"], "paste.txt", { type: "text/plain" })], getData: () => "" } });
@@ -524,7 +526,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
   const selected = signalArrival(() => model.details.value?.thread_id === "lead" ? true : undefined);
   try {
     try { await selected.promise; } finally { selected.dispose(); }
-    await act(async () => render(<><RescueHeldRow model={model} /><ConversationComposer model={model} allowImages /></>, host));
+    await act(async () => render(<><RescueHeldRow model={model} /><ConversationComposer model={model} binding={model.binding.value} allowImages /></>, host));
     await open(); await click(() => named(label("threadSettings.cancel")));
     expect(host.querySelector(".draft-file-chip")).toBeNull();
     await choose(); expect(host.querySelector(".draft-file-chip bdi")?.textContent).toBe("readme.md");
@@ -670,7 +672,7 @@ it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native save
       { kind: "text", item_identity: "text", text, text_complete: true },
       ...(withImage ? [{ kind: "attachment" as const, item_identity: "image", attachment_id: id }] : []),
     ] });
-    const reader = model.longReader.peek()!;
+    const reader = model.binding.peek()?.longReader.peek()!;
     db.historyRevisions.lead = (reader.acceptedView.peek().revision ?? 0) + 1;
     const arrived = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
     try {
@@ -679,7 +681,7 @@ it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native save
     } finally { arrived.dispose(); }
   });
   try {
-    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); });
+    await act(async () => { render(<FixtureConversation model={model} panelCollapsed />, host); });
     await act(() => vi.dynamicImportSettled());
     const initial = image()!;
     expect(initial).toBeInstanceOf(HTMLImageElement);
@@ -740,7 +742,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const file = new File(["notes"], "notes.txt", { type: "text/plain" });
   try {
     await selectThread(model, "lead", leadNode);
-    await act(async () => render(<Conversation model={model} panelCollapsed />, host));
+    await act(async () => render(<FixtureConversation model={model} panelCollapsed />, host));
     act(() => model.pageDrafts.text({ thread: "child" }, childSeed));
     const tr = model.t.value;
     const action = (label: string) => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find(node => node.getAttribute("aria-label") === label || node.textContent?.trim() === label);

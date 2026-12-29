@@ -58,10 +58,10 @@ it('announces reply arrival once, then save only after accepted matching history
   r.db.history.lead = [...rows, { node_id: 'saved-reply', kind: 'assistant_response', selection: { ordinal: rows.length },
     provenance: { attempt_id: id, sender: { kind: 'assistant' } },
     items: [{ kind: 'text', item_identity: 'saved-text', text: 'First second', text_complete: true }] }];
-  await r.pump(() => r.model.longReader.peek()!.changed());
+  await r.pump(() => r.model.binding.peek()?.longReader.peek()!.changed());
   expect(region.textContent?.trim()).toBe('Reply saved.');
   expect(region.firstElementChild).not.toBe(announced);
   const saved = region.firstElementChild;
-  await r.pump(() => r.model.longReader.peek()!.changed());
+  await r.pump(() => r.model.binding.peek()?.longReader.peek()!.changed());
   expect(region.firstElementChild).toBe(saved);
 });

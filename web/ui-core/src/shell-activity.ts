@@ -358,6 +358,8 @@ export class ShellActivity {
     }
   }
 
+  isRunning(id: string): boolean { return this.shellObservations.value.get(id)?.workState === "running"; }
+
   /** A step pins its retained output. Only owner-confirmed complete results skip a read. */
   watchOutput(executionId: string): () => void {
     let watch = this.watchedOutputs.get(executionId);

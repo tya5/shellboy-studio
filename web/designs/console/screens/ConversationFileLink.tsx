@@ -1,4 +1,4 @@
-import type { ReadonlySignal } from "@preact/signals-core";
+import { MountedConversation } from "./conversation-host";
 import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { openFileLink, saveFileLinkDownload, type FileLinkReason } from "../../../data/src/file-links";
@@ -77,27 +77,28 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
   </FileFeedback.Provider>;
 }
 
-type NodeLinkModel = LinkModel & Pick<AppModel, "connection" | "longReader"> & {
-  handle: ReadonlySignal<Pick<ThreadHandle, "threadId"> | undefined>;
+type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
   data: OwnerSource & Pick<ScreenData, "pathBrowse" | "sidebarOwner" | "connectionGeneration">;
 };
 
-export function ConversationFileLinks({ model, node, children }: {
-  model: NodeLinkModel; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
+export function ConversationFileLinks({ model, scope: suppliedScope, node, children }: {
+  model: NodeLinkModel; scope?: Pick<NonNullable<AppModel["binding"]["value"]>, "threadId" | "longReader">; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
 }) {
   const cwd = node?.cwd;
   const owner = ownerScope(model.data);
-  const thread = model.selectedId.value;
+  const mounted = useContext(MountedConversation);
+  const binding = suppliedScope ?? mounted;
+  const thread = binding?.threadId;
   const details = model.details.value;
   const t = model.t.value;
   const info = scopeInfo(owner);
   const instance = info?.instance_id;
   const epoch = info?.operation_epoch;
   const localCapability = model.data.pathBrowse.value === "available";
-  const local = model.connection.value === "connected" && localCapability && model.handle.value?.threadId === thread;
+  const local = model.connection.value === "connected" && localCapability && !!binding;
   const scope = model.data.sidebarOwner.value;
   const generation = model.data.connectionGeneration.value;
-  const reader = model.longReader.value;
+  const reader = binding?.longReader.value;
   const snapshot = reader?.acceptedView.current;
   const current = !reader || !!snapshot && reader.acceptedView.isCurrent(snapshot);
   const context = useMemo(() => {

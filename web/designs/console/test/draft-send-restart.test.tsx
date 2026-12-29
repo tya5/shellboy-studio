@@ -1,3 +1,4 @@
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import { domPublication } from "../../../test-support/dom-publication";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 // @vitest-environment happy-dom
@@ -55,7 +56,7 @@ async function mount(kind: Kind | "plain") {
   respondAsOwner(f.t, db, () => true);
   const host = document.body.appendChild(document.createElement("div"));
   cleanup = () => { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); };
-  act(() => render(<Conversation model={f.model} panelCollapsed />, host));
+  act(() => render(<FixtureConversation model={f.model} panelCollapsed />, host));
   const box = () => host.querySelector("textarea")!;
   act(() => {
     box().value = TEXT;
