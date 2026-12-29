@@ -395,7 +395,11 @@ Views below are data-layer view models; their layout belongs to presentation.
 - **Conversation**: `history.list` pages (cursor-based, newest page first) with
   Markdown rendering of model and user text, code blocks with highlighting and
   a copy button. Tool calls render as collapsible rows (collapsed by default
-  once settled, expanded while running); body from `shell.get`/`shell.read`.
+  once settled, expanded while running); body from `shell.get`/`shell.read`. A
+  cut description or command is disclosed in one shared Tooltip on hover rest
+  or keyboard focus. The command uses the same in-flight read and result as
+  the opened row (`shell.get`, or the saved call outline from `history.read`);
+  no partial bubble is shown while it is pending. Touch opens the row.
 - **Live progress**: streamed model text (§3.1) while a Turn runs, then the saved output; Run/Turn state from the open Thread's `status` work rows (one bounded page; a stopping Run row carries `stop_settlement_failure`) and the history reads (`history.window`, `history.read`), with `thread.get` naming the current Run and Turn; no `run.get`/`turn.get`,
   current-Run shell membership and action eligibility from the same Work rows.
   `shell.list` supplies metadata and saved outcomes when accepted Work or visible

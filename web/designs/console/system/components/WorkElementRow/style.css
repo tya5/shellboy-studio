@@ -41,3 +41,11 @@
   .execution-line:not([data-mark-leading]) > .execution-line__facts{grid-row:2;grid-column:2}
   .execution-line:not([data-mark-leading]):not(:has(> .work-element-row__state:not(:empty), > .execution-line__time:not(:empty))) > .execution-line__facts{grid-column:2 / -1}
 }
+
+.work-element-row[data-tool-bubble]:not([open]):has(> summary:hover){background:var(--raised)}
+.work-element-row[data-tool-bubble] .execution-line > .work-element-row__state{display:flex;align-items:center}
+@container work-member (max-width:24rem){
+  .work-element-row[data-tool-bubble] .execution-line > .work-element-row__content{grid-column:2;overflow:hidden;white-space:nowrap}
+  .work-element-row[data-tool-bubble] .execution-line > .work-element-row__state{grid-row:1;block-size:0;overflow:visible}
+  .work-element-row[data-tool-bubble] .execution-line > .work-element-row__state:empty{display:none}
+}

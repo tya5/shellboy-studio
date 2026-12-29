@@ -13,6 +13,8 @@ export interface StepRow {
   /** The model's one-line account of the call, when the owner reports it. */
   description?: string;
   commandTruncated: boolean;
+  /** Cutoff of the selected excerpt, if its publisher reported it. */
+  commandExcerptTruncated?: boolean;
   status: ShellStatusKey | undefined;
   state: string | undefined;
   exitCode: number | null | undefined;
@@ -122,6 +124,7 @@ export function collectExecutionSteps(items: readonly HistoryItem[], shells: Rea
         command: e.command_excerpt ?? fact?.command_excerpt ?? "",
         ...(typeof e.description === "string" && e.description !== "" ? { description: e.description } : {}),
         commandTruncated: e.command_truncated === true || fact?.command_excerpt_truncated === true,
+        commandExcerptTruncated: e.command_excerpt !== undefined ? e.command_truncated : fact?.command_excerpt_truncated,
         // Without the shell.list fact the exit code is unknown, which is not a failure.
         status: state === "exited" && fact?.exit_code === undefined ? undefined : statusOfShell(state, fact?.exit_code),
         state,

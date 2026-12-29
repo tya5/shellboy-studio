@@ -116,6 +116,8 @@ Child Threads are not listed in **All** on their own: expand a parent in the Thr
 
 ### Copy a message, code, or output
 
+In a conversation, rest the pointer on a shortened tool row or focus it with the keyboard to see the full description and up to six lines of the command. Only shortened lines are shown. Open the row for the full command; on touch, tap the row.
+
 Use **Copy message** when it appears on a saved message to copy its complete body. If **Show the full message** is offered, open it first, even if the visible parts are not abbreviated. If Studio cannot obtain the complete body, **Copy message** is not available. Use the code block’s own Copy control for just the code, or Copy on an expanded tool step for that output. Line wrapping does not change the copied text.
 
 ### Open several conversations
@@ -472,6 +474,8 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 サイドバーで親スレッドを展開すると、最上位の一覧にまだ読み込まれていないものも含め、その親の直接の子が表示されます。親のグループ内の **さらに表示** は、その親の子の次ページを読み込みます。最上位の一覧の次ページは読み込みません。行メニューまたは会話メニューの **親を設定** でサイドバー上の所属先を変更できます。会話履歴が分かれた位置を示す **分岐** とは別の機能です。
 
 #### メッセージ、コード、出力をコピーする
+
+会話で省略されたツール行にポインターを置くか、キーボードでフォーカスすると、省略された説明の全文とコマンドの先頭最大6行を確認できます。コマンドの全文は行を開いて確認します。タッチ画面では行をタップします。
 
 保存済みメッセージに **メッセージをコピー** が表示されていれば、本文全体をコピーできます。**メッセージ全体を表示** がある場合は、見えている部分が省略されていなくても先に開きます。本文全体を取得できない場合は **メッセージをコピー** は使えません。コードだけをコピーするにはコードブロックのコピー、出力だけをコピーするには展開したツールステップのコピーを使います。行の折り返しを変えてもコピー内容は変わりません。
 

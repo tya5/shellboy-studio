@@ -215,6 +215,7 @@
   --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
   --size-document-tab-min: 112px;
   --size-document-tab-max: 200px;
+  --size-tooltip-work: 640px;
   /* Header height per width class: wide = desktop (control, brand mark), narrow = below 900px (touch target). */
   --header-fit-wide: max(var(--size-header), var(--size-control) + 1px, var(--size-brand-mark) + 1px);
   --header-fit-narrow: max(var(--size-header), var(--size-touch) + 1px);
@@ -435,6 +436,7 @@
   --shadow-popover: 0px 4px 10px rgba(25, 35, 45, 0.14);
   --size-document-tab-min: 112px;
   --size-document-tab-max: 200px;
+  --size-tooltip-work: 640px;
   /* Header height per width class: wide = desktop (control, brand mark), narrow = below 900px (touch target). */
   --header-fit-wide: max(var(--size-header), var(--size-control) + 1px, var(--size-brand-mark) + 1px);
   --header-fit-narrow: max(var(--size-header), var(--size-touch) + 1px);

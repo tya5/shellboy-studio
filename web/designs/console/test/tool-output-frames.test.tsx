@@ -380,3 +380,115 @@ it("acquires a new output lease when the mounted binding changes under the same 
     } finally { published.dispose(); }
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
+
+const bubbleDescription = "Roster reconciliation for the spring workshop participants";
+const bubbleExcerpt = "python roster.py";
+const bubbleCommand = "python roster.py --include staff\npython verify.py";
+
+async function bubbleFixture(ownerCut: boolean, titleCut: boolean, commandCut: boolean, count = 1) {
+  const matches = Element.prototype.matches;
+  vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":popover-open" ? this.hasAttribute("data-open") : selector === ":focus-visible" ? this === document.activeElement : matches.call(this, selector);
+  });
+  HTMLElement.prototype.showPopover = function () { this.setAttribute("data-open", ""); };
+  HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-open"); };
+  const r = await fixtureModel({ ownerResponds: call => call.command !== "shell.get", configure(db) {
+    db.history.lead = Array.from({ length: count }, (_, i) => ({ node_id: `bubble-${i}`, kind: "assistant_response", items: [{ kind: "tool_call", item_identity: `call-${i}`, execution_ids: [`bubble-${i}`] }], executions: [{ execution_id: `bubble-${i}`, kind: "shell", state: "exited", description: bubbleDescription, command_excerpt: bubbleExcerpt, command_truncated: ownerCut }] }));
+  } });
+  const host = document.body.appendChild(document.createElement("div"));
+  cleanup = () => { render(null, host); host.remove(); r.model.dispose(); r.data.stop(); vi.restoreAllMocks(); vi.useRealTimers(); };
+  const heading = domPublication(host, () => !!host.querySelector("[data-work-group] > summary"));
+  act(() => render(<FixtureConversation model={r.model} />, host));
+  await heading.promise;
+  const rowsReady = domPublication(host, () => !!host.querySelector("[data-tool-bubble] > summary"));
+  await act(async () => { host.querySelector<HTMLElement>("[data-work-group] > summary")!.click(); });
+  await rowsReady.promise;
+  const summaries = [...host.querySelectorAll<HTMLElement>("[data-tool-bubble] > summary")];
+  for (const row of summaries) for (const [selector, cut] of [["[data-row-title]", titleCut], ["code", commandCut]] as const) {
+    const line = row.querySelector(selector)!;
+    Object.defineProperties(line, { scrollWidth: { value: cut ? 200 : 100 }, clientWidth: { value: 100 } });
+  }
+  const row = summaries[0]!;
+  const bubble = () => row.parentElement!.querySelector<HTMLElement>(".tooltip-bubble[data-open]");
+  const commandRead = () => r.t.request("shell.get", call => (call.args as { execution_id?: string }).execution_id === "bubble-0");
+  const answer = (id: number) => r.t.ok(id, { execution_id: "bubble-0", thread_id: "lead", command: bubbleCommand });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  return { ...r, host, summaries, row, bubble, commandRead, answer };
+}
+
+function pointAtTool(row: HTMLElement, event = "pointerenter") {
+  act(() => { row.dispatchEvent(new PointerEvent(event, { pointerType: "mouse" })); });
+}
+function restOnTool() { act(() => { vi.advanceTimersByTime(300); }); }
+
+it.each([[true, false], [false, true], [true, true], [false, false]])("shows only cut tool lines (description %s, command %s)", async (title, code) => {
+  const r = await bubbleFixture(false, title, code);
+  pointAtTool(r.row);
+  expect(r.bubble()).toBeNull();
+  restOnTool();
+  expect(r.bubble()?.querySelector(".tooltip-bubble__title")?.textContent).toBe(title ? bubbleDescription : undefined);
+  expect(r.bubble()?.querySelector("code")?.textContent).toBe(code ? bubbleExcerpt : undefined);
+  expect(!!r.bubble()).toBe(title || code);
+  expect(r.t.sent.some(call => call.t === "call" && call.command === "shell.get")).toBe(false);
+});
+
+it("does not open after leaving a pending tool read; focus can show the whole cached command, Escape closes it", async () => {
+  const r = await bubbleFixture(true, true, false);
+  const requested = r.commandRead();
+  expect(r.row.querySelector("code")?.textContent).toBe(`${bubbleExcerpt}…`);
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  expect(r.bubble()).toBeNull();
+  pointAtTool(r.row, "pointerleave");
+  await act(async () => { r.answer(read.id); });
+  expect(r.bubble()).toBeNull();
+  const published = domPublication(r.host, () => r.bubble()?.querySelector("code")?.textContent === bubbleCommand);
+  await act(async () => { r.row.focus(); });
+  await published.promise;
+  expect(r.bubble()?.querySelector(".tooltip-bubble__title")?.textContent).toBe(bubbleDescription);
+  act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+  expect(r.bubble()).toBeNull();
+  expect(document.activeElement).toBe(r.row);
+});
+
+it("opens with only the cut description after a refused rest, then reads again on opening", async () => {
+  const r = await bubbleFixture(true, true, false);
+  const requested = r.commandRead();
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  const description = domPublication(r.host, () => r.bubble()?.textContent === bubbleDescription);
+  await act(async () => { r.t.ownerError(read.id, "io_failed", "fixture refusal"); });
+  await description.promise;
+  const retry = r.t.request("shell.get", call => call.id !== read.id && (call.args as { execution_id?: string }).execution_id === "bubble-0");
+  await act(async () => { r.row.click(); });
+  const opened = await retry;
+  const command = domPublication(r.host, () => r.row.parentElement?.querySelector(".shell-step-command code")?.textContent === bubbleCommand);
+  await act(async () => { r.answer(opened.id); });
+  await command.promise;
+});
+
+it("passes over ten cut tool rows without a bubble or a command read", async () => {
+  const r = await bubbleFixture(true, true, false, 10);
+  expect(r.summaries).toHaveLength(10);
+  for (const row of r.summaries) {
+    pointAtTool(row);
+    expect(r.host.querySelector(".tooltip-bubble[data-open]")).toBeNull();
+    pointAtTool(row, "pointerleave");
+  }
+  restOnTool();
+  expect(r.host.querySelector(".tooltip-bubble[data-open]")).toBeNull();
+  expect(r.t.sent.some(call => call.t === "call" && call.command === "shell.get")).toBe(false);
+});
+
+it("shares the pending command with a tool opened before the rest read answers", async () => {
+  const r = await bubbleFixture(true, false, false);
+  const requested = r.commandRead();
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  await act(async () => { r.row.click(); });
+  const command = domPublication(r.host, () => r.row.parentElement?.querySelector(".shell-step-command code")?.textContent === bubbleCommand);
+  await act(async () => { r.answer(read.id); });
+  await command.promise;
+  expect(r.row.querySelector("code")).toBeNull();
+  expect(r.bubble()).toBeNull();
+});

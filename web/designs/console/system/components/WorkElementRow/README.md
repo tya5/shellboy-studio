@@ -51,3 +51,5 @@ At narrow History widths (#665), the title gets the full content line before the
 The Work display formatter localizes the existing settings notification (#710)
 when the issued fact says the change ended agent background work. Do not infer it from
 the changed fields or add a second row.
+
+Conversation tool disclosures use one tooltip on the existing summary: only cut lines contribute, description first and command second. Owner-confirmed cutoffs show `…` even if the excerpt fits. The summary aligns the status with the title and highlights the row through its foot. On open the second line is absent; on touch the disclosure is the path to the full command. StepView owns the shared command read for both rest and open; the Inspector list is unchanged.
