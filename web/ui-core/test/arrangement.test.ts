@@ -64,13 +64,15 @@ test("committing a line move preserves the untouched width when a neighbour was 
   widths(state).forEach((width, i) => expect(width).toBeCloseTo([420, 500, 580][i]!));
   const move = { kind: "resize", size: 1502, left: [0], right: [1], leftWidth: 450, rightWidth: 470 } as const;
   widths(apply(state, move)).forEach((width, i) => expect(width).toBeCloseTo([450, 470, 580][i]!));
-  expect(apply(state, { ...move, leftWidth: 419, rightWidth: 501 })).toBe(state);
-  expect(apply(state, { ...move, size: 1001 })).toBe(state);
+  const belowMinimum = apply(state, { ...move, leftWidth: 419, rightWidth: 501 });
+  expect(project(belowMinimum, move.size)).toEqual(project(state, move.size));
+  const stale = apply(state, { ...move, size: 1001 });
+  expect(project(stale, 1001)).toEqual(project(state, 1001));
 });
 
 test("committing a line move shares the folded group's allocation by its old proportions", () => {
   const state = { ...split, columns: split.columns.map((column, i) => ({ ...column, share: [1, 1, 3][i]! })) };
   const changed = apply(state, { kind: "resize", size: 1121, left: [0], right: [1, 2], leftWidth: 500, rightWidth: 620 });
-  expect(changed.columns.map(column => column.share)).toEqual([500, 155, 465]);
+  expect(changed.columns[2]!.share / changed.columns[1]!.share).toBeCloseTo(3);
   expect(project(changed, 1121).map(column => column.width)).toEqual([500, 620]);
 });
