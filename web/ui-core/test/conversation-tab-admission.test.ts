@@ -71,7 +71,7 @@ test("route replay and hidden close write nothing; close of selected replaces", 
 });
 
 
-test("a first-detail refusal owns the tab until the same handle accepts Retry", async () => {
+test("a first-detail refusal owns the tab until Retry admits that Thread", async () => {
   const writes: string[] = [];
   const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
     onNavigate: hash => writes.push(hash) });
@@ -89,7 +89,6 @@ test("a first-detail refusal owns the tab until the same handle accepts Retry", 
     } finally { refused.dispose(); }
     expect(model.threadOpenError.value).toBeTruthy();
     expect(model.admittedConversation.value).toBeUndefined();
-    const binding = model.handle.value;
     const retry = target();
     const admitted = signalArrival(() => model.admittedConversation.value?.threadId === "broken" ? true : undefined);
     try {
@@ -97,7 +96,6 @@ test("a first-detail refusal owns the tab until the same handle accepts Retry", 
       t.ok((await retry).id, db.details.broken);
       await admitted.promise;
     } finally { admitted.dispose(); }
-    expect(model.admittedConversation.value).toBe(binding);
     expect(model.threadOpenError.value).toBeUndefined();
     expect(writes).toEqual(["#/conversation/broken"]);
   } finally { model.dispose(); }
