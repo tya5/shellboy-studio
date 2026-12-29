@@ -206,7 +206,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const shells = binding?.shellActivity.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
   const savedExecutionIds = useMemo(() => new Set(savedSteps.map(step => step.executionId)), [savedSteps]);
-  const liveRows = readOnly ? undefined : model.conversation.value;
+  const liveRows = readOnly ? undefined : binding?.rows.value;
   const liveSteps = useMemo(() => (liveRows ?? []).flatMap(row => row.type === "steps" ? row.steps : []).filter(step => !savedExecutionIds.has(step.executionId)), [liveRows, savedExecutionIds]);
   const allSteps = useMemo(() => [...savedSteps, ...liveSteps], [savedSteps, liveSteps]);
   const [openRecords, setOpenRecords] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -800,7 +800,8 @@ function speakerDisplay(speaker: Speaker, model: AppModel) {
 type CaptionProvenance = NonNullable<HistoryItem["provenance"]>["message"];
 
 function MessageRelation({ model, id, provenance }: { model: AppModel; id: string; provenance?: CaptionProvenance }) {
-  const relationship = messageRelationship(model.receivedAsk(id, provenance), id);
+  const binding = useContext(MountedConversation);
+  const relationship = messageRelationship(binding ? model.receivedAsk(binding, id, provenance) : provenance, id);
   const t = model.t.value;
   if (relationship.kind === "reply") return <div class="caption" data-message-relation="reply">{t("convo.relationReply")} <code>{relationship.requestId}</code></div>;
   if (relationship.kind !== "request") return null;
@@ -815,8 +816,7 @@ function useExactBody(model: AppModel, id: string | undefined) {
   const handle = binding?.handle;
   const epoch = handle?.liveEpochSignal.value;
   const reader = binding?.longReader.value;
-  const route = model.route.value;
-  const bodies = useMemo(() => new HistoryBodies(model.retainedBodies), [model, id, handle, epoch, reader, route]);
+  const bodies = useMemo(() => new HistoryBodies(model.retainedBodies), [model, id, handle, epoch, reader]);
   useEffect(() => {
     if (!id || !handle) return;
     const unpin = bodies.pin(HistoryBodies.key(id));
@@ -844,7 +844,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const mounted = useContext(MountedConversation);
   const binding = readOnly ? undefined : mounted;
   const threadId = binding?.threadId;
-  const found = readOnly ? undefined : model.rowMarks.value.get(markRowKey);
+  const found = readOnly ? undefined : binding?.rowMarks.value.get(markRowKey);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = readOnly ? renderSpeakerFacts(row.speaker, undefined, t) : speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;

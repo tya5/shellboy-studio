@@ -33,7 +33,6 @@ import { listedMember, sameMembers, type ListedMember } from "../../data/src/sto
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendAtTail } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
-import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
 import { Pairing } from "./pairing";
 import { AppRequests } from "./app-request";
@@ -44,11 +43,10 @@ import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type Mes
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, type ReplySide } from "../../data/src";
 import { threadWork, type ThreadWork } from "./work";
 import { forgetReadingPlace, type WindowAcceptedSnapshot } from "./window";
-import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
+import { collectExecutionSteps, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
 import { AppsModel } from "./apps";
-import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { Branches, branchScope, ThreadActions } from "./branching"
 import { ThreadDeleteOutcome } from "./thread-delete-outcome";
 import { BandFeedback, type FeedbackClaim } from "./band-feedback";
@@ -270,7 +268,6 @@ export class AppModel {
     return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
       !this.rescueConversation && current !== id && !this.tabDeleted(id);
   }
-  readonly selectedTabDeleted = computed(() => this.route.value.view === "conversation" && this.arrangementState.value !== undefined && this.deletedTabIds.value.has(currentPane(this.arrangementState.value).selected));
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
@@ -284,7 +281,6 @@ export class AppModel {
   readonly apps: AppsModel;
   /** Conversation: node id to branches leaving there, for the open Thread. Empty when it has no family. */
   /** Conversation row id to the mark it shows. */
-  readonly rowMarks: ReadonlySignal<ReadonlyMap<string, { nodeId: string; branches: number }>>;
   readonly lang: Signal<Lang>;
   readonly now: Signal<number>;
   /** Shared local date derived from the display clock; changes only across a local midnight. */
@@ -616,14 +612,7 @@ export class AppModel {
     const idleWork = noWork(true), unavailableWork = noWork(false);
     this.work = computed(() => this.binding.value?.work.value ?? (this.connection.value === "connected" ? idleWork : unavailableWork));
     this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
-    this.conversation = computed(() => {
-      const binding = this.binding.value;
-      const historyWindow = binding?.longReader.value;
-      return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), binding?.shellActivity.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
-    });
-    const marks = observeHistoryBranchMarks(this.source, this.ops, this.route, this.binding);
-    this.rowMarks = marks.value;
-    this.disposers.push(marks.close);
+    this.conversation = computed(() => this.binding.value?.rows.value ?? []);
     this.context = computed(() => {
       const details = this.details.value;
       return contextFacts(details, details && this.config.connectionKind(details.connection));
@@ -647,12 +636,14 @@ export class AppModel {
       const directory = this.source.ownerDataDir.value;
       if (directory === undefined || directory === this.arrangementDirectory) return;
       untracked(() => batch(() => {
-        if (this.arrangementDirectory !== undefined) {
-          for (const id of this.slots.peek().keys()) this.retireBinding(id, false);
+        const moved = this.arrangementDirectory !== undefined;
+        if (moved) {
+          for (const id of this.slots.peek().keys()) this.retireBinding(id, "removed");
           this.resetConversationPanel();
         }
         this.arrangementDirectory = directory;
-        if (this.selection.peek().deletedFallback) this.selection.value = { ...this.selection.peek(), deletedFallback: undefined };
+        const selection = this.selection.peek();
+        if (moved || selection.deletedFallback) this.selection.value = { ...selection, deletedFallback: undefined, error: moved ? undefined : selection.error };
         this.deletedTabIds.value = new Set();
         const saved = this.arrangementRecord?.read(directory);
         this.arrangementState.value = saved;
@@ -697,7 +688,13 @@ export class AppModel {
       };
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
-    this.observeReceivedAsks();
+    let receiptInstance: string | undefined;
+    this.disposers.push(effect(() => {
+      const owner = this.source.owner.value;
+      const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+      if (instance !== receiptInstance) untracked(() => { receiptInstance = instance; this.receivedAsks.clear(); });
+    }));
+    this.disposers.push(() => this.receivedAsks.clear());
     const mirror = this.reloadCopy;
     // The copy follows page memory; it writes only once this page bound a data directory and read its copy (#650).
     if (mirror) this.disposers.push(effect(() => {
@@ -734,30 +731,37 @@ export class AppModel {
         this.ownSends.value = this.ownSends.peek().filter(row => !gone.includes(row));
       });
     }));
-    // A new owner snapshot starts a sender scope; the window it finds open is not read again until it changes.
-    let senderOwnerGeneration = 0;
+    // Capture each existing window at the owner boundary so an old cut cannot start a new read.
     const senderOwner = computed(() => {
       const owner = this.source.owner.value;
-      const win = this.binding.peek()?.longReader.peek();
-      return { owner, generation: ++senderOwnerGeneration, oldWindow: win as unknown, oldVersion: win?.version.peek() ?? 0 };
+      const versions = new Map([...this.slots.peek().values()].flatMap(slot => {
+        const win = slot.ok && slot.value.longReader.peek();
+        return win ? [[win, win.version.peek()] as const] : [];
+      }));
+      return { owner, versions };
     });
-    // The sender IDs the page names. Rows are not read here, so a commit of a Thread walks no window (Studio issue 612).
     const senderNames = computed(() => {
-      const { owner, generation, oldWindow, oldVersion } = senderOwner.value;
-      const h = this.binding.value?.handle;
+      const { owner, versions } = senderOwner.value;
       const route = this.route.value;
-      const connected = this.source.connection.value === "open" && owner.state === "connected" && typeof owner.info.instance_id === "string" && owner.info.instance_id !== "";
+      const directory = this.source.ownerDataDir.value;
+      const connected = this.source.connection.value === "open" && owner.state === "connected";
       const page = this.senderPage.value;
       const reply = this.selectedReply.value;
       const detailIds = reply ? [reply.sender.thread_id, reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined]
         .filter((id): id is string => typeof id === "string") : [];
-      const win = this.binding.value?.longReader.value;
-      if (win) win.version.value;
-      const items = win ? (win === oldWindow && win.version.peek() === oldVersion ? [] : win.rangeItems()) : [];
       const ids: string[] = [];
-      for (const item of items) { const fact = senderFact(item.provenance?.sender); if (fact.kind === "model") ids.push(fact.threadId); }
+      for (const thread of this.visibleThreadIds.value) {
+        const binding = this.bindingFor(thread);
+        const win = binding?.longReader.value;
+        if (!win) continue;
+        if (win.version.value !== versions.get(win)) ids.push(...binding.senderIds.value);
+        else if (!connected || this.historySupport === "supported") {
+          const titles = this.senderTitles.values.peek();
+          ids.push(...binding.senderIds.value.filter(id => titles.get(id)?.state === "ready"));
+        }
+      }
       for (const row of this.replyPages.owed_by.value.items) if (row.sender.kind === "model" && row.sender.thread_id) ids.push(row.sender.thread_id);
-      const scope = connected && h && route.view === "conversation" ? JSON.stringify([generation, owner.info.instance_id, route.view, h.threadId, page]) : undefined;
+      const scope = route.view === "conversation" && directory !== undefined ? JSON.stringify([directory, page]) : undefined;
       return { scope, ids, detailIds };
     });
     // Titles come from the named rows only (Studio issues 587, 612); another data directory clears them, the same one keeps its rows.
@@ -777,8 +781,15 @@ export class AppModel {
 
   private readonly receivedAsks: RetainedMap<string, RetainedReceivedAsk>;
 
-  receivedAsk(id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
-    const handle = this.binding.value?.handle;
+  private readonly receiptPins = new Map<ConversationBinding, ReadonlySet<string>>();
+  private pinReceipts(binding: ConversationBinding, pins?: ReadonlySet<string>): void {
+    if (pins?.size) this.receiptPins.set(binding, pins);
+    else this.receiptPins.delete(binding);
+    this.receivedAsks.select(new Set([...this.receiptPins.values()].flatMap(keys => [...keys])));
+  }
+
+  receivedAsk(binding: ConversationBinding, id: string, history: MessageProvenance | undefined): MessageProvenance | undefined {
+    const { handle } = binding;
     const owner = this.source.owner.value;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
     const cached = handle && instance ? this.receivedAsks.get(JSON.stringify([instance, handle.threadId, id])) : undefined;
@@ -793,19 +804,16 @@ export class AppModel {
     return () => { if (this.trimAsk.peek() === interest) this.trimAsk.value = undefined; };
   }
 
-  private observeReceivedAsks(): void {
+  private observeReceivedAsks(binding: ConversationBinding): () => void {
     const rows = this.receivedAsks;
     const save = (key: string, row: RetainedReceivedAsk) => rows.set(key, row, retainedReceivedAskBytes(key, row));
-    let factOwner: string | undefined;
-    this.disposers.push(() => rows.clear());
-    this.disposers.push(effect(() => {
+    return effect(() => {
       const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (instance !== factOwner) { factOwner = instance; rows.clear(); }
-      const handle = this.binding.value?.handle;
-      const reader = this.binding.value?.longReader.value;
-      const epoch = handle?.liveEpochSignal.value;
-      if (!handle || !instance) return;
+      const { handle } = binding;
+      const reader = binding.longReader.value;
+      const epoch = handle.liveEpochSignal.value;
+      if (!binding.mounted.value || !instance) return;
       const keyOf = (id: string) => JSON.stringify([instance, handle.threadId, id]);
       const settled = signal(0);
       const visited = new Set<string>();
@@ -842,7 +850,7 @@ export class AppModel {
         const visibleIds = snapshot && reader?.acceptedView.isCurrent(snapshot) && measured?.generation === snapshot.generation
           ? measured.ids : undefined;
         const eligible = visibleIds || explicitKey ? new Map<string, string>() : undefined;
-        if (snapshot?.disposed) rows.select(new Set());
+        if (snapshot?.disposed) this.pinReceipts(binding);
         if (eligible) {
           const pins = new Set<string>();
           const updates: [string, ReceivedAsk][] = [];
@@ -860,7 +868,7 @@ export class AppModel {
             if (!accepted || !isTerminalAsk(accepted)) eligible.set(key, id);
             if (accepted && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
           }
-          rows.select(pins);
+          this.pinReceipts(binding, pins);
           for (const [key, fact] of updates) save(key, { fact });
           for (const key of visited) if (!pins.has(key)) visited.delete(key);
           remaining = remaining.filter(key => eligible.has(key));
@@ -914,9 +922,9 @@ export class AppModel {
       return () => {
         stop();
         cancelPending();
-        rows.select(new Set());
+        this.pinReceipts(binding);
       };
-    }));
+    });
   }
 
   private observeOwnSendCancellation(binding: ConversationBinding): () => void {
@@ -1048,7 +1056,7 @@ export class AppModel {
     // Stop model effects before reader retirement invalidates their accepted-view dependencies.
     for (const d of this.disposers) d();
     this.disposers = [];
-    for (const id of this.slots.peek().keys()) this.retireBinding(id, false);
+    for (const id of this.slots.peek().keys()) this.retireBinding(id, "removed");
     this.apps.leaveCatalogue();
     this.listHandle?.close();
     this.listHandle = undefined;
@@ -1075,7 +1083,7 @@ export class AppModel {
     if (before === state) return;
     this.arrangementState.value = state;
     const ids = arrangementIds(state);
-    for (const id of arrangementIds(before)) if (!ids.includes(id)) forgetReadingPlace(this.source.reads, id);
+    for (const id of arrangementIds(before)) if (!ids.includes(id)) this.retireBinding(id, "removed");
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
@@ -1151,8 +1159,7 @@ export class AppModel {
       }
       for (const thread of deleted) {
         this.pageDrafts.clear({ thread });
-        this.retireBinding(thread, false);
-        forgetReadingPlace(this.source.reads, thread);
+        this.retireBinding(thread, "removed");
       }
       const tabs = this.arrangementState.peek();
       if (tabs) {
@@ -1235,7 +1242,7 @@ export class AppModel {
       const wanted = new Set(visible.filter(id => !deleted.has(id)));
       for (const [id, slot] of this.slots.peek()) {
         if (deleted.has(id) || (showing && !wanted.has(id))) {
-          this.retireBinding(id, !deleted.has(id), tabbed);
+          this.retireBinding(id, deleted.has(id) ? "removed" : "hidden", tabbed);
         } else if (slot.ok && showing !== slot.value.mounted.peek()) {
           if (showing) slot.value.resume();
           else slot.value.pause();
@@ -1249,8 +1256,10 @@ export class AppModel {
     });
   }
 
-  private retireBinding(id: string, remember: boolean, invalidate = !remember): void {
+  private retireBinding(id: string, reason: "hidden" | "removed", invalidate = reason === "removed"): void {
     const slot = this.slots.peek().get(id);
+    const remember = reason === "hidden";
+    if (!remember && (!slot?.ok || !slot.value.longReader.peek())) forgetReadingPlace(this.source.reads, id);
     if (!slot) return;
     const next = new Map(this.slots.peek());
     next.delete(id);
@@ -1295,6 +1304,7 @@ export class AppModel {
         const error = handle.detail.value.error;
         if (error?.kind === "owner" && error.code === "thread_not_found") untracked(() => this.onThreadSetDeleted([id]));
       }));
+      binding.own(this.observeReceivedAsks(binding));
       binding.own(this.observeOwnHolds(binding));
       binding.own(this.observeOwnSendCancellation(binding));
     }

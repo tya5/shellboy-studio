@@ -5,6 +5,8 @@ import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import { materializeHistoryPresentation, type ConversationRow } from "./conversation";
 import { captureConversationInput, createConversationIdentity } from "./conversation-input";
 import type { DesignScheduler } from "./design";
+import { observeHistoryBranchMarks } from "./history-branch-marks";
+import { senderFact } from "../../data/src/sender";
 import { HistoryBodies, type BodyState, type RetainedBodies } from "./history-bodies";
 import type { Translate } from "./i18n";
 import type { ConnectionView, OwnSend } from "./model";
@@ -68,6 +70,20 @@ export class ConversationBinding {
       detail: this.handle.detail.value.value ?? "reading",
       ownerId: this.ports.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined });
   });
+  readonly rows = computed(() => {
+    const reader = this.longReader.value;
+    reader?.version.value;
+    return reader ? materializeHistoryPresentation(reader.rangeItems(), this.shellActivity.shells.value, reader.acceptedView.peek().revision ?? 0).rows : [];
+  });
+  readonly senderIds = computed(() => {
+    const reader = this.longReader.value;
+    reader?.version.value;
+    return reader?.rangeItems().flatMap(item => {
+      const sender = senderFact(item.provenance?.sender);
+      return sender.kind === "model" ? [sender.threadId] : [];
+    }) ?? [];
+  });
+  readonly rowMarks: ReturnType<typeof observeHistoryBranchMarks>["value"];
   readonly work = computed(() => {
     const { handle, ports } = this;
     const modelStep = this.summary.value?.activity === "awaiting_model"
@@ -78,6 +94,9 @@ export class ConversationBinding {
   });
 
   constructor(readonly handle: ThreadHandle, private readonly ports: Ports) {
+    const marks = observeHistoryBranchMarks(ports.data, ports.data.operations, this);
+    this.rowMarks = marks.value;
+    this.own(marks.close);
     this.shellActivity = new ShellActivity({ data: ports.data, handle: signal(handle), shown: this.mounted,
       connection: () => ports.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
       running: () => this.work.value.running, retained: ports.retainedShellOutputs,
