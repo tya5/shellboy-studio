@@ -17,7 +17,7 @@ type Axis = "column" | "row";
 type Rect = ArrangementSize & Readonly<{ x: number; y: number }>;
 export type ProjectedPane = Rect & Readonly<{ column: number; panes: readonly Pane[]; tabs: readonly string[]; selected: Pane }>;
 export type ArrangementLine = Rect & Readonly<{
-  axis: Axis; before: readonly number[]; after: readonly number[];
+  dimension: Axis; before: readonly number[]; after: readonly number[];
   beforeSize: number; afterSize: number; adjustable: boolean;
 }>;
 
@@ -74,17 +74,17 @@ function close(state: Arrangement, pane: Pane, id: string): Arrangement {
 }
 
 function resize(state: Arrangement, act: Extract<ArrangementAct, { kind: "resize" }>): Arrangement {
-  const { axis, before, after } = act.line;
+  const { dimension, before, after } = act.line;
   const { size, beforeSize } = act;
   const view = project(state, size);
   const matches = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((key, i) => key === b[i]);
-  const line = view.lines.find(line => line.axis === axis && matches(line.before, before) && matches(line.after, after));
+  const line = view.lines.find(line => line.dimension === dimension && matches(line.before, before) && matches(line.after, after));
   if (!line?.adjustable || line.beforeSize !== act.line.beforeSize || line.afterSize !== act.line.afterSize) return state;
-  const min = axis === "column" ? MIN_COLUMN : MIN_ROW;
+  const min = dimension === "column" ? MIN_COLUMN : MIN_ROW;
   const afterSize = line.beforeSize + line.afterSize - beforeSize;
   if (!Number.isFinite(beforeSize + afterSize) || beforeSize < min || afterSize < min || beforeSize === line.beforeSize) return state;
   const allocation = (keys: readonly number[], length: number) => matches(keys, before) ? beforeSize : matches(keys, after) ? afterSize : length;
-  if (axis === "column") {
+  if (dimension === "column") {
     const shares = new Map<Column, number>();
     for (const group of view.columns) {
       const width = allocation(group.keys, group.width), total = totalShare(group.columns);
@@ -192,12 +192,12 @@ export function project(state: Arrangement, size: ArrangementSize) {
       panes.push({ column, x, y, width, height, panes: row, tabs: row.flatMap(pane => pane.tabs), selected });
       y += height;
       const next = rows[i + 1];
-      if (next) lines.push({ axis: "row", x, y: y++, width, height: 1, adjustable: !stacked,
+      if (next) lines.push({ dimension: "row", x, y: y++, width, height: 1, adjustable: !stacked,
         before: keysOf(row), after: keysOf(next), beforeSize: height, afterSize: heights[i + 1]! });
     }
     x += width;
     const next = columns[column + 1];
-    if (next) lines.push({ axis: "column", x: x++, y: 0, width: 1, height: size.height, adjustable: true,
+    if (next) lines.push({ dimension: "column", x: x++, y: 0, width: 1, height: size.height, adjustable: true,
       before: group.keys, after: next.keys, beforeSize: width, afterSize: next.width });
   }
   return { size, panes, lines, columns };

@@ -58,33 +58,33 @@ test.each<[number[], number, number[]]>([
   [[480, 919, 699.5], 1398, [420, 555, 423]],
 ])("fits shares %j in %i usable pixels", (shares, size, expected) => expect(fit(shares, size).map(Math.round)).toEqual(expected));
 
-function moveLine(state: Arrangement, size: ArrangementSize, axis: "row" | "column", beforeSize: number) {
-  const line = project(state, size).lines.find(line => line.axis === axis)!;
+function moveLine(state: Arrangement, size: ArrangementSize, dimension: "row" | "column", beforeSize: number) {
+  const line = project(state, size).lines.find(line => line.dimension === dimension)!;
   return apply(state, { kind: "resize", size, line, beforeSize });
 }
 
 test.each([
-  { axis: "column", size: { width: 1502, height: 800 }, shares: [1, 5, 5.8], start: [420, 500, 580], moved: [450, 470, 580], min: 420 },
-  { axis: "row", size: { width: 800, height: 1502 }, shares: [1, 5, 6], start: [400, 500, 600], moved: [430, 470, 600], min: 400 },
-] as const)("$axis line keeps the preview allocation with a clamped neighbour", ({ axis, size, shares, start, moved, min }) => {
+  { dimension: "column", size: { width: 1502, height: 800 }, shares: [1, 5, 5.8], start: [420, 500, 580], moved: [450, 470, 580], min: 420 },
+  { dimension: "row", size: { width: 800, height: 1502 }, shares: [1, 5, 6], start: [400, 500, 600], moved: [430, 470, 600], min: 400 },
+] as const)("$dimension line keeps the preview allocation with a clamped neighbour", ({ dimension, size, shares, start, moved, min }) => {
   const stack = apply(apply(first, { kind: "below", id: "c" }), { kind: "below", id: "d" });
-  const state = axis === "column" ? { ...split, columns: split.columns.map((column, i) => ({ ...column, share: shares[i]! })) }
+  const state = dimension === "column" ? { ...split, columns: split.columns.map((column, i) => ({ ...column, share: shares[i]! })) }
     : { ...stack, columns: stack.columns.map(column => ({ ...column, panes: column.panes.map((pane, i) => ({ ...pane, share: shares[i]! })) })) };
-  const lengths = (state: Arrangement) => project(state, size).panes.map(rect => Math.round(axis === "column" ? rect.width : rect.height));
+  const lengths = (state: Arrangement) => project(state, size).panes.map(rect => Math.round(dimension === "column" ? rect.width : rect.height));
   expect(lengths(state)).toEqual(start);
-  expect(lengths(moveLine(state, size, axis, min + 30))).toEqual(moved);
-  expect(lengths(moveLine(state, size, axis, min - 1))).toEqual(start);
+  expect(lengths(moveLine(state, size, dimension, min + 30))).toEqual(moved);
+  expect(lengths(moveLine(state, size, dimension, min - 1))).toEqual(start);
 });
 
-test.each(["column", "row"] as const)("%s resize preserves hidden shares in their former proportion", axis => {
+test.each(["column", "row"] as const)("%s resize preserves hidden shares in their former proportion", dimension => {
   const stack = apply(apply(first, { kind: "below", id: "c" }), { kind: "below", id: "d" });
-  const state = axis === "column" ? { ...split, columns: split.columns.map((column, i) => ({ ...column, share: [1, 1, 3][i]! })) }
+  const state = dimension === "column" ? { ...split, columns: split.columns.map((column, i) => ({ ...column, share: [1, 1, 3][i]! })) }
     : { ...stack, columns: stack.columns.map(column => ({ ...column, panes: column.panes.map((pane, i) => ({ ...pane, share: [1, 1, 3][i]! })) })) };
-  const size = { width: axis === "column" ? 1121 : 800, height: axis === "row" ? 1121 : 800 };
-  const allocations = (state: Arrangement, size: ArrangementSize) => project(state, size).panes.map(rect => Math.round(axis === "column" ? rect.width : rect.height));
-  const changed = moveLine(state, size, axis, 500);
+  const size = { width: dimension === "column" ? 1121 : 800, height: dimension === "row" ? 1121 : 800 };
+  const allocations = (state: Arrangement, size: ArrangementSize) => project(state, size).panes.map(rect => Math.round(dimension === "column" ? rect.width : rect.height));
+  const changed = moveLine(state, size, dimension, 500);
   expect(allocations(changed, size)).toEqual([500, 620]);
-  const [, second, third] = allocations(changed, { width: axis === "column" ? 4002 : 800, height: axis === "row" ? 4002 : 800 });
+  const [, second, third] = allocations(changed, { width: dimension === "column" ? 4002 : 800, height: dimension === "row" ? 4002 : 800 });
   expect(third! / second!).toBeCloseTo(3, 2);
   const stale = project(state, size).lines[0]!;
   const narrower = { width: 800, height: 800 };
@@ -108,8 +108,8 @@ test.each([
   const byColumn = [...new Set(projection.panes.map(rect => rect.column))].map(column => projection.panes.filter(rect => rect.column === column));
   expect(byColumn.map(panes => panes.map(rect => rect.tabs.join("")).join("/")).join("|")).toBe(strips);
   expect(projection.panes.map(rect => rect.selected.selected).join("")).toBe(selections);
-  const vertical = projection.lines.filter(line => line.axis === "column");
-  const horizontal = projection.lines.filter(line => line.axis === "row");
+  const vertical = projection.lines.filter(line => line.dimension === "column");
+  const horizontal = projection.lines.filter(line => line.dimension === "row");
   expect(vertical).toHaveLength(columns);
   expect(horizontal.map(line => line.adjustable ? "r+" : "r-").join("")).toBe(rows);
   let x = 0;
