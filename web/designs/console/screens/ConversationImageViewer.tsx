@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
 import { draftControls } from "../../../ui-core/src/page-drafts";
-import { ImageViewer, ImageViewerHost, type ViewerImage } from "../system/components/ImageViewer";
+import { ImageViewer, ImageViewerHost, type AreaNote, type ViewerImage } from "../system/components/ImageViewer";
 
 type ViewerModel = Pick<AppModel, "t" | "connection" | "pageDrafts"> & { data: Pick<AppModel["data"], "canAttach"> };
 
@@ -10,26 +10,30 @@ type ViewerBinding = Pick<NonNullable<AppModel["binding"]["value"]>, "threadId" 
 
 /** The Conversation's one image viewer, mounted only while open. Area notes go to this Thread's Composer draft. */
 export function ConversationImageViewer({ model, binding, children }: { model: ViewerModel; binding?: ViewerBinding; children: ComponentChildren }) {
-  const [view, setView] = useState<{ images: readonly ViewerImage[]; index: number; binding?: ViewerBinding; current: () => boolean }>();
+  const [view, setView] = useState<{ images: readonly ViewerImage[]; index: number; binding?: ViewerBinding; token: symbol }>();
   const opener = useRef<HTMLElement | null>(null);
   const token = useRef<symbol>();
   const close = () => { token.current = undefined; setView(undefined); };
   useLayoutEffect(() => () => { token.current = undefined; }, [binding]);
   const open = useCallback((images: readonly ViewerImage[], index: number, from: HTMLElement) => {
     const opened = token.current = Symbol();
-    const current = binding?.capture(() => token.current === opened) ?? (() => token.current === opened);
     opener.current = from;
-    setView({ images, index, binding, current });
+    setView({ images, index, binding, token: opened });
   }, [binding]);
   const t = model.t.value;
-  const target = view?.binding && { thread: view.binding.threadId };
+  const origin = view?.binding;
+  const target = origin && { thread: origin.threadId };
   const available = model.data.canAttach.value && model.connection.value === "connected";
-  const addNote = available && target && draftControls(model.pageDrafts.get(target)).editable
-    ? ({ crop, line }: { crop: File; line: string }) => !!view?.current() && model.data.canAttach.peek()
-      && model.connection.peek() === "connected" && model.pageDrafts.addNote(target, crop, line) : undefined;
+  const beginAddNote = available && origin && target && view && draftControls(model.pageDrafts.get(target)).editable
+    ? () => {
+      const current = origin.capture(() => token.current === view.token && model.data.canAttach.peek()
+        && model.connection.peek() === "connected");
+      if (!current()) return;
+      return ({ crop, line }: AreaNote) => current() && model.pageDrafts.addNote(target, crop, line);
+    } : undefined;
   return <ImageViewerHost.Provider value={open}>
     {children}
-    {view && view.binding === binding && view.current() ? <ImageViewer t={t} images={view.images} index={view.index} addNote={addNote}
+    {view && view.binding === binding && view.token === token.current ? <ImageViewer t={t} images={view.images} index={view.index} beginAddNote={beginAddNote}
       onIndex={index => setView(current => current && { ...current, index })} onClose={close}
       getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : null}
       labels={{

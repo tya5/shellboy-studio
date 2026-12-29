@@ -67,11 +67,11 @@ export type ImageViewerLabels = {
 
 type Drag = { pointer: number; anchor: Point };
 
-export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocusTarget, labels, addNote, crop = cropImage }: {
+export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocusTarget, labels, beginAddNote, crop = cropImage }: {
   images: readonly ViewerImage[]; index: number | undefined; onIndex: (index: number) => void; onClose: () => void;
   t: Translate; getReturnFocusTarget: () => HTMLElement | null; labels: ImageViewerLabels;
   /** Returns false when the note could not be added; the viewer then keeps it. */
-  addNote?: (note: AreaNote) => boolean;
+  beginAddNote?: () => ((note: AreaNote) => boolean) | undefined;
   crop?: typeof cropImage;
 }) {
   const open = index !== undefined && index >= 0 && index < images.length;
@@ -90,7 +90,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const next = useRef<HTMLButtonElement>(null);
   const markButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag>();
-  const markable = !!image?.path && !!addNote;
+  const markable = !!image?.path && !!beginAddNote;
   const noteReason = image && !image.path ? labels.noLocalFile : undefined;
   const showNote = !!box && !drawing && hasArea(box);
   const reset = () => { setZoom(1); setMarking(false); setBox(undefined); setDrawing(false); setNote(""); drag.current = undefined; };
@@ -114,7 +114,9 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
     const path = image?.path;
     const img = picture.current;
     const text = note.trim();
-    if (!box || !path || !img || !text || !addNote || saving) return;
+    if (!box || !path || !img || !text || saving) return;
+    const addNote = beginAddNote?.();
+    if (!addNote) return;
     setSaving(true);
     try {
       const bounds = noteBounds(box);
