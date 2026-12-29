@@ -119,9 +119,19 @@ export function readAppMessage(data: unknown): { type: "ready" } | { type: "call
 }
 
 export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: readonly AppErrorReport[]): string {
-  const lines = errors.map((e) => `- ${e.kind}: ${e.message}${e.where ? ` (${e.where})` : ""}`);
-  const text = `The app ${app.title} (artifact ${app.name}) reported errors. Please look into them:\n${lines.join("\n")}`;
-  return text.length > MAX_REPORT_CHARS ? text.slice(0, MAX_REPORT_CHARS) : text;
+  return formatErrorReport(app, errors).text;
+}
+
+function formatErrorReport(app: Pick<OpenApp, "name" | "title">, errors: readonly AppErrorReport[]) {
+  let text = `The app ${app.title} (artifact ${app.name}) reported errors. Please look into them:\n`;
+  const carried = new Set<AppErrorReport>();
+  for (const error of errors) {
+    const line = `- ${error.kind}: ${error.message}${error.where ? ` (${error.where})` : ""}`;
+    text += (carried.size ? "\n" : "") + line;
+    if (text.length > MAX_REPORT_CHARS) break;
+    carried.add(error);
+  }
+  return { text: text.slice(0, MAX_REPORT_CHARS), carried };
 }
 
 type CataloguePage = AppPage & { cursor: string | undefined };
@@ -515,19 +525,27 @@ export class AppsModel {
   }
 
   report(name: string, error: AppErrorReport, query?: string): void {
-    this.patch(name, (t) => ({ ...t, errors: [...t.errors, error].slice(-MAX_APP_ERRORS), send: { kind: "idle" } }), query);
+    this.patch(name, (t) => ({ ...t, errors: [...t.errors, { ...error }].slice(-MAX_APP_ERRORS), send: t.send.kind === "sending" ? t.send : { kind: "idle" } }), query);
   }
 
   dismissErrors(name: string, query?: string): void {
-    this.patch(name, (t) => ({ ...t, errors: [], send: { kind: "idle" } }), query);
+    this.patch(name, (t) => ({ ...t, errors: [], send: t.send.kind === "sending" ? t.send : { kind: "idle" } }), query);
   }
 
   /** On a person's press, so it's recorded as from them. */
   async sendErrors(name: string, query?: string): Promise<void> {
     const tab = this.tabs.peek().find((t) => t.name === name && t.query === (query ?? ""));
-    if (!tab?.thread || tab.errors.length === 0) return;
-    this.patch(name, (t) => ({ ...t, send: { kind: "sending" } }), query);
-    const out = await this.ops.messageSend({ thread_id: tab.thread, text: errorReportText(tab, tab.errors) });
-    this.patch(name, (t) => ({ ...t, ...(out.ok ? { errors: [], send: { kind: "sent" } as const } : { send: { kind: "failed", message: refusalWords(this.translate(), "draft.submit", out.error) } as const }) }), query);
+    if (!tab?.thread || tab.errors.length === 0 || tab.send.kind === "sending") return;
+    const sending = { kind: "sending" } as const;
+    const { text, carried } = formatErrorReport(tab, tab.errors);
+    this.patch(name, (t) => ({ ...t, send: sending }), query);
+    const out = await this.ops.messageSend({ thread_id: tab.thread, text });
+    this.patch(name, (t) => {
+      // A reopened App, even under the same tab ID, does not own this attempt.
+      if (t.send !== sending) return t;
+      if (!out.ok) return { ...t, send: { kind: "failed", message: refusalWords(this.translate(), "draft.submit", out.error) } };
+      const errors = t.errors.filter(error => !carried.has(error));
+      return { ...t, errors, send: { kind: errors.length ? "idle" : "sent" } };
+    }, query);
   }
 }
