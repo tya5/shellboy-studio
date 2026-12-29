@@ -123,15 +123,18 @@ export function errorReportText(app: Pick<OpenApp, "name" | "title">, errors: re
 }
 
 function formatErrorReport(app: Pick<OpenApp, "name" | "title">, errors: readonly AppErrorReport[]) {
-  let text = `The app ${app.title} (artifact ${app.name}) reported errors. Please look into them:\n`;
+  const heading = `The app ${app.title} (artifact ${app.name}) reported errors. Please look into them:`;
+  const lines = [heading];
   const carried = new Set<AppErrorReport>();
+  let length = heading.length;
   for (const error of errors) {
     const line = `- ${error.kind}: ${error.message}${error.where ? ` (${error.where})` : ""}`;
-    text += (carried.size ? "\n" : "") + line;
-    if (text.length > MAX_REPORT_CHARS) break;
+    if (length + 1 + line.length > MAX_REPORT_CHARS) break;
+    length += 1 + line.length;
+    lines.push(line);
     carried.add(error);
   }
-  return { text: text.slice(0, MAX_REPORT_CHARS), carried };
+  return { text: carried.size ? lines.join("\n") : "", carried };
 }
 
 type CataloguePage = AppPage & { cursor: string | undefined };
@@ -538,6 +541,7 @@ export class AppsModel {
     if (!tab?.thread || tab.errors.length === 0 || tab.send.kind === "sending") return;
     const sending = { kind: "sending" } as const;
     const { text, carried } = formatErrorReport(tab, tab.errors);
+    if (!carried.size) return;
     this.patch(name, (t) => ({ ...t, send: sending }), query);
     const out = await this.ops.messageSend({ thread_id: tab.thread, text });
     this.patch(name, (t) => {

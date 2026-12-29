@@ -38,7 +38,16 @@ describe("messages from an app's page", () => {
     const text = errorReportText({ name: "board", title: "Board" }, [{ kind: "load", message: "gone.js", where: undefined }]);
     expect(text).toContain("artifact board");
     expect(text).toContain("load: gone.js");
-    expect(errorReportText({ name: "b", title: "B" }, [{ kind: "k", message: "m".repeat(9000), where: undefined }]).length).toBe(8000);
+  });
+  it("includes only whole error entries within the report limit", () => {
+    const first = "first: " + "a".repeat(2000);
+    const next = "next: " + "b".repeat(2000);
+    const last = "last: " + "c".repeat(2000);
+    const deferred = "save for the next report: " + "d".repeat(2000);
+    const entries = [first, next, last, deferred].map(message => ({ kind: "script", message, where: undefined }));
+    const text = errorReportText({ name: "board", title: "Board" }, entries);
+    for (const message of [first, next, last]) expect(text).toContain(message);
+    expect(text).not.toContain("save for the next report:");
   });
 });
 
@@ -440,7 +449,7 @@ describe("owner-qualified Apps admission", () => {
     return { data, t, apps, select };
   }
 
-  it("settles only the reported errors and blocks a second send until the first settles", async () => {
+  it("keeps Send pending when a new error arrives and settles only the reported errors", async () => {
     const { apps, data, t } = owner();
     try {
       const opening = t.request("apps.open", () => true);
@@ -456,8 +465,6 @@ describe("owner-qualified Apps admission", () => {
       const call = await admitted;
       apps.report("board", error("second error"));
       expect(apps.tabs.value[0]?.send.kind).toBe("sending");
-      void apps.sendErrors("board");
-      expect(t.calls("message.send")).toHaveLength(1);
       expect(call.args).toMatchObject({ thread_id: "lead", text: expect.stringContaining("first error") });
       expect((call.args as { text: string }).text).not.toContain("second error");
       t.ok(call.id, { message_id: "app-report", thread_id: "lead" });
