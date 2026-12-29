@@ -440,6 +440,60 @@ describe("owner-qualified Apps admission", () => {
     return { data, t, apps, select };
   }
 
+  it("settles only the reported errors and blocks a second send until the first settles", async () => {
+    const { apps, data, t } = owner();
+    try {
+      const opening = t.request("apps.open", () => true);
+      const opened = apps.open("board");
+      const thread = t.request("thread.get", () => true);
+      t.ok((await opening).id, { name: "board", title: "Board", url: "/a/board/index.html", params: {}, thread: "lead" });
+      t.ok((await thread).id, { thread_id: "lead", title: "Lead" });
+      expect(await opened).toMatchObject({ kind: "accepted" });
+      const error = (message: string) => ({ kind: "script", message, where: undefined });
+      apps.report("board", error("first error"));
+      const admitted = t.request("message.send", () => true);
+      const sending = apps.sendErrors("board");
+      const call = await admitted;
+      apps.report("board", error("second error"));
+      expect(apps.tabs.value[0]?.send.kind).toBe("sending");
+      void apps.sendErrors("board");
+      expect(t.calls("message.send")).toHaveLength(1);
+      expect(call.args).toMatchObject({ thread_id: "lead", text: expect.stringContaining("first error") });
+      expect((call.args as { text: string }).text).not.toContain("second error");
+      t.ok(call.id, { message_id: "app-report", thread_id: "lead" });
+      await sending;
+      expect(apps.tabs.value[0]?.errors.map(e => e.message)).toEqual(["second error"]);
+      expect(apps.tabs.value[0]?.send.kind).toBe("idle");
+    } finally { apps.close("board"); data.stop(); }
+  });
+
+  it("ignores a report receipt from the launch that a reload replaced", async () => {
+    const { apps, data, t } = owner();
+    const launch = async (url: string, open: () => ReturnType<typeof apps.open>) => {
+      const opening = t.request("apps.open", () => true);
+      const thread = t.request("thread.get", () => true);
+      const result = open();
+      t.ok((await opening).id, { name: "board", title: "Board", url, params: {}, thread: "lead" });
+      t.ok((await thread).id, { thread_id: "lead", title: "Lead" });
+      const accepted = await result;
+      if (accepted.kind !== "accepted") throw new Error("Expected an open App");
+      return accepted.tab;
+    };
+    try {
+      const tab = await launch("/a/first/index.html", () => apps.open("board"));
+      apps.report("board", { kind: "script", message: "old error", where: undefined });
+      const admitted = t.request("message.send", () => true);
+      const sending = apps.sendErrors("board");
+      const call = await admitted;
+      await launch("/a/reopened/index.html", () => apps.reload(tab.id));
+      apps.report("board", { kind: "script", message: "new launch error", where: undefined });
+      t.ok(call.id, { message_id: "old-report", thread_id: "lead" });
+      await sending;
+      expect(apps.tabs.value[0]?.errors.map(e => e.message)).toEqual(["new launch error"]);
+      expect(apps.tabs.value[0]?.send.kind).toBe("idle");
+    } finally { apps.close("board"); data.stop(); }
+  });
+
   it("reloads by stable ID and never reuses another owner's matching tab", async () => {
     const { apps, data, t, select } = owner();
     const params = { note: "one" };
