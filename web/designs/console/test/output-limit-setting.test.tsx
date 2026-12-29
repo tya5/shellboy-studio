@@ -4,6 +4,7 @@ import "@preact/signals";
 import { afterEach, expect, it, vi } from 'vitest';
 import { act } from 'preact/test-utils';
 import { render } from '../../../test/mounted-render';
+import { domPublication } from '../../../test-support/dom-publication';
 import { signal } from '@preact/signals-core';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { fieldOf } from "../../../ui-core/src/config";
@@ -140,7 +141,7 @@ it.each([null, 'thread_override'] as const)('uses only the saved source (%s) for
 });
 
 
-it('returns from the output-limit Settings link without opening a new Conversation watch', async () => {
+it('pauses the selected watch in output-limit Settings and resumes it on Back', async () => {
  const r = await fixtureModel({route:'conversation',threadId:'lead', connectionKind:'http', ownerResponds:()=>true, configure(db){
   db.history.lead=[{node_id:'saved-output-limit',kind:'assistant_response',selection:{ordinal:0},provenance:{attempt_id:'00000000-0000-4000-8000-000000000741',kind:'assistant_response',created_at:'2026-11-23T00:00:00Z',source_revision:1,output_limit:{stop:true,sent_max_tokens:4096,source:'connection',connection:'c'}},items:[]}];
  }});
@@ -152,13 +153,27 @@ it('returns from the output-limit Settings link without opening a new Conversati
   r.model.applyRoute({view:'conversation',threadId:'lead'});
  });
  const outputLimitLink = () => [...host.querySelectorAll<HTMLButtonElement>('.convo button')].find(b => b.textContent === 'Open output limit setting');
- await vi.waitFor(() => expect(outputLimitLink(), 'output-limit link in the selected Conversation').toBeDefined());
- const binding = r.model.handle.value;
- expect(binding?.threadId).toBe('lead');
- await act(() => { outputLimitLink()!.click(); });
- await vi.waitFor(() => expect(host.querySelector('[data-setting-id="connections.c.max_tokens"]'), 'connection output-limit field').not.toBeNull());
- expect(r.model.longReader.value).toBeUndefined();
- await act(() => r.model.applyRoute({view:'conversation',threadId:'lead'}));
- await vi.waitFor(() => expect(outputLimitLink(), 'output-limit link returned in the same Conversation').toBeDefined());
- expect(r.model.handle.value).toBe(binding);
+ const initial = domPublication(host, () => !!outputLimitLink());
+ try { await initial.promise; } finally { initial.dispose(); }
+ const watch = r.model.handle.value;
+ if (watch?.threadId !== 'lead') throw new Error('The selected Thread did not acquire its watch');
+ const pause = vi.spyOn(watch, 'pause');
+ const resume = vi.spyOn(watch, 'resume');
+ try {
+  const settings = domPublication(host, () => !!host.querySelector('[data-setting-id="connections.c.max_tokens"]'));
+  try {
+   await act(() => { outputLimitLink()!.click(); });
+   await settings.promise;
+  } finally { settings.dispose(); }
+  expect(pause).toHaveBeenCalledOnce();
+  expect(resume).not.toHaveBeenCalled();
+  expect(r.model.longReader.value).toBeUndefined();
+
+  const returned = domPublication(host, () => !!outputLimitLink());
+  try {
+   await act(() => r.model.applyRoute({view:'conversation',threadId:'lead'}));
+   await returned.promise;
+  } finally { returned.dispose(); }
+  expect(resume).toHaveBeenCalledOnce();
+ } finally { pause.mockRestore(); resume.mockRestore(); }
 });
