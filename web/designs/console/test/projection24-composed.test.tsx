@@ -158,7 +158,7 @@ describe('direct local insertion plan', () => {
 async function beginningCohort(){
  const f=await publicConversationFixture({nodes:[],idleAtPress:true});
  for(const [text,id] of [['A','a'],['B','b']]){
-  const sent=f.model.send(text!);await flush();const call=f.t.calls('message.send').at(-1)!;
+  const sent=f.model.send(f.model.binding.peek(), text!);await flush();const call=f.t.calls('message.send').at(-1)!;
   f.db.answered.add(call.id);f.t.ok(call.id,{message_id:id,thread_id:'lead'});if(!await sent)throw new Error('Actual local cohort send failed');
  }
  await settle(f.t,f.db);return f;

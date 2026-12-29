@@ -476,7 +476,7 @@ for (const lang of ['en', 'ja'] as const) {
       let requestId: string | undefined;
       if (state !== 'recovery_wait') {
         await act(async () => {
-          const send = model.send('Synthetic input');
+          const send = model.send(model.binding.peek(), 'Synthetic input');
           const call = t.calls('message.send').at(-1)!;
           db.answered.add(call.id);
           // The page makes the operation ID in the owner's epoch before the first dispatch (#618).

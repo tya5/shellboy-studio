@@ -352,7 +352,7 @@ it("a plain send whose reply was lost is asked once on the next connection, and 
   f.db.answer = call => call.command === "operation.get"
     ? saved("completed")((call.args as { operation_id: string }).operation_id) : original(call);
   const held = f.t.request("message.send", call => call.selected_instance === undefined || call.selected_instance === "i1");
-  const sent = f.model.send(TEXT);
+  const sent = f.model.send(f.model.binding.peek(), TEXT);
   const call = await held;
   f.db.answered.add(call.id);
   await act(async () => { f.t.drop(); await settle(f.t, f.db); });

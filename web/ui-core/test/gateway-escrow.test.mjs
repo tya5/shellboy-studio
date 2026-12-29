@@ -75,7 +75,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow under the page's own
     model.applyRoute({ view: "conversation", threadId: "t" });
     model.start();
     await when(() => data.owner.value.state === "connected" && model.handle.value);
-    expect(await model.send("This was applied once")).toBe(false);
+    expect(await model.send(model.binding.peek(), "This was applied once")).toBe(false);
     // The page made the ID in the owner's epoch before the first dispatch (#618), so nothing is announced for it.
     expect(sendCall.operation_id).toMatch(/^inst1\.0:/);
     expect(appResult).toMatchObject({ ok: true, result: { message_id: "written-once" } });

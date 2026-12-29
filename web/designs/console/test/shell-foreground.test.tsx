@@ -356,7 +356,7 @@ it("keeps exact-only Work placement when distinct holds qualify beside a full pa
     const pending = f.t.request("history.pending_cohort", call => (call.args as { thread_id: string }).thread_id === "lead");
     const exact = holds.map(hold => f.t.request("shell.get", call => id(call) === hold));
     let sending!: Promise<boolean>;
-    await act(() => { sending = f.model.send(own); });
+    await act(() => { sending = f.model.send(f.model.binding.peek(), own); });
     const send = await dispatch;
     await act(async () => { f.t.ok(send.id, { message_id: own, thread_id: "lead", delivery_status: "accepted" }); expect(await sending).toBe(true); });
     const read = await pending;
@@ -406,7 +406,7 @@ it.each([true, false])("coalesces hold demand and retires a Run hold (model step
     const send = async (text: string, messageId: string) => {
       const dispatch = f.t.request("message.send", call => (call.args as { text: string }).text === text);
       let sending!: Promise<boolean>;
-      await act(() => { sending = f.model.send(text); });
+      await act(() => { sending = f.model.send(f.model.binding.peek(), text); });
       const call = await dispatch;
       f.db.answered.add(call.id);
       await act(async () => {

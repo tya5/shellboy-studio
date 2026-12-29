@@ -370,6 +370,7 @@ export function LiveRecordChrome({ model, record }: { model: AppModel; record: H
 
 export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: AppModel; fact: { stop: true; sent_max_tokens?: number | null; source?: string; connection?: string }; openThreadSettings?: OpenThreadSettings }) {
   const t = model.t.value;
+  const binding = model.binding.value;
   const connection = fact.connection;
   const target = fact.source === "thread_override" && model.data.capabilities.value.includes("thread.settings") && openThreadSettings
     ? () => openThreadSettings("max_tokens")
@@ -378,7 +379,7 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
       : undefined;
   const limit = fact.sent_max_tokens;
   const limitText = (value: string) => t("convo.outputLimitNotice", { limit: value });
-  return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
+  return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(binding, t("convo.continue"))}>{t("convo.continue")}</Button></>}>
     <Icon role="conversation.outputLimit" size="small" /><span>{limit == null ? t("convo.outputLimitNoticeUnknown") : <CompactValue exact={limitText(formatNumber(limit, model.lang.value))} compact={limitText(formatTokens(limit))} />}</span>
   </OutputLimitNoticeRow>;
 }
