@@ -390,25 +390,25 @@ export class AppModel {
   private readonly reloadCopy: CopyMirror | undefined;
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
-  /** The tab's first detail admission is distinct from obtaining the watch. A refresh refusal does not revoke accepted content. */
-  readonly conversationOpen = computed(() => {
-    const handle = this.handle.value;
-    const watchError = this.selection.value.error;
-    if (watchError) return { kind: "watch-refused", error: watchError } as const;
-    if (!handle || this.selectedTabDeleted.value) return { kind: "absent" } as const;
-    if (this.tabs.value && this.route.value.view === "conversation") {
-      const detail = handle.detail.value;
-      if (!detail.value) return detail.error ? { kind: "detail-refused", error: detail.error, handle } as const : { kind: "pending" } as const;
+  /** The first detail admits a tab; a refresh refusal does not revoke accepted content. */
+  readonly surface = computed(() => {
+    const selection = this.selection.value;
+    const binding = this.binding.value;
+    const tabbed = !!this.tabs.value;
+    if (selection.route.view !== "conversation") return { kind: "empty" } as const;
+    if (this.selectedTabDeleted.value) return { kind: "deleted" } as const;
+    const refuse = (error: OpError, retry?: () => void) => ({ kind: "refused", error, retry } as const);
+    if (selection.error && tabbed) return refuse(selection.error, () => {
+      if (this.selection.peek() === selection && selection.route.threadId) this.activateThread(selection.route.threadId);
+    });
+    if (!binding) return selection.error ? refuse(selection.error) : { kind: this.firstThreadPending.value ? "pending" : "empty" } as const;
+    if (tabbed) {
+      const detail = binding.handle.detail.value;
+      if (!detail.value) return detail.error ? refuse(detail.error, () => {
+        if (binding.handle.detail.peek() === detail && binding.capture(() => true)()) binding.handle.retryRead("thread");
+      }) : { kind: "pending" } as const;
     }
-    return { kind: "admitted", handle } as const;
-  });
-  readonly admittedConversation = computed(() => {
-    const open = this.conversationOpen.value;
-    return open.kind === "admitted" ? open.handle : undefined;
-  });
-  readonly threadOpenError = computed(() => {
-    const open = this.conversationOpen.value;
-    return open.kind === "watch-refused" || open.kind === "detail-refused" ? refusalWords(this.t.value, "read", open.error) : undefined;
+    return { kind: "admitted", binding, error: selection.error } as const;
   });
   readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
@@ -691,7 +691,7 @@ export class AppModel {
     this.disposers.push(effect(() => {
       const detail = this.panelDetail.value;
       const route = this.route.value;
-      if (route.view !== "conversation" || detail?.kind !== "human-question") return;
+      if (route.view !== "conversation" || detail?.kind !== "human-question" || !detail.binding.mounted.value) return;
       untracked(() => this.pending.handoff?.(detail.id));
       return () => {
         if (this.route.peek().view !== "inbox" && this.pending.exact?.peek()?.id === detail.id) this.pending.keepHandoff?.(undefined);
@@ -1125,14 +1125,6 @@ export class AppModel {
     });
   }
 
-  retryConversationOpen(): void {
-    const route = this.route.peek();
-    if (route.view !== "conversation" || !this.tabs.peek() || this.selectedTabDeleted.peek()) return;
-    const open = this.conversationOpen.peek();
-    if (open.kind === "detail-refused") open.handle.retryRead("thread");
-    else if (open.kind === "watch-refused" && route.threadId) this.activateThread(route.threadId);
-  }
-
   private tryRoute(route: Route): boolean {
     return batch(() => {
       const current = this.selection.peek().route;
@@ -1247,8 +1239,9 @@ export class AppModel {
   }
 
   private syncWindow(): void {
-    const binding = this.binding.value;
-    if (!binding || this.route.value.view !== "conversation" || (this.tabs.value && !this.admittedConversation.value)) return;
+    const surface = this.surface.value;
+    if (surface.kind !== "admitted") return;
+    const binding = surface.binding;
     binding.syncHistory();
     const reader = binding.longReader.peek();
     if (reader) this.retainReaderToolState(reader);
@@ -1748,6 +1741,7 @@ export class AppModel {
   setPanelLayoutTab(id: string): void { this.panel.selectLayoutTab(id); }
 
   openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false, activityRowOnPhone = false): void {
+    if (target.kind === "human-question" && !target.binding.capture(() => this.route.peek().view === "conversation")()) return;
     this.panel.open(target, opener, fromPanel, activityRowOnPhone);
   }
   closePanelDetail(): void { this.panel.close(); }
@@ -1813,10 +1807,13 @@ export class AppModel {
   }
 
   async runPanelOperation(id: string, action: Extract<PanelAction, { kind: "cancel" }> | (Extract<PanelAction, { kind: "answer" }> & { text: ReplyInput })): Promise<void> {
+    const binding = this.binding.peek();
+    if (!binding) return;
     const decision = this.panelAction(id, action);
     if (decision.kind === "blocked" || decision.kind === "absent") return;
     const { handle, evict } = decision;
-    if (this.selectedId.peek() !== handle.threadId) return;
+    const current = binding.capture(() => binding.handle === handle);
+    if (!current()) return;
     const next = new Map(this.panelOperations.peek());
     if (evict !== undefined) next.delete(evict);
     if (decision.kind === "refused") {
@@ -1833,7 +1830,7 @@ export class AppModel {
     const result = action.kind === "cancel" ? await this.cancelPending(id, action.target) : await this.submitReply(id, action.text);
     if (!result && cancelledSend && this.ownSends.peek().includes(cancelledSend)) this.endSend(cancelledSend);
     // Success is settled by the source, not the RPC. Late failures cannot recreate a record.
-    if (!result || this.handle.peek() !== handle || this.selectedId.peek() !== handle.threadId || this.panelOperations.peek().get(id) !== pending) return;
+    if (!result || !current() || this.panelOperations.peek().get(id) !== pending) return;
     this.panelOperations.value = new Map(this.panelOperations.peek()).set(id, { kind: action.kind, ...result });
   }
 

@@ -4,6 +4,14 @@ import { signalArrival } from "../../test-support/signal-arrival";
 import { firstSidebarThread } from "../src/sidebar";
 import { fixtureModel } from "./fixture";
 
+type Model = Awaited<ReturnType<typeof fixtureModel>>["model"];
+const openError = (model: Model) => {
+  const surface = model.surface.value;
+  return surface.kind === "refused" || surface.kind === "admitted" ? surface.error : undefined;
+};
+const retryOpen = (model: Model) => { const surface = model.surface.value; if (surface.kind === "refused") surface.retry?.(); };
+const admittedBinding = (model: Model) => { const surface = model.surface.value; return surface.kind === "admitted" ? surface.binding : undefined; };
+
 const matchesThread = (thread_id: string) => (call: { args?: unknown }) => (call.args as { thread_id?: string } | undefined)?.thread_id === thread_id;
 
 test("a refused target keeps its address; Retry admits that target without navigating", async () => {
@@ -20,17 +28,17 @@ test("a refused target keeps its address; Retry admits that target without navig
     model.conversationTabAct({ kind: "place", id: "broken" });
     expect(writes).toEqual([["#/conversation/broken", "push"]]);
     expect(model.selectedId.value).toBe("broken");
-    expect(model.threadOpenError.value).toBeTruthy();
+    expect(openError(model)).toBeTruthy();
     expect(model.handle.value).toBeUndefined();
     holds.pop()!.close();
     const detail = t.request("thread.get", matchesThread("broken"));
     const admitted = signalArrival(() => model.details.value?.thread_id === "broken" ? true : undefined);
     try {
-      model.retryConversationOpen();
+      retryOpen(model);
       t.ok((await detail).id, db.details.broken);
       await admitted.promise;
     } finally { admitted.dispose(); }
-    expect(model.threadOpenError.value).toBeUndefined();
+    expect(openError(model)).toBeUndefined();
     expect(writes).toEqual([["#/conversation/broken", "push"]]);
     for (const hold of holds) hold.close();
   } finally { model.dispose(); }
@@ -46,13 +54,13 @@ test("a refused destination before opening a tab leaves the existing route and r
       expect(lease.ok).toBe(true);
     }
     model.openThread("broken");
-    expect(model.threadOpenError.value).toBeTruthy();
+    expect(openError(model)).toBeTruthy();
     expect(model.selectedId.value).toBe("lead");
     expect(model.handle.value?.threadId).toBe("lead");
     expect(model.conversationTabs.value).toBeUndefined();
     expect(writes).toEqual([]);
-    model.retryConversationOpen();
-    expect(model.threadOpenError.value).toBeTruthy();
+    retryOpen(model);
+    expect(openError(model)).toBeTruthy();
   } finally { model.dispose(); }
 });
 
@@ -81,23 +89,23 @@ test("a first-detail refusal owns the tab until Retry admits that Thread", async
     const first = target();
     model.conversationTabAct({ kind: "place", id: "broken" });
     expect(writes).toEqual(["#/conversation/broken"]);
-    expect(model.conversationOpen.value.kind).toBe("pending");
+    expect(model.surface.value.kind).toBe("pending");
     expect(model.longReader.value).toBeUndefined();
-    const refused = signalArrival(() => model.conversationOpen.value.kind === "detail-refused" ? true : undefined);
+    const refused = signalArrival(() => model.surface.value.kind === "refused" ? true : undefined);
     try {
       t.ownerError((await first).id, "busy", "Fixture detail refusal");
       await refused.promise;
     } finally { refused.dispose(); }
-    expect(model.threadOpenError.value).toBeTruthy();
-    expect(model.admittedConversation.value).toBeUndefined();
+    expect(openError(model)).toBeTruthy();
+    expect(admittedBinding(model)).toBeUndefined();
     const retry = target();
-    const admitted = signalArrival(() => model.admittedConversation.value?.threadId === "broken" ? true : undefined);
+    const admitted = signalArrival(() => admittedBinding(model)?.threadId === "broken" ? true : undefined);
     try {
-      model.retryConversationOpen();
+      retryOpen(model);
       t.ok((await retry).id, db.details.broken);
       await admitted.promise;
     } finally { admitted.dispose(); }
-    expect(model.threadOpenError.value).toBeUndefined();
+    expect(openError(model)).toBeUndefined();
     expect(writes).toEqual(["#/conversation/broken"]);
   } finally { model.dispose(); }
 });
@@ -108,7 +116,7 @@ test("confirmed deletion stays visible only while the deleted tab is open with o
     model.conversationTabAct({ kind: "place", id: "broken" });
     model.onThreadSetDeleted(["lead"]);
     expect(model.tabDeleted("lead")).toBe(true);
-    expect(model.selectedTabDeleted.value).toBe(false);
+    expect((model.surface.value.kind === "deleted")).toBe(false);
     model.conversationTabAct({ kind: "close", id: "lead" });
     expect(model.tabDeleted("lead")).toBe(false);
     expect(model.selectedId.value).toBe("broken");
@@ -127,7 +135,7 @@ test.each(["delete then close", "close then delete"])("uses today's fallback whe
     const remove = () => model.onThreadSetDeleted(["broken"]);
     if (order === "delete then close") {
       remove();
-      expect(model.selectedTabDeleted.value).toBe(true);
+      expect((model.surface.value.kind === "deleted")).toBe(true);
       expect(model.handle.value).toBeUndefined();
       expect(writes).toEqual([["#/conversation/broken", "push"]]);
       close();
@@ -160,7 +168,7 @@ test("the last deleted tab returns to the empty Conversation when no Thread rema
     expect(model.conversationTabs.value).toBeUndefined();
     expect(model.handle.value).toBeUndefined();
     expect(model.selectedId.value).toBeUndefined();
-    expect(model.firstThreadPending.value).toBe(false);
+    expect((model.surface.value.kind === "pending")).toBe(false);
     expect(writes).toEqual([["#/conversation/broken", "push"], ["#/conversation", "push"]]);
   } finally { model.dispose(); }
 });
@@ -169,7 +177,7 @@ test('confirmed deletion retires a paused selected watch without leaving Setting
   const { model } = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: () => true });
   try {
     model.conversationTabAct({ kind: 'place', id: 'broken' });
-    const admitted = signalArrival(() => model.admittedConversation.value?.threadId === 'broken' ? true : undefined);
+    const admitted = signalArrival(() => admittedBinding(model)?.threadId === 'broken' ? true : undefined);
     try { await admitted.promise; } finally { admitted.dispose(); }
     const settings = { view: 'settings', section: 'connections' } as const;
     model.navigateToSettingFocus(settings, 'connections.mock.max_tokens');
@@ -177,7 +185,7 @@ test('confirmed deletion retires a paused selected watch without leaving Setting
     expect(model.route.value).toEqual(settings);
     expect(model.handle.value).toBeUndefined();
     model.applyRoute({ view: 'conversation', threadId: 'broken' });
-    expect(model.selectedTabDeleted.value).toBe(true);
+    expect((model.surface.value.kind === "deleted")).toBe(true);
     expect(model.handle.value).toBeUndefined();
   } finally { model.dispose(); }
 });

@@ -802,7 +802,7 @@ describe("AppModel over the fake transport", () => {
       finally { stop?.(); }
       expect(model.selectedId.value).toBe("broken");
       expect(model.handle.value?.threadId).toBe("broken");
-      expect(model.threadOpenError.value).toBeUndefined();
+      expect(model.surface.value).toMatchObject({ kind: "admitted", error: undefined });
     } finally { model.dispose(); }
   });
 

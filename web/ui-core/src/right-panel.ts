@@ -1,9 +1,10 @@
 import { batch, computed, signal } from "@preact/signals-core";
+import type { ConversationBinding } from "./conversation-binding";
 import type { PendingItem } from "./pending";
 import type { ReplySide } from "../../data/src";
 
 export type RightPanelTab = "work" | "decisions" | "outputs" | "thread";
-export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }> | Readonly<{ kind: "human-question"; id: string; question: PendingItem }>;
+export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }> | Readonly<{ kind: "human-question"; id: string; question: PendingItem; binding: ConversationBinding }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 export type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
