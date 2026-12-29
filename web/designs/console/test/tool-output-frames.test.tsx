@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { shellOutputKey } from "../../../ui-core/src/shell-activity";
+import { retainShellOutput, shellOutputKey } from "../../../ui-core/src/shell-activity";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
@@ -243,7 +243,7 @@ it('keeps execution facts and details when Core reports reclaimed output', async
 it('counts the retained lines without tagging unknown streams', async () => {
   const r = await toolFixture('running');
   const row = await r.expand();
-  await act(async () => { r.model.retainedShellOutputs.set(shellOutputKey('lead', 'exec-1'), { state: { text: 'one\n\ntwo\n', loading: false, error: undefined } }, 128); });
+  await act(async () => { retainShellOutput(r.model.retainedShellOutputs, shellOutputKey('lead', 'exec-1'), { text: 'one\n\ntwo\n', loading: false, error: undefined }); });
   expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 3 lines');
   expect(row.querySelector('.output-log')?.textContent).toBe('one\n\ntwo\n');
   expect(row.querySelector('[data-stream]')).toBeNull();

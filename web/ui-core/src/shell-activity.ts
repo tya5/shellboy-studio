@@ -87,6 +87,12 @@ function ownsOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, curren
 const outputBytes = (id: string, text: string, stderr: readonly StderrRange[], cursor?: string) =>
   96 + retainedStringBytes(id) + retainedStringBytes(text) + stderr.length * 48 + (cursor === undefined ? 0 : retainedStringBytes(cursor));
 
+export function retainShellOutput(retained: RetainedShellOutputs, key: string, state: OutputState, completeAt?: number): void {
+  const { text, stderr, error } = state;
+  const bytes = outputBytes(key, text, stderr ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
+  retained.set(key, { state, completeAt }, bytes);
+}
+
 export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, current: OutputScope,
   watch: object | undefined, out: Outcome<ShellOutput>, previous?: OutputState) {
   if (!walk || !ownsOutput(walk, receipt, current, watch))
@@ -444,12 +450,11 @@ export class ShellActivity {
           const completeAt = step.complete ? stamp : undefined;
           reservation.release();
           if (this.loadingOutputs.peek().has(id)) this.writeOutput(id);
-          const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(typeof error === "string" ? error : JSON.stringify(error)) : 0);
           const prior = this.retainedOutputs.peek(key);
           if (prior && prior.state === cur && cur.text === text && cur.error === error && cur.expired === next.expired &&
               cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
             prior.completeAt = completeAt;
-          } else this.retainedOutputs.set(key, { state: next, completeAt }, finalBytes);
+          } else retainShellOutput(this.retainedOutputs, key, next, completeAt);
           return false;
         });
         if (!more) return;

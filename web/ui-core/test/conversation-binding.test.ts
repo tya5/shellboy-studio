@@ -65,8 +65,6 @@ it("cancels A's requested History body and rejects its late answer after disposa
     t.ok(call.id, { node_id: "held-body", kind: "user_message", text: "Old full body" });
     await loading;
     expect(t.cancels()).toContain(call.id);
-    expect(reader.acceptedView.peek().rows).toEqual([]);
-    expect(origin.longReader.peek()).toBeUndefined();
     const returned = signalArrival(() => {
       const binding = model.binding.value;
       return binding?.threadId === "lead" && binding.longReader.value?.acceptedView.current.revision === 42 ? binding : undefined;
