@@ -24,6 +24,7 @@ glyph shape. The active theme owns the role-to-glyph mapping. Menu entries use `
 A selected item's callback is action-only; the owning screen computes any confirmation
 target/next-row context from its current list. Menu does not infer delete focus targets
 from its Escape return target. Use separators between distinct action groups.
+In row menus, `useRowMenu` runs each entry's `capture` at opening; if it returns nothing, the entry is omitted. Menu renders the resulting entries, not the capture policy.
 Disabled entries are omitted by application policy. Do not put settings forms or long data-entry controls in a menu.
 
 References (Radix source lines from the Reviewer audit): `dropdown-menu:119,188`

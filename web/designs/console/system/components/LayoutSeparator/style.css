@@ -13,3 +13,7 @@
 }
 .layout-separator[data-edge="column"]{display:block;position:relative;flex:none;width:1px;touch-action:none}
 .layout-separator[data-edge="column"]::before{content:"";position:absolute;inset-block:0;inset-inline:calc(var(--space-12) / -2)}
+@media (any-pointer:coarse){
+  .layout-separator[data-edge="column"]{pointer-events:none}
+  .layout-separator[data-edge="column"]::before{pointer-events:auto;inset-block-start:max(var(--size-document-tab),var(--size-touch));inset-inline:calc((1px - var(--size-touch)) / 2)}
+}
