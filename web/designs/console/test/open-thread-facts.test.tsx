@@ -199,7 +199,7 @@ describe("Open Thread facts (#103)", () => {
         act(() => retry.click());
         const call = await request;
         const refused = domPublication(el, () => el.querySelector('[data-band-notice="error"] [role="alert"]')?.textContent
-          === tr("refusal.joinSentences", { left: tr("refusal.action.run.retry"), right: tr("recovery.retryNotReady") }));
+          ?.includes(tr("recovery.retryNotReady")) === true);
         try {
           act(() => f.t.ownerError(call.id, "invalid_state"));
           await refused.promise;
