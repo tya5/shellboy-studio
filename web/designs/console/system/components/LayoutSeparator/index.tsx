@@ -1,8 +1,11 @@
+import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-export function LayoutSeparator({ side, label, controls, width, min, max, disabled, onPreview, onWidth, cut }: {
-  side: "left" | "right" | "column";
+export function LayoutSeparator({ side, label, controls, width, min, max, disabled, onPreview, onWidth, cut, style, composerAbove }: {
+  side: "left" | "right" | "column" | "row";
   label: string;
+  style?: JSX.CSSProperties;
+  composerAbove?: boolean;
   controls: string;
   width: number;
   min: number;
@@ -12,7 +15,7 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
   onPreview: (width: number | undefined) => void;
   onWidth: (width: number) => void;
 }) {
-  const drag = useRef<{ pointerId: number; element: HTMLDivElement; originX: number; next: number }>();
+  const drag = useRef<{ pointerId: number; element: HTMLDivElement; origin: number; next: number }>();
   const preview = useRef(onPreview);
   preview.current = onPreview;
   const [shown, setShown] = useState<number>();
@@ -40,9 +43,11 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
   }, [disabled, width, min, max, cut]);
 
   if (disabled) return null;
+  const horizontal = side === "row";
+  const coordinate = (event: PointerEvent) => horizontal ? event.clientY : event.clientX;
   const direction = side === "right" ? -1 : 1;
   const clamp = (next: number) => Math.min(max, Math.max(min, next));
-  return <div class="layout-separator" data-edge={side} role="separator" aria-orientation="vertical"
+  return <div class="layout-separator" data-edge={side} style={style} data-composer-above={composerAbove ? "" : undefined} role="separator" aria-orientation={horizontal ? "horizontal" : "vertical"}
     aria-label={label} aria-controls={controls} aria-valuemin={min} aria-valuemax={Number.isFinite(max) ? max : undefined} aria-valuenow={shown ?? width} tabIndex={0}
     onPointerDown={event => {
       if (drag.current || !event.isPrimary || event.button !== 0) return;
@@ -50,12 +55,12 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
       const element = event.currentTarget;
       element.focus({ preventScroll: true });
       element.setPointerCapture(event.pointerId);
-      drag.current = { pointerId: event.pointerId, element, originX: event.clientX, next: width };
+      drag.current = { pointerId: event.pointerId, element, origin: coordinate(event), next: width };
     }}
     onPointerMove={event => {
       const current = drag.current;
       if (!current || current.pointerId !== event.pointerId || !event.isPrimary) return;
-      current.next = clamp(width + direction * (event.clientX - current.originX));
+      current.next = clamp(width + direction * (coordinate(event) - current.origin));
       setShown(current.next);
       onPreview(current.next);
     }}
@@ -64,9 +69,9 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
     onKeyDown={event => {
       if (event.defaultPrevented || overlayKey(event) || drag.current) return;
       const step = event.shiftKey ? 32 : 16;
-      const next = side !== "column" && event.key === "Home" ? min : side !== "column" && event.key === "End" ? max
-        : event.key === "ArrowLeft" ? width - direction * step
-        : event.key === "ArrowRight" ? width + direction * step : undefined;
+      const next = (side === "left" || side === "right") && event.key === "Home" ? min : (side === "left" || side === "right") && event.key === "End" ? max
+        : event.key === (horizontal ? "ArrowUp" : "ArrowLeft") ? width - direction * step
+        : event.key === (horizontal ? "ArrowDown" : "ArrowRight") ? width + direction * step : undefined;
       if (next === undefined) return;
       event.preventDefault();
       const committed = clamp(next);

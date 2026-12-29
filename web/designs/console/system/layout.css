@@ -99,9 +99,12 @@
 .panel :is(h2,h3){margin:0;font:var(--type-label);font-weight:600}
 .panel .opts{display:flex;flex-wrap:wrap;gap:var(--space-8)}
 
-.conversation-columns{display:flex;flex:1;min-width:0;min-height:0}
+.conversation-columns{--conversation-composer-clearance:var(--space-16);position:relative;display:flex;flex:1;min-width:0;min-height:0}
 .conversation-inspector{display:contents}
 .conversation-columns .conversation-inspector[data-conversation-panel="docked"]{display:flex;flex:none;order:1}
+.conversation-columns[data-positioned]>.conversation-inspector{margin-inline-start:auto}
+.conversation-columns>[data-edge="column"]{z-index:6}
+.conversation-passive-line{background:var(--line-strong);pointer-events:none}
 .convo{flex:1;min-width:0;display:flex;flex-direction:column}
 /* Fixed chrome owns every in-flow Conversation block except the History viewport. */
 .conversation-column-chrome{display:flex;flex:none;flex-direction:column;min-width:0}
@@ -111,7 +114,7 @@
 .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}
 /* A History fallback takes the History viewport's place and inset; the chrome below it keeps its idle y. */
 .conversation-history-fallback{flex:1;min-height:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-12)}
-.dock{display:flex;flex-direction:column;gap:var(--space-8);padding:0 var(--space-24) var(--space-16)}
+.dock{display:flex;flex-direction:column;gap:var(--space-8);padding:0 var(--space-24) var(--conversation-composer-clearance,var(--space-16))}
 .details{width:var(--size-details);flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:hidden;padding:var(--space-16);padding-bottom:0;display:flex;flex-direction:column;gap:var(--space-12)}
 .details[data-panel-root]{box-sizing:border-box;width:var(--size-right-panel)}
 .details.details-collapsed{width:var(--size-shell-rail);padding:0;gap:0;overflow:hidden}

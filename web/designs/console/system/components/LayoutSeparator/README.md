@@ -27,3 +27,9 @@ preferences only on release or a handled key.
 
 Between Conversation columns the coarse-pointer target is `size-touch` wide
 and starts below the document tabs. The drawn line remains 1 px.
+
+Between panes in a column, use the horizontal splitter: Up/Down changes the
+upper pane's height (16 px, or 32 px with Shift). Its target starts at the
+composer's lower edge and ends 4 px below the line without covering the tabs.
+At a crossing, the column splitter takes the pointer. Where columns have
+stacked, the screen draws a passive row line instead of mounting a splitter.
