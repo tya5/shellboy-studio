@@ -1119,7 +1119,7 @@ export class AppModel {
 
   retryConversationOpen(): void {
     const route = this.route.peek();
-    if (route.view !== "conversation" || !this.selection.peek().error || this.selectedTabDeleted.peek()) return;
+    if (route.view !== "conversation" || !this.tabs.peek() || !this.selection.peek().error || this.selectedTabDeleted.peek()) return;
     const id = this.selectedId.peek();
     if (id) this.activateThread(id);
   }

@@ -3,7 +3,7 @@ import { MAX_WATCHED_THREADS } from "../../data/src/store";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { fixtureModel } from "./fixture";
 
-const matchesThread = (thread_id: string) => (call: { args: unknown }) => (call.args as { thread_id?: string }).thread_id === thread_id;
+const matchesThread = (thread_id: string) => (call: { args?: unknown }) => (call.args as { thread_id?: string } | undefined)?.thread_id === thread_id;
 
 test("a refused target keeps its address; Retry admits that target without navigating", async () => {
   const writes: [string, string][] = [];
@@ -32,6 +32,26 @@ test("a refused target keeps its address; Retry admits that target without navig
     expect(model.threadOpenError.value).toBeUndefined();
     expect(writes).toEqual([["#/conversation/broken", "push"]]);
     for (const hold of holds) hold.close();
+  } finally { model.dispose(); }
+});
+
+test("a refused destination before opening a tab leaves the existing route and reader in place", async () => {
+  const writes: string[] = [];
+  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: hash => writes.push(hash) });
+  try {
+    for (let i = 0; i < MAX_WATCHED_THREADS - 1; i++) {
+      const lease = data.observeThread(data.threadContext(`hold-${i}`));
+      expect(lease.ok).toBe(true);
+    }
+    model.openThread("broken");
+    expect(model.threadOpenError.value).toBeTruthy();
+    expect(model.selectedId.value).toBe("lead");
+    expect(model.handle.value?.threadId).toBe("lead");
+    expect(model.conversationTabs.value).toBeUndefined();
+    expect(writes).toEqual([]);
+    model.retryConversationOpen();
+    expect(model.threadOpenError.value).toBeTruthy();
   } finally { model.dispose(); }
 });
 

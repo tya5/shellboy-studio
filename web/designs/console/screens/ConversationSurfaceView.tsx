@@ -105,7 +105,8 @@ export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel,
       {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
         : !openError && pending ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{ kind: "loading" }} /></div> : null}
       <div class="conversation-column-chrome" ref={chromeExtent}>
-        {admitted ? null : deleted ? <Notice tone="bad" title={t("convo.deletedTab")} /> : openError ? <Notice tone="bad" title={t("convo.openFailed")} actions={retryOpen && <Button variant="retry" onClick={retryOpen}>{t("action.retry")}</Button>}>{openError}</Notice>
+        {admitted ? null : deleted ? <Notice tone="bad" title={t("convo.deletedTab")} /> : openError ? retryOpen ? <Notice tone="bad" title={t("convo.openFailed")} actions={<Button variant="retry" onClick={retryOpen}>{t("action.retry")}</Button>}>{openError}</Notice>
+          : <EmptyState role="empty.noThread" title={t("convo.openFailed")} body={openError} />
           : pending ? null : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
             {createThread && <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>}
           </EmptyState>}
