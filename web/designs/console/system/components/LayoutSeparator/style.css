@@ -20,4 +20,4 @@
 .layout-separator[data-edge="row"]{display:block;cursor:row-resize;touch-action:none}
 .layout-separator[data-edge="row"] span{width:100%;height:1px}
 .layout-separator[data-edge="row"]::before{content:"";position:absolute;inset:0 0 calc(-1 * var(--space-4))}
-.layout-separator[data-edge="row"][data-composer-above]::before{inset-block-start:calc(-1 * var(--conversation-composer-clearance))}
+.layout-separator[data-edge="row"][data-composer-above]::before{inset-block-start:calc(-1 * var(--space-16))}
