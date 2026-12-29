@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { details, pendingReply, summary } from "../../../data/test/harness";
+import { liveFrameBatch } from "../../../ui-core/src/live-frame-batch";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
@@ -98,4 +99,40 @@ it("opens right from a Thread menu, resizes, folds and restores, then merges wit
     expect(composer("child")).toBeTruthy();
     expect(writes).toEqual(["push #/conversation/child"]);
   } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
+});
+
+it("shows the newest text in both visible panes after the frame when one attempt ends first", async () => {
+  let frame: (() => void) | undefined;
+  const schedule = liveFrameBatch(run => { frame = run; return () => { frame = undefined; }; });
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, schedule, configure(db) {
+    db.threads = { lead: summary("lead"), child: summary("child") };
+    db.details.lead = details("lead");
+    db.details.child = details("child");
+  } });
+  f.model.setConversationWidth(1001);
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => false };
+  const pane = (id: string) => root.querySelector(`[data-conversation-thread="${id}"]`);
+  const ready = domPublication(root, () => !!pane("lead")?.querySelector("[data-conversation-composer]"));
+  const mounted = domPublication(root, () => ["lead", "child"].every(id => !!pane(id)?.querySelector("[data-conversation-composer]")));
+  const a = "Updating the attendance list.";
+  const b = "Checking the lunch order.";
+  try {
+    act(() => render(<App context={context} />, root));
+    await ready.promise;
+    act(() => { expect(f.model.conversationTabAct({ kind: "right", id: "child" })).toBe(true); });
+    await mounted.promise;
+    act(() => {
+      f.t.push({ t: "live", thread_id: "lead", attempt_id: "attendance", gap: false, deltas: [{ offset: 0, text: a, reasoning: false }] });
+      f.t.push({ t: "live", thread_id: "child", attempt_id: "lunch", gap: false, deltas: [{ offset: 0, text: b, reasoning: false }] });
+    });
+    expect(pane("lead")?.textContent).not.toContain(a);
+    expect(pane("child")?.textContent).not.toContain(b);
+    act(() => f.t.push({ t: "attempt_end", thread_id: "lead", attempt_id: "attendance", outcome: "adopted", seq: 1 }));
+    const draw = frame;
+    if (!draw) throw new Error("The other pane still has text queued for the frame");
+    const newest = domPublication(root, () => pane("lead")?.textContent?.includes(a) === true && pane("child")?.textContent?.includes(b) === true);
+    try { act(draw); await newest.promise; } finally { newest.dispose(); }
+  } finally { ready.dispose(); mounted.dispose(); act(() => render(null, root)); root.remove(); f.model.dispose(); }
 });

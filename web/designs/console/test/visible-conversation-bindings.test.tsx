@@ -316,11 +316,10 @@ it.each(["20 senders", "shared pane demand", "same-store restart", "same-instanc
       for (const id of [...ids, "shared", "known", "fresh", "earlier"]) db.details[id] = { ...db.details.lead!, thread_id: id, title: title(id) };
     },
   });
+  if (mode === "shared pane demand") model.setConversationWidth(1000);
   const host = document.body.appendChild(document.createElement("div"));
-  const Slots = () => <>{model.visibleThreadIds.value.map(id => <section key={id} data-test-host={id}>
-    <Conversation model={model} surface={model.conversationSurface(id)} panelView={{ kind: "absent" }} />
-  </section>)}</>;
-  const has = (thread: string, text: string) => host.querySelector(`[data-test-host="${thread}"]`)?.textContent?.includes(text) === true;
+  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const has = (thread: string, text: string) => host.querySelector(`[data-conversation-thread="${thread}"]`)?.textContent?.includes(text) === true;
   const visible = async (published: () => boolean, action: () => void) => {
     const outcome = domPublication(host, published);
     try { act(action); await outcome.promise; } finally { outcome.dispose(); }
