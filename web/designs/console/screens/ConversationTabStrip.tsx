@@ -1,7 +1,6 @@
 import { useRef, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
-import type { ConversationTabs } from "../../../ui-core/src/conversation-tabs";
-import { threadStatusLabel } from "../../../ui-core/src/status";
+import { projectConversationTab, type ConversationTabs } from "../../../ui-core/src/conversation-tabs";
 import { Button, IconButton } from "../system/components/Button";
 import { DetailActionMenu } from "../system/components/DetailActionMenu";
 import { DocumentTabs } from "../system/components/DocumentTabs";
@@ -13,15 +12,7 @@ export function ConversationTabStrip({ model, tabs, panel, identify, focus }: { 
   const rows = model.conversationTabRows.value;
   const [list, setList] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const projected = tabs.ids.map(id => {
-    const row = rows.get(id), deleted = model.tabDeleted(id);
-    const status = deleted ? undefined : row?.attention;
-    const mark = status === "running" || status === "error" || status === "awaiting" ? status : undefined;
-    const archivedAt = row?.summary.archived_at;
-    const word = status === "awaiting" ? t("status.awaiting") : status ? threadStatusLabel(t, model.lang.value, status, row?.summary.activity) : undefined;
-    const description = deleted ? t("convo.deletedTab") : [word, archivedAt !== undefined ? t("convo.tabArchived") : undefined].filter(Boolean).join(", ");
-    return { id, name: row?.summary.title || id, mark, description, archivedAt, deleted };
-  });
+  const projected = tabs.ids.map(id => projectConversationTab(id, rows.get(id), model.tabDeleted(id), t, model.lang.value));
   const select = (id: string) => model.conversationTabAct({ kind: "reveal", id });
   const close = (id: string) => {
     setList(false);
