@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
-import { MIN_COLUMN } from "../../../ui-core/src/arrangement";
+import { MIN_COLUMN, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { focusConversationTab } from "./conversation-arrangement-menu";
 import { contextFacts } from "../../../ui-core/src/usage";
@@ -1842,7 +1842,6 @@ export function Conversation({ enrolled, owners, ...props }: Parameters<typeof C
   return <ConversationColumns {...props} />;
 }
 
-type ConversationColumn = NonNullable<AppModel["conversationColumns"]["value"]>[number];
 function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const { model, surface, panelView } = props;
   const layout = useContext(SectionLayoutContext);
@@ -1854,8 +1853,9 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     const node = slot.current;
     if (!node) return;
     const measure = () => {
-      const width = node.getBoundingClientRect().width - (dock?.getBoundingClientRect().width ?? 0);
-      if (layout?.narrow || width > 0) model.setConversationWidth(layout?.narrow ? 0 : width);
+      const box = node.getBoundingClientRect();
+      const width = box.width - (dock?.getBoundingClientRect().width ?? 0);
+      if (layout?.narrow || width > 0) model.setConversationSize({ width: layout?.narrow ? 0 : width, height: layout?.narrow ? 0 : box.height });
     };
     const observer = new ResizeObserver(measure);
     measure();
@@ -1863,38 +1863,43 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
-  const columns = layout?.narrow ? undefined : model.conversationColumns.value;
+  const projected = layout?.narrow ? undefined : model.conversationProjection.value;
+  const columnLines = projected?.lines.filter(line => line.axis === "column");
   const arrangement = model.arrangement.value;
   const current = arrangement?.current;
   const singleHost = useRef<string>();
   if (!arrangement?.split) singleHost.current = model.selectedId.value;
-  const width = (group: ConversationColumn, index: number) => {
-    if (preview?.index === index) return preview.width;
-    if (preview?.index === index - 1) return group.width + columns![index - 1]!.width - preview.width;
+  const width = (group: ProjectedPane) => {
+    if (preview?.index === group.column) return preview.width;
+    if (preview?.index === group.column - 1) {
+      const line = columnLines?.[preview.index];
+      if (line) return line.beforeSize + line.afterSize - preview.width;
+    }
     return group.width;
   };
-  const host = (group?: ConversationColumn, index = 0) => {
+  const host = (group?: ProjectedPane) => {
     const thread = group?.selected.selected ?? model.selectedId.value;
     const active = !group || group.selected.key === current;
     const paneSurface = group ? model.conversationSurface(thread) : surface;
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
-      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} shownWidth={group && width(group, index)} inspector={active ? setDock : undefined}
+      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} shownWidth={group && width(group)} inspector={active ? setDock : undefined}
         panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
-  const separator = (left: ConversationColumn, right: ConversationColumn, index: number) => {
-    const total = left.width + right.width;
-    const size = columns!.reduce((sum, column) => sum + column.width, columns!.length - 1);
-    return <LayoutSeparator key={`line-${left.panes[0]!.key}`} side="column" label={model.t.value("convo.resizeColumns")}
-      controls={`conversation-pane-${left.selected.key}`} width={left.width} min={MIN_COLUMN} max={Math.max(MIN_COLUMN, total - MIN_COLUMN)}
-      cut={columns} onPreview={value => setPreview(value === undefined ? undefined : { index, width: value })}
-      onWidth={value => model.conversationTabAct({ kind: "resize", size, leftWidth: value, rightWidth: total - value,
-        left: left.panes.map(pane => pane.key), right: right.panes.map(pane => pane.key) })} />;
+  const separator = (line: ArrangementLine, group: ProjectedPane) => {
+    const total = line.beforeSize + line.afterSize;
+    return <LayoutSeparator key={`line-${line.before[0]}`} side="column" label={model.t.value("convo.resizeColumns")}
+      controls={`conversation-pane-${group.selected.key}`} width={line.beforeSize} min={MIN_COLUMN} max={Math.max(MIN_COLUMN, total - MIN_COLUMN)}
+      cut={projected} onPreview={value => setPreview(value === undefined ? undefined : { index: group.column, width: value })}
+      onWidth={value => model.conversationTabAct({ kind: "resize", size: projected!.size, line, beforeSize: value })} />;
   };
   return <div class="conversation-columns" ref={slot}>
-    {columns ? columns.flatMap((group, i) => columns[i + 1] ? [host(group, i), separator(group, columns[i + 1]!, i)] : [host(group, i)]) : host()}
+    {projected ? projected.panes.flatMap((group, i) => {
+      const line = columnLines?.[group.column];
+      return line && projected.panes[i + 1]?.column !== group.column ? [host(group), separator(line, group)] : [host(group)];
+    }) : host()}
   </div>;
 }
 
@@ -1943,7 +1948,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, shownWidth, inspector }: { shownWidth?: number; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ConversationColumn; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, shownWidth, inspector }: { shownWidth?: number; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
@@ -1967,7 +1972,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     model.conversationComposerFocus.value = undefined;
     field.focus({ preventScroll: true });
   }, [hasComposer, focusRequested]);
-  const several = (model.conversationColumns.value?.length ?? 0) > 1;
+  const several = (model.conversationProjection.value?.panes.length ?? 0) > 1;
   const tabs = group && (group.tabs.length > 1 || several)
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
   const panelId = useId();

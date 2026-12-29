@@ -77,3 +77,17 @@ test("version 1 uses the existing directory and restores one column before apply
   expect(state).toEqual(oneColumn(["a", "b"], "b"));
   expect(revealArrangementAddress(state, { view: "conversation" }).route.threadId).toBe("b");
 });
+
+test("version 3 restores both directions; version 2 leaves the address in charge", () => {
+  const disk = storage(), record = new ArrangementRecord(() => disk);
+  const state = apply(apply(open(), "c", { kind: "below", id: "d" }), "d", { kind: "right", id: "e" })!;
+  record.write(directory, state);
+  const raw = JSON.parse(disk.getItem()!);
+  expect(raw.version).toBe(3);
+  for (const [version, expected] of [[3, "d"], [2, undefined]] as const) {
+    disk.setItem("", JSON.stringify({ ...raw, version }));
+    const restored = record.read(directory);
+    expect(restored && currentPane(apply(restored, "e", { kind: "close", id: "e" })!).selected).toBe(expected);
+    if (version === 2) expect(revealArrangementAddress(restored, { view: "conversation", threadId: "from-address" }).route.threadId).toBe("from-address");
+  }
+});
