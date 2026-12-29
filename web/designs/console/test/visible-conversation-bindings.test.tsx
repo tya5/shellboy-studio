@@ -297,23 +297,25 @@ it("returns to the old place after hiding but opens at the end after closing and
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });
 
-it.each(["one visible", "two visible", "same-store restart"])("qualifies sender reads with %s", async mode => {
-  const sender = (id: string) => ({ node_id: `node-${id}`, kind: "user", excerpt: `Message from ${id}`,
-    provenance: { sender: { kind: "model", thread_id: id } } });
-  const ids = Array.from({ length: 16 }, (_, index) => `sender-a-${index}`);
-  const names = mode === "same-store restart" ? ["sender-a-1"] : mode === "two visible" ? [] : ids;
-  const shown = (id: string) => `Named ${id}`;
+it.each(["20 senders", "shared pane demand", "same-store restart", "same-instance reconnect", "older scroll"])("resolves mounted sender demand: %s", async mode => {
+  const message = (id: string, from = id) => ({ node_id: `node-${id}`, kind: "user", excerpt: `Message ${id}`,
+    provenance: { sender: { kind: "model", thread_id: from } } });
+  const ids = Array.from({ length: mode === "same-store restart" ? 16 : 20 }, (_, index) => `sender-${index}`);
+  const title = (id: string) => `Name of ${id}!`;
   let saved: string | null = null;
   const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
-  if (mode === "two visible") record.write("/temp/owner-a", reduceArrangement(oneColumn(["lead"], "lead"), "lead", { kind: "right", id: "broken" })!);
+  if (mode === "shared pane demand") record.write("/temp/owner-a", reduceArrangement(oneColumn(["lead"], "lead"), "lead", { kind: "right", id: "broken" })!);
   const readId = (call: { args?: unknown }) => (call.args as { thread_id?: string }).thread_id;
-  let holdRestart = false;
+  let holdFreshCut = false;
   const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord: record,
-    ownerResponds: call => call.command !== "history.window" || !(mode === "two visible" && readId(call) === "broken" || holdRestart && readId(call) === "lead"),
+    ownerResponds: call => !(call.command === "history.window" && readId(call) === "lead" && (holdFreshCut || mode === "older scroll" && (call.args as { ordinal?: number }).ordinal === 0)),
     configure(db) {
-      db.history.lead = ids.map(sender);
-      db.history.broken = [sender("sender-b")];
-      for (const id of [...names, "sender-b"]) db.details[id] = { ...db.details.lead!, thread_id: id, title: shown(id) };
+      db.history.lead = mode === "shared pane demand" ? [message("in-a", "shared")]
+        : mode === "same-instance reconnect" ? [message("known"), message("unresolved")]
+        : mode === "older scroll" ? Array.from({ length: 120 }, (_, i) => i === 19 ? message("earlier") : ({ node_id: `ordinary-${i}`, kind: "user", excerpt: `Ordinary message ${i}` }))
+        : ids.map(id => message(id));
+      db.history.broken = [message("in-b", "shared")];
+      for (const id of [...ids, "shared", "known", "fresh", "earlier"]) db.details[id] = { ...db.details.lead!, thread_id: id, title: title(id) };
     },
   });
   const host = document.body.appendChild(document.createElement("div"));
@@ -325,50 +327,86 @@ it.each(["one visible", "two visible", "same-store restart"])("qualifies sender 
     const outcome = domPublication(host, published);
     try { act(action); await outcome.promise; } finally { outcome.dispose(); }
   };
+  const draw = () => render(<Slots />, host);
+  const leadNamed = (id: string) => has("lead", title(id));
   const reads = (id: string) => t.calls("thread.get").filter(call => readId(call) === id);
+  const info = (instance_id: string) => ({ protocol_version: 5, instance_id, capabilities: ["history.window"] });
   try {
-    if (mode === "same-store restart") {
-      await visible(() => has("lead", shown("sender-a-1")), () => render(<Slots />, host));
-      expect(reads("sender-a-0")).toHaveLength(1);
-      holdRestart = true;
-      const history = t.request("history.window", call => readId(call) === "lead");
-      const retry = t.request("thread.get", call => readId(call) === "sender-a-0");
-      const named = domPublication(host, () => has("lead", shown("sender-a-0")));
-      await act(async () => {
-        db.details["sender-a-0"] = { ...db.details.lead!, thread_id: "sender-a-0", title: shown("sender-a-0") };
-        t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5,
-          instance_id: "i2", operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
-        expect(has("lead", shown("sender-a-1"))).toBe(true);
-      });
-      const cut = await history;
+    if (mode === "shared pane demand") {
+      const read = t.request("thread.get", call => readId(call) === "shared");
+      await visible(() => has("lead", "Message in-a") && has("broken", "Message in-b"), draw);
+      const call = await read;
+      expect(reads("shared")).toHaveLength(1);
+      await visible(() => leadNamed("shared") && has("broken", title("shared")), () => t.ok(call.id, db.details.shared));
+      expect(reads("shared")).toHaveLength(1);
+    } else if (mode === "same-store restart") {
+      await visible(() => ids.every(leadNamed), draw);
+      holdFreshCut = true;
+      const refresh = t.request("history.window", call => readId(call) === "lead");
+      act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: info("i2") } }));
+      expect(ids.every(leadNamed)).toBe(true);
+      const cut = await refresh;
+      db.history.lead!.push(message("fresh"));
       db.historyRevisions.lead = 2;
       const answer = db.answer(cut);
       if (!answer.ok) throw new Error("Expected a fresh History cut");
-      act(() => t.ok(cut.id, answer.result));
-      const retryCall = await retry;
-      act(() => t.ok(retryCall.id, db.details["sender-a-0"]));
-      await named.promise; named.dispose();
-      expect(reads("sender-a-1")).toHaveLength(1);
-    } else if (mode === "two visible") {
-      const limit = t.request("thread.get", call => readId(call) === ids[15]);
-      const waiting = t.calls("history.window").find(call => readId(call) === "broken")
-        ?? t.request("history.window", call => readId(call) === "broken");
-      act(() => render(<Slots />, host));
-      const last = await limit;
-      act(() => t.ownerError(last.id, "not_found", "No such sender"));
-      const cut = await waiting;
-      const answer = db.answer(cut);
-      if (!answer.ok) throw new Error("Expected the second pane's initial History");
-      await visible(() => has("broken", shown("sender-b")), () => t.ok(cut.id, answer.result));
-      await act(async () => model.applyRoute({ view: "conversation", threadId: "broken" }));
-      expect(has("broken", shown("sender-b"))).toBe(true);
-      for (const id of [...ids, "sender-b"]) expect(reads(id)).toHaveLength(1);
-    } else {
-      const allNamed = () => ids.every(id => has("lead", shown(id)));
-      await visible(allNamed, () => render(<Slots />, host));
-      await visible(() => has("broken", shown("sender-b")), () => model.conversationTabAct({ kind: "place", id: "broken" }));
-      await visible(allNamed, () => model.conversationTabAct({ kind: "select", id: "lead" }));
+      await visible(() => leadNamed("fresh"), () => t.ok(cut.id, answer.result));
       for (const id of ids) expect(reads(id)).toHaveLength(1);
+    } else if (mode === "same-instance reconnect") {
+      await visible(() => leadNamed("known"), draw);
+      expect(reads("unresolved")).toHaveLength(1);
+      const retry = t.request("thread.get", call => readId(call) === "unresolved");
+      act(() => {
+        t.drop(); t.open();
+        t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a",
+          owner: { state: "connected", info: info("i1") } });
+      });
+      const call = await retry;
+      await visible(() => leadNamed("unresolved"), () => t.ok(call.id, { ...db.details.lead!, thread_id: "unresolved", title: title("unresolved") }));
+      expect(reads("unresolved")).toHaveLength(2);
+      expect(reads("known")).toHaveLength(1);
+    } else if (mode === "older scroll") {
+      vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+      const height = (node: Element) => node.hasAttribute("data-viewport-key") ? 40 : parseFloat((node as HTMLElement).style.height) || 0;
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(160);
+      vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return Array.from(this.querySelector(".conversation-items")?.children ?? []).reduce((sum, child) => sum + height(child), 0);
+      });
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const scroll = this.closest<HTMLElement>(".scroll")?.scrollTop ?? 0;
+        let top = this.matches(".vspace, [data-viewport-key]") ? -scroll : 0;
+        if (this.hasAttribute("data-viewport-key")) for (let prev = this.previousElementSibling; prev; prev = prev.previousElementSibling) top += height(prev);
+        return new DOMRect(0, top, 600, this.matches(".scroll") ? 160 : this.matches(".conversation-height-token") ? 40 : height(this));
+      });
+      await visible(() => has("lead", "Ordinary message 119"), draw);
+      expect(reads("earlier")).toHaveLength(0);
+      const older = t.request("history.window", call => readId(call) === "lead" && (call.args as { ordinal?: number }).ordinal === 0);
+      act(() => {
+        const box = host.querySelector<HTMLElement>(".scroll")!;
+        box.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -160 }));
+        box.scrollTop = 330;
+        box.dispatchEvent(new Event("scroll", { bubbles: true }));
+      });
+      expect(host.querySelector(".jump-newest button")).not.toBeNull();
+      act(() => host.querySelector<HTMLButtonElement>(".history-older button")!.click());
+      const cut = await older;
+      const answer = db.answer(cut);
+      if (!answer.ok) throw new Error("Expected the older page");
+      const name = t.request("thread.get", call => readId(call) === "earlier");
+      act(() => t.ok(cut.id, answer.result));
+      const lookup = await name;
+      await visible(() => leadNamed("earlier"), () => {
+        t.ok(lookup.id, db.details.earlier);
+        const box = host.querySelector<HTMLElement>(".scroll")!;
+        box.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -800 }));
+        box.scrollTop = 550;
+        box.dispatchEvent(new Event("scroll", { bubbles: true }));
+      });
+      expect(reads("earlier")).toHaveLength(1);
+    } else {
+      await visible(() => ids.every(leadNamed), draw);
+      const ordered = t.calls("thread.get").map(readId).filter(id => id?.startsWith("sender-"));
+      expect(ordered).toEqual([...ids].reverse());
     }
-  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

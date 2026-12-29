@@ -38,50 +38,6 @@ describe('product model sender provenance',()=>{
     expect(r.model.senderTitles.values.value.get("peer")).toEqual({ state: "ready", title: "Peer Thread" });
     r.model.dispose();
   });
-  it('refills the asking place only on an explicit page act', async () => {
-    const r = await fixtureModel({ ownerResponds: call => call.command !== 'thread.get' || !['not-listed', 'second'].includes((call.args as { thread_id: string }).thread_id),
-      configure(db) { db.history.lead = [senderNode({ kind: 'model', thread_id: 'not-listed' }), { ...senderNode({ kind: 'model', thread_id: 'second' }), node_id: 'second-node' }]; } });
-    const sender = (id: string) => (call: { args?: unknown }) => (call.args as { thread_id: string }).thread_id === id;
-    const first = await r.t.request('thread.get', sender('not-listed'));
-    const second = r.t.request('thread.get', sender('second'));
-    r.t.ownerError(first.id, 'not_found', 'First sender unavailable');
-    const next = await second;
-    r.model.now.value += 1;
-    expect(r.t.calls('thread.get').filter(sender('not-listed'))).toHaveLength(1);
-    const retry = r.t.request('thread.get', sender('not-listed'));
-    r.model.senderPageSelected(r.model.binding.peek()!);
-    r.t.ownerError(next.id, 'not_found', 'Second sender unavailable');
-    expect((await retry).id).not.toBe(first.id);
-    r.model.dispose();
-  });
-});
-
-it('does not resolve sender IDs from old-owner history while new-owner reads are pending',async()=>{
-  const r=await fixtureModel({configure(db){db.history.lead=[senderNode({kind:'model',thread_id:'old-sender'})];}});
-  await settle(r.t,r.db);
-  const before=r.t.calls('thread.get').filter(c=>(c.args as {thread_id:string}).thread_id==='old-sender').length;
-  r.t.push({t:'owner',event:'restarted',owner:{state:'connected',info:{protocol_version:5,instance_id:'new-owner',capabilities:[]}}});
-  for(let n=0;n<12;n++)await Promise.resolve();
-  expect(r.model.senderTitles.values.value.size).toBe(0);
-  expect(r.t.calls('thread.get').filter(c=>(c.args as {thread_id:string}).thread_id==='old-sender')).toHaveLength(before);
-  r.model.dispose();
-});
-
-it('an old explicit-page completion cannot refill a newly selected route', async () => {
-  const r = await fixtureModel({ ownerResponds: () => true,
-    configure(db) { db.history.lead = [senderNode({ kind: 'model', thread_id: 'missing' })]; } });
-  const matches = (call: { args?: unknown }) => (call.args as { thread_id: string }).thread_id === 'missing';
-  const read = await r.t.request('thread.get', matches);
-  r.t.ownerError(read.id, 'not_found', 'Sender unavailable');
-  let complete!: () => void;
-  const earlier = new Promise<void>(resolve => { complete = resolve; });
-  r.model.senderPageAfter(r.model.binding.peek()!, () => earlier);
-  r.model.applyRoute({ view: 'settings' });
-  complete();
-  await earlier;
-  expect(r.model.senderTitles.values.peek().size).toBe(0);
-  expect(r.t.calls('thread.get').filter(matches)).toHaveLength(1);
-  r.model.dispose();
 });
 
 it('resolves sender IDs in a freshly opened positional history window',async()=>{
