@@ -33,7 +33,8 @@ function page(storage: MemoryStorage, reply: { current: unknown }) {
     intent => owners.enableAwaiting(remote, intent), request, () => {}, () => "nonce", { copy: new SessionCopy(() => storage), denied: () => owners.signInNeeded.value });
   const stop = answers.observe();
   /** The remote confirmed a grant: its first page is accepted and counted under that scope. */
-  const confirmed = () => signalArrival(() => answers.count.value).promise;
+  const confirmed = (excerpt = question.excerpt) => signalArrival(() =>
+    answers.count.value && answers.state.value?.items.some(item => item.excerpt === excerpt) ? true : undefined).promise;
   const close = () => { stop(); owners.session.peek()?.data.retireReadOwner(); };
   /** The remote refuses the person on the changes feed, the read that is always open. */
   const denyOnFeed = async () => (await signalArrival(() => feed.value).promise)({ owner: endpoint, state: "sign_in_needed" });
@@ -111,4 +112,55 @@ it("keeps the text in the open page through a sign-in denial, copies it again un
     third.answers.pick("q");
     expect(third.answers.draft.value).toBe("");
   } finally { third.close(); }
+});
+
+
+for (const permission of ["read_only", "sign_in_needed"] as const) {
+  it(`removes a previous page's copy when its first read is ${permission}`, async () => {
+    const storage = new MemoryStorage(), grant = "a".repeat(64);
+    const reply = { current: ready(grant, [question]) as unknown };
+    const first = page(storage, reply);
+    try {
+      await first.confirmed();
+      first.answers.pick("q");
+      first.answers.edit("retired answer");
+    } finally { first.close(); }
+    reply.current = { owner: endpoint, state: permission };
+    const blocked = page(storage, reply);
+    try {
+      await signalArrival(() => blocked.answers.permission.value === permission ? true : undefined).promise;
+    } finally { blocked.close(); }
+    reply.current = ready(grant, [question]);
+    const third = page(storage, reply);
+    try {
+      await third.confirmed();
+      third.answers.pick("q");
+      expect(third.answers.draft.value).toBe("");
+    } finally { third.close(); }
+  });
+}
+
+it("keeps the live draft on grant replacement but does not restore the old grant's copy", async () => {
+  const storage = new MemoryStorage(), grant = "a".repeat(64);
+  const reply = { current: ready(grant, [question]) as unknown };
+  const first = page(storage, reply);
+  try {
+    await first.confirmed();
+    first.answers.pick("q");
+    first.answers.edit("retired answer");
+    const replacement = "Question confirmed by replacement grant";
+    reply.current = ready("b".repeat(64), [{ ...question, excerpt: replacement }]);
+    first.answers.refresh();
+    await first.confirmed(replacement);
+    first.answers.pick("q");
+    expect(first.answers.draft.value).toBe("retired answer");
+    first.answers.edit("");
+  } finally { first.close(); }
+  reply.current = ready(grant, [question]);
+  const restored = page(storage, reply);
+  try {
+    await restored.confirmed();
+    restored.answers.pick("q");
+    expect(restored.answers.draft.value).toBe("");
+  } finally { restored.close(); }
 });

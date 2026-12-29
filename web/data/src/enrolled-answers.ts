@@ -7,7 +7,7 @@ import { PageRun } from "./page-run";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "./human-inbox";
 import type { ShellboyData } from "./store";
 import type { PageRunStore } from "./page-run";
-import { CopyMirror, type SessionCopy } from "./session-copy";
+import { CopyMirror, enrolledCopyScope, type SessionCopy } from "./session-copy";
 
 /** The operations the enrolled Inbox uses from the selected owner's store; never the full store (Studio 558 step 12). */
 export type EnrolledStore = PageRunStore & Pick<ShellboyData, "ownerContext" | "observeNamedRequests" | "watchEnrolledQuestions">;
@@ -32,7 +32,7 @@ const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) =
 const key = (v: QuestionId) => JSON.stringify([v.thread_id, v.message_id]);
 const messageOf = (id: string) => (JSON.parse(id) as [string, string])[1];
 /** The reload copy's scope is the enrolled endpoint and grant; another instance under the same grant is the same scope (#650). */
-const copyScope = (scope: Pick<Scope, "owner" | "grant">) => JSON.stringify(["enrolled", scope.owner, scope.grant]);
+const copyScope = (scope: Pick<Scope, "owner" | "grant">) => enrolledCopyScope(scope.owner, scope.grant);
 const copyTarget = (id: string) => JSON.stringify(["question", id]);
 
 function question(raw: unknown, epoch: string): Question | undefined {
@@ -121,7 +121,7 @@ export class EnrolledAnswers {
 
   constructor(private readonly enrollment: () => OwnerContext | null | undefined, private readonly store: () => EnrolledStore | undefined,
     private readonly enable: (intent?: "recheck") => void, private readonly request: EnrolledRequest, private readonly denyOwner: (endpoint: string) => void,
-    private readonly nonce: () => string, reload?: EnrolledCopy) {
+    private readonly nonce: () => string, private readonly reload?: EnrolledCopy) {
     // This lifetime belongs to the page, not to the folded or open Inbox.
     let previousEnrollment = this.enrollment(), previousStore = this.store();
     effect(() => {
@@ -147,11 +147,14 @@ export class EnrolledAnswers {
       untracked(() => mirror.sync(scope && copyScope(scope), values));
     });
     // The store goes with a refusal of the person, from whichever enrolled read saw it, or with another enrolled Studio.
-    // A refusal ends the grant's copy; another Studio is a change of scope, and the copy waits for that grant again.
+    // Only a definite refusal ends the endpoint's copies; leaving or losing the owner merely suspends the mirror.
     effect(() => {
       if (this.store()) return;
-      const denied = reload.denied();
-      untracked(() => { if (denied) mirror.revoke(); else mirror.suspend(); });
+      const denied = reload.denied(), endpoint = this.owner.value;
+      untracked(() => {
+        if (denied && endpoint) this.retireCopies(endpoint);
+        else mirror.suspend();
+      });
     });
   }
 
@@ -201,6 +204,7 @@ export class EnrolledAnswers {
           if (!header) return;
           const owner = data.ownerContext.endpoint, scope = this.scope.peek();
           batch(() => {
+            if (read.firstPage) this.reload?.copy.retireGrants(owner, header.grant);
             if (!scope || scope.data !== data || !sameScope(scope, header)) {
               // A restarted remote Core under the same grant only re-binds the scope; its sends and waits go on.
               const sameGrant = !!scope && scope.data === data && scope.grant === header.grant;
@@ -271,8 +275,7 @@ export class EnrolledAnswers {
             if (reply?.owner !== data.ownerContext.endpoint) return unavailable();
             if (reply.state === "sign_in_needed" || reply.state === "read_only") {
               batch(() => {
-                if (reply.state === "read_only") this.refused("read_only");
-                else { this.retire("sign_in_needed"); this.denyOwner(data.ownerContext.endpoint); }
+                this.refused(data.ownerContext.endpoint, reply.state === "read_only" ? "read_only" : "sign_in_needed");
               });
               return unavailable("cancelled");
             }
@@ -343,12 +346,9 @@ export class EnrolledAnswers {
     batch(() => {
       // Without a definite refusal, keep the existing wait for a read begun after the reply (#602).
       this.setAction(id, { waiting: true });
-      if (value === "read_only") this.refused(value);
-      else if (value === "sign_in_needed") {
-        this.retire(value);
-        this.denyOwner(owner);
-      } else if (value === "grant_changed") {
-        this.reloadCopy?.revoke();
+      if (value === "read_only" || value === "sign_in_needed") this.refused(owner, value);
+      else if (value === "grant_changed") {
+        this.retireCopies(owner);
         this.retireScope();
         this.binding.peek()?.pages.reread();
       } else this.binding.peek()?.pages.rereadKept();
@@ -389,13 +389,15 @@ export class EnrolledAnswers {
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 
-  /**
-   * The grant answers Read only: its reload copy goes (#650), while page memory keeps the drafts on their questions (#627).
-   * A sign-in denial goes to the owner's denial instead, which ends the copy with the store.
-   */
-  private refused(permission: "read_only"): void {
-    this.reloadCopy?.revoke();
+  private retireCopies(owner: string): void {
+    this.reloadCopy?.suspend();
+    this.reload?.copy.retireGrants(owner);
+  }
+
+  private refused(owner: string, permission: "read_only" | "sign_in_needed"): void {
+    this.retireCopies(owner);
     this.retire(permission);
+    if (permission === "sign_in_needed") this.denyOwner(owner);
   }
   private retire(permission: "read_only" | "sign_in_needed"): void {
     this.access.value = permission;

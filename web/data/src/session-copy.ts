@@ -13,6 +13,8 @@ export interface CopyStorage {
 }
 
 const PREFIX = "shellboy-studio.reload";
+/** Serialized separately from the target so grant retirement can identify an endpoint without reading any values. */
+export const enrolledCopyScope = (endpoint: string, grant: string) => JSON.stringify(["enrolled", endpoint, grant]);
 const entryKey = (scope: string, target: string) => JSON.stringify([PREFIX, scope, target]);
 /** The scope and target of one of our keys, or undefined for any other key of the storage. */
 function parseKey(key: string): [scope: string, target: string] | undefined {
@@ -28,14 +30,14 @@ export class SessionCopy {
   private ended = false;
   constructor(private readonly storage: () => CopyStorage | undefined) {}
 
-  private keys(scope?: string): string[] {
+  private keys(matches: (scope: string) => boolean = () => true): string[] {
     const storage = this.store();
     if (!storage) return [];
     try {
       const keys: string[] = [];
       for (let i = 0; i < storage.length; i++) {
         const key = storage.key(i), parsed = key === null ? undefined : parseKey(key);
-        if (parsed && (scope === undefined || parsed[0] === scope)) keys.push(key!);
+        if (parsed && matches(parsed[0])) keys.push(key!);
       }
       return keys;
     } catch { return []; }
@@ -49,7 +51,7 @@ export class SessionCopy {
   read(scope: string): Map<string, unknown> {
     const entries = new Map<string, unknown>(), storage = this.store();
     if (!storage) return entries;
-    for (const key of this.keys(scope)) {
+    for (const key of this.keys(candidate => candidate === scope)) {
       try {
         const raw = storage.getItem(key);
         if (raw !== null) { entries.set(parseKey(key)![1], JSON.parse(raw)); continue; }
@@ -70,8 +72,12 @@ export class SessionCopy {
     try { storage.setItem(key, JSON.stringify(value)); return true; } catch { this.remove(key); return false; }
   }
 
-  /** The copies of one scope go: its grant was revoked. */
-  removeScope(scope: string): void { for (const key of this.keys(scope)) this.remove(key); }
+  /** Retire the endpoint's enrolled copies, keeping only the grant just confirmed, if any. */
+  retireGrants(endpoint: string, keep?: string): void {
+    const prefix = JSON.stringify(["enrolled", endpoint]).slice(0, -1) + ",";
+    const retained = keep === undefined ? undefined : enrolledCopyScope(endpoint, keep);
+    for (const key of this.keys(scope => scope.startsWith(prefix) && scope !== retained)) this.remove(key);
+  }
   /** The person signed out: every copy goes, and this page writes none again before it navigates away. */
   end(): void {
     for (const key of this.keys()) this.remove(key);
@@ -120,13 +126,6 @@ export class CopyMirror {
 
   /** Page memory ends without the person (the page is disposed): the copy stays as it is for the next page. */
   suspend(): void {
-    this.scope = undefined;
-    this.written = new Map();
-  }
-
-  /** The active scope's copies go (a revoked grant) and the mirror writes nothing until a scope is activated again. */
-  revoke(): void {
-    if (this.scope !== undefined) this.copy.removeScope(this.scope);
     this.scope = undefined;
     this.written = new Map();
   }
