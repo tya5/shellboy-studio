@@ -169,7 +169,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
         <MultilineField label={labels.noteLabel} rows={2} value={note} onInput={event => setNote(event.currentTarget.value)} />
         <div class="image-viewer-note-actions">
           <Button variant="ghost" onClick={cancelNote}>{labels.cancelNote}</Button>
-          <Button variant="primary" type="submit" state={saving ? running(labels.pending) : !note.trim() ? UNAVAILABLE : undefined}>{labels.addNote}</Button>
+          <Button variant="primary" type="submit" state={saving ? running(labels.pending) : !markable || !note.trim() ? UNAVAILABLE : undefined}>{labels.addNote}</Button>
         </div>
       </form> : null}
       <div class="image-viewer-tools">
