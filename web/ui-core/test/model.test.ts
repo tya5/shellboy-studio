@@ -568,7 +568,7 @@ describe("AppModel over the fake transport", () => {
 
   it("Stop model interrupts the current Turn without stopping the Run", async () => {
     const { model, t } = await fixtureModel({ configure(db) { db.details.lead = { ...db.details.lead!, turn_id: "turn-1" }; } });
-    const pending = model.stopModel("turn-1");
+    const pending = model.stopModel(model.binding.peek(), "turn-1");
     await flush();
     const call = t.calls("turn.interrupt")[0]!;
     t.ok(call.id, {});
@@ -580,7 +580,7 @@ describe("AppModel over the fake transport", () => {
   it("stop uses the open Run; retry reads the Thread's Run first", async () => {
     const { model, t, db } = await fixtureModel();
     expect(model.controls.value?.stopRun).toEqual({ runId: "run-1" });
-    const stopped = model.stopRun("run-1");
+    const stopped = model.stopRun(model.binding.peek(), "run-1");
     await flush();
     const stop = t.calls("run.stop")[0]!;
     expect(stop.args).toEqual({ run_id: "run-1" });

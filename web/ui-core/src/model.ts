@@ -1614,7 +1614,7 @@ export class AppModel {
 
   private async deliver(binding: ConversationBinding, text: string, retry?: OwnSend, draftTarget?: DraftTarget): Promise<boolean> {
     if (!binding.capture(() => binding.context.owner === this.source.ownerContext)()) return false;
-    const { threadId, handle } = binding;
+    const { threadId } = binding;
     const open = this.openSend(threadId);
     if (open && open !== retry) return false;
     if (retry && (retry.state === "sending" || retry.state === "accepted" || retry.text !== text || !this.ownSends.peek().includes(retry))) return false;
@@ -1644,8 +1644,7 @@ export class AppModel {
     }
     const kind: OwnSend["kind"] = withImages ? "files" : pathAttachment ? "path" : "plain";
     const summary = this.source.threadRows.peek().get(threadId);
-    const recovery = threadControls({ threadId, summary, execution: this.executionFor(threadId),
-      detail: handle.detail.peek().value ?? "reading", ownerId: instance }).recovery;
+    const recovery = this.recoveryFor(binding);
     const resumeRecovery = retry ? retry.resumeRecovery : recovery ? true : undefined;
     const args: MessageSendArgs = retry?.args ?? { thread_id: threadId, text, deliver: "next", ...(resumeRecovery ? { resume_recovery: true } : {}) };
     let record: OwnSend = { thread: threadId, place: retry?.place ?? (!this.rescueConversation && summary && projectThread(summary).status === "running" ? "pending" : "tail"),
@@ -1854,14 +1853,20 @@ export class AppModel {
     if (failure !== undefined) return { disposition: "failed", error: { key: "inbox.withdrawNotAccepted" } };
   }
 
-  async stopModel(turnId: string): Promise<void> {
+  async stopModel(binding: ConversationBinding | undefined, turnId: string): Promise<void> {
+    const current = binding?.capture(() => true);
+    if (!current?.()) return;
     const claim = this.claimReport();
-    claim.settle(this.failure("turn.interrupt", await this.ops.turnInterrupt(turnId)));
+    const out = await this.ops.turnInterrupt(turnId);
+    if (current()) claim.settle(this.failure("turn.interrupt", out));
   }
 
-  async stopRun(runId: string, report?: FeedbackClaim): Promise<void> {
+  async stopRun(binding: ConversationBinding | undefined, runId: string, report?: FeedbackClaim): Promise<void> {
+    const current = binding?.capture(() => true);
+    if (!current?.()) return;
     const claim = report ?? this.claimReport();
-    claim.settle(this.failure("run.stop", await this.ops.runStop(runId)));
+    const out = await this.ops.runStop(runId);
+    if (current()) claim.settle(this.failure("run.stop", out));
   }
 
   /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
@@ -1885,8 +1890,8 @@ export class AppModel {
     claim.settle(this.failure("shell.stop", await this.ops.shellStop(executionId)));
   }
 
-  async stopRecovery(target: RecoveryRunTarget): Promise<void> {
-    if (sameRecoveryRun(this.recovery.peek()?.stop, target)) await this.stopRun(target.runId);
+  async stopRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {
+    if (sameRecoveryRun(this.recoveryFor(binding)?.stop, target)) await this.stopRun(binding, target.runId);
   }
 
   changeRecoveryModel(target: NonNullable<RecoveryProjection["changeModel"]>): void {
@@ -1894,9 +1899,19 @@ export class AppModel {
     if (current?.ownerId === target.ownerId && current.threadId === target.threadId) this.openModelPicker();
   }
 
-  async retryRecovery(target: RecoveryRunTarget): Promise<void> {
-    const retry = this.recovery.peek()?.retry;
-    if (retry && "target" in retry && sameRecoveryRun(retry.target, target)) await this.retryRun(target.runId, this.claimReport());
+  async retryRecovery(binding: ConversationBinding, target: RecoveryRunTarget): Promise<void> {
+    const current = binding.capture(() => true);
+    const retry = this.recoveryFor(binding)?.retry;
+    if (!current() || !retry || !("target" in retry) || !sameRecoveryRun(retry.target, target)) return;
+    const claim = this.claimReport();
+    const out = await this.ops.runRetry(target.runId);
+    if (current()) claim.settle(this.failure("run.retry", out));
+  }
+
+  private recoveryFor(binding: ConversationBinding) {
+    const { threadId, handle } = binding;
+    return threadControls({ threadId, summary: this.source.threadRows.peek().get(threadId), execution: this.executionFor(threadId),
+      detail: handle.detail.peek().value ?? "reading", ownerId: this.connectedOwnerId.peek() }).recovery;
   }
 
   /** Explicit Thread retry reads the named Thread's current Run. */
