@@ -52,9 +52,10 @@ export class ConversationBinding {
 
   readonly savedMessageIds = computed(() => new Set((this.longReader.value?.acceptedView.current.displayPlan?.entries ?? [])
     .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : [])));
+  private readonly activity = computed(() => this.ports.data.threadRows.value.get(this.handle.threadId)?.activity);
   readonly work = computed(() => {
     const { handle, ports } = this;
-    const modelStep = ports.data.threadRows.value.get(handle.threadId)?.activity === "awaiting_model"
+    const modelStep = this.activity.value === "awaiting_model"
       ? { model: handle.detail.value.value?.model ?? undefined } : undefined;
     return threadWork({ read: handle.work.value, shells: handle.panelReads.shellRows.value, shellSummary: ports.shellSummary(),
       savedMessageIds: this.savedMessageIds.value, messageBodies: handle.workBodies.value,

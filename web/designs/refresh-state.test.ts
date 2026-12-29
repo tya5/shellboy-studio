@@ -28,7 +28,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/conversation-binding.ts": [3, "message body reads (a press during a background body read marks it asked, Studio issue 658)"],
   "ui-core/src/model.ts": [2, "reply settlement waits for an accepted page; own-send cancellation requires a non-stale Work value"],
   "ui-core/src/panel-decisions.ts": [1, "For you coverage (threadDecisions, #558 A5): humanPendingCut keeps the human list's read only before its first accepted page (#530)"],
-  "ui-core/src/shell-activity.ts": [4, "shell output body reads and placement scheduling, not page refresh"],
+  "ui-core/src/shell-activity.ts": [2, "shell output body reads and placement scheduling, not page refresh"],
   "ui-core/src/window.ts": [1, "message body read completeness"],
   "designs/console/screens/ArtifactPanel.tsx": [2, "First load and Retry admission, not the visibility of a settled failure"],
   "designs/console/screens/SchedulePanel.tsx": [1, "First load and Retry admission, not the visibility of a settled failure"],
