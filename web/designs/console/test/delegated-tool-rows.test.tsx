@@ -27,7 +27,7 @@ it("shows a delegated tool as one shared step with its saved output and no exit 
     ] as never;
     db.bodies["r1"] = "web/a.ts:1: detailPolicy\nweb/b.ts:2: detailPolicy\nweb/c.ts:3: detailPolicy";
   } });
-  model.toolStepChoices.value = new Map([["call:c1", true]]);
+  model.binding.peek()!.toolStepChoices.value = new Map([["call:c1", true]]);
   const host = document.createElement("div"); document.body.append(host);
   try {
     act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
@@ -77,7 +77,7 @@ async function openCall(display?: ReturnType<typeof outline>, hold = false) {
   // A held display read stays in flight: settle skips it until the test answers it.
   const held = hold ? t.request("history.read", call => (call.args as { node_id?: string; display?: unknown }).node_id === "a1" && (call.args as { display?: unknown }).display !== undefined)
     .then(call => { db.answered.add(call.id); return call; }) : undefined;
-  model.toolStepChoices.value = new Map([["call:c1", true]]);
+  model.binding.peek()!.toolStepChoices.value = new Map([["call:c1", true]]);
   const host = document.createElement("div"); document.body.append(host);
   act(() => render(<Conversation model={model} />, host)); await act(async () => { await settle(t, db); });
   await act(async () => { const work = host.querySelector<HTMLDetailsElement>("[data-work-group]")!; work.open = true; work.dispatchEvent(new Event("toggle")); await settle(t, db); });

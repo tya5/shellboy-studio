@@ -1,6 +1,8 @@
-import { batch, computed, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { batch, computed, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
+
 import { Cancel, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type MessageHeldBy, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
+import { materializeHistoryPresentation, type ConversationRow } from "./conversation";
 import { captureConversationInput, createConversationIdentity } from "./conversation-input";
 import type { DesignScheduler } from "./design";
 import { HistoryBodies, type BodyState, type RetainedBodies } from "./history-bodies";
@@ -40,6 +42,9 @@ type Ports = {
 
 /** The paused handle survives a route departure; its mounted reads do not. */
 export class ConversationBinding {
+  readonly openToolGroups: Signal<ReadonlySet<string>> = signal(new Set());
+  readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
+  private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   readonly longReader = signal<ConversationWindow>();
   private threadReads = new Cancel();
   private readerTick = 0;
@@ -114,6 +119,7 @@ export class ConversationBinding {
   private releaseReader(remember = true): void {
     const reader = this.longReader.peek();
     batch(() => {
+      this.shellScan = undefined;
       this.longReader.value = undefined;
       reader?.dispose(remember);
     });
@@ -163,6 +169,7 @@ export class ConversationBinding {
     const offered = tickChanged ? h.takeHistoryOffer() : undefined;
     const applied = offered !== undefined && untracked(() => reader.applyHistoryImage(offered));
     this.composeWindowDisplay(reader, h);
+    this.retainReaderToolState(reader);
     if (tickChanged && !applied && this.longReader.peek() === reader && !this.disposed) reader.changed();
   }
 
@@ -206,6 +213,29 @@ export class ConversationBinding {
       if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) continue;
       void this.loadBody(node, { handle, reader, kind: "typed" });
     }
+  }
+
+  /** Keep expansion choices only for saved steps still held in the reader. */
+  private retainReaderToolState(w: ConversationWindow): void {
+    const { rows } = w.acceptedView.current;
+    const previous = this.shellScan;
+    if (previous?.reader === w && previous.rows === rows) return;
+    this.shellScan = { reader: w, rows };
+    if (this.toolStepChoices.peek().size || this.openToolGroups.peek().size)
+      this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap(item => (item.executions ?? []).map(step => step.execution_id))));
+  }
+
+  /** Expansion choices live no longer than the history they describe. */
+  retainToolState(rows: readonly ConversationRow[], heldSteps?: ReadonlySet<string>): void {
+    const groups = rows.filter((row) => row.type === "steps");
+    const steps = heldSteps ?? new Set(groups.flatMap((row) => row.steps.map((step) => step.executionId)));
+    const choices = this.toolStepChoices.peek();
+    const keptChoices = new Map([...choices].filter(([id]) => steps.has(id)));
+    if (keptChoices.size !== choices.size) this.toolStepChoices.value = keptChoices;
+    const allowed = new Set(groups.flatMap((row) => [row.id, ...row.steps.map((step) => `step:${step.executionId}`)]));
+    const opened = this.openToolGroups.peek();
+    const kept = new Set([...opened].filter((id) => allowed.has(id)));
+    if (kept.size !== opened.size) this.openToolGroups.value = kept;
   }
 
   bodyState(nodeId: string, identity?: string): BodyState | undefined {
