@@ -34,3 +34,5 @@
 .document-tab-list-row>.btn{flex:1;min-inline-size:0;justify-content:start}
 .document-tab-list-row>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .document-tab-list-row>.btn[aria-current=true]{background:var(--accent-bg)}
+/* Clear the Console's existing coarse dock separator hit area. */
+@media (any-pointer:coarse){.document-tabs .document-tab-list{margin-inline-end:var(--space-8)}}

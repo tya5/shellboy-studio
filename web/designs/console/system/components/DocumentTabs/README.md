@@ -21,3 +21,6 @@ focused tab. While composing text no tab shortcut is handled. The list button
 opens every tab, including overflow; each row has the shared row menu for
 Close tab, including on touch. After close, focus the selected tab or the
 Conversation heading when the strip goes away.
+
+The coarse list trigger is inset from the dock separator's hit area; neither
+control changes the other one's target size.
