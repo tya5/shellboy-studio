@@ -284,7 +284,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
           label={t("inbox.waitingLabel")} waitingWord={statusLabel(t, "awaiting")} question={enrolledDetail.excerpt}
           answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} readOnlyNote={enrolledDetail.text_answer ? undefined : peer.readOnlyNote}
           draft={{ value: peer.draft ? { text: peer.draft } : undefined, edit: peer.edit, refused: t("inbox.draftCapacity") }}
-          error={peer.failure} state={peer.state} reason={peer.reason} reasonSlot emptyReason={t("inbox.answerEmpty")} onAnswer={peer.send} /> : current ? (
+          error={peer.failure} state={peer.state} reason={peer.reason} emptyReason={t("inbox.answerEmpty")} onAnswer={peer.send} /> : current ? (
           <QuestionCard
             key={current.id}
             id={current.id}
@@ -298,7 +298,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
             submitLabel={t("inbox.answerResume")}
             error={failure?.message}
             draft={view.editDraft && !readOnly ? { value: view.drafts.get(current.id), edit: next => view.editDraft!(current.id, next), refused: t("inbox.draftCapacity") } : undefined}
-            state={cardState} reasonSlot emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
+            state={cardState} emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
             extra={!readOnly && view.canCancel ? <Button variant="ghost" state={cardState} reasonSlot onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />

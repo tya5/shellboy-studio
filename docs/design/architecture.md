@@ -844,6 +844,10 @@ connected owner's `data_dir` differs, also when the bridge said hello before
 its owner connected) is a new scope: rows, names and the selection clear.
 Closing the inbox owner cancels its read and removes its subscriptions.
 
+The free-text Answer button explains an empty draft in its shared tooltip, not
+a line below the button, so the card and button stay in place while the person
+types.
+
 The navigation badge and the Questions heading show the retained count. It is
 exact only when the last read reached the end of Core's list within the bound
 (`complete`); otherwise it is shown as `N+`. Core has no cross-Thread total of
