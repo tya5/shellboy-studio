@@ -9,11 +9,11 @@ export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => bool
 export type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
 export type PanelState = { tab: RightPanelTab; openers: Partial<Record<RightPanelTab, RightPanelTarget>>; detail?: RightPanelTarget | undefined; phone?: boolean; layoutTab?: string };
-type Event = { type: "close" | "reset" } | { type: "tab"; tab: RightPanelTab }
+type Event = { type: "close" } | { type: "reset"; keepTab: boolean } | { type: "tab"; tab: RightPanelTab }
   | { type: "layout-tab"; id: string }
   | { type: "open"; target: RightPanelTarget; allowed: boolean; phone: boolean };
 export function transitionPanel(state: PanelState, event: Event): PanelState {
-  if (event.type === "reset") return { tab: "work", openers: {} };
+  if (event.type === "reset") return { tab: event.keepTab ? state.tab : "work", openers: {}, ...(event.keepTab && state.layoutTab ? { layoutTab: state.layoutTab } : {}) };
   if (event.type === "tab") return { tab: event.tab, openers: state.openers };
   if (event.type === "layout-tab") return { tab: state.tab, openers: state.openers, layoutTab: event.id };
   if (event.type !== "open") return { tab: state.tab, openers: state.openers, ...(state.layoutTab ? { layoutTab: state.layoutTab } : {}) };
@@ -56,5 +56,5 @@ export class RightPanel {
     this.advance({ type: "open", target, allowed: fromPanel || !this.preference || this.preference.visible(), phone }, opener);
   }
   close() { this.advance({ type: "close" }); }
-  reset() { this.advance({ type: "reset" }); }
+  reset(keepTab = false) { this.advance({ type: "reset", keepTab }); }
 }

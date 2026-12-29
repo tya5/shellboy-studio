@@ -50,5 +50,6 @@ When the local Conversation fits multiple columns, its measured content slot sup
 one keyed surface per visible Thread. Only the current surface supplies the shared
 inspector. Do not mount a second surface for tabs folded into the last column.
 The current slot keeps the docked inspector's width while it loads or cannot
-admit a Thread in a multi-column arrangement. The inert inspector uses the
-same chrome without any actions or previous Thread data.
+admit a Thread in a multi-column arrangement. Opening shows loading rows;
+deletion or refusal keeps usable inspector tabs and an empty body, without
+any Thread actions or previous Thread data.

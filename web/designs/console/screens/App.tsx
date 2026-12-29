@@ -167,9 +167,10 @@ function AppSurface({ context }: { context: DesignContext }) {
   const closePanelSheet = useCallback(() => setPhonePanel(undefined), []);
   const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: route.view === "conversation" ? phonePanel : undefined,
     band: model.bandFeedback.peek(), owner: model.data.ownerDataDir.value, open: openPanelSheet, close: closePanelSheet });
-  const panelKind = panelView.kind;
   const holdDock = !remote && route.view === "conversation" && panelPlacement === "dock" &&
     (model.arrangement.value?.columns.length ?? 0) > 1;
+  const activePanel = holdDock ? { kind: "docked" as const } : panelView;
+  const panelKind = activePanel.kind;
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
     getReturnFocusTarget: () => drawerOpener.current,
     focusOnOpen: () => drawerClose.current?.focus() });
@@ -361,7 +362,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected,
     setFold, actions, editThreadTags, moveThread, instance };
   const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
-    threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: holdDock ? { kind: "docked" } : panelView, frameIntent, drawerOpener, setDrawer, editThreadTags,
+    threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
     deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth };
 
