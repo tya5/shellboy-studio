@@ -1,10 +1,10 @@
 import { reduceConversationTabs, revealConversationAddress, type ConversationTabRecord, type ConversationTabs, type TabAct } from "./conversation-tabs";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
-import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
+import { ConversationBinding } from "./conversation-binding";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import type { TrimAskSettlement } from "./thread-trim";
-import { ShellActivity } from "./shell-activity";
+import type { OutputState } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
@@ -19,8 +19,7 @@ import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } f
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { CopyMirror, type SessionCopy } from "../../data/src/session-copy";
 import { localCopyScope, localCopyValues, restoredEntry } from "./reload-copy";
-import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
-import { bodyHydrates } from "./viewport-planner";
+import { RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
@@ -30,9 +29,8 @@ import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
 import type { UnreadPreferences } from "./prefs";
 import { firstSidebarThread, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
-import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
-import { ownSendPresentation, ownSendAtTail, projectDeferredOwnInputs } from "./own-send-presentation";
+import { ownSendAtTail } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
 import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
@@ -41,10 +39,10 @@ import { AppRequests } from "./app-request";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
-import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ShellEntry, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle } from "../../data/src";
+import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, type ReplySide } from "../../data/src";
 import { threadWork, type ThreadWork } from "./work";
-import { forgetReadingPlace, ConversationWindow, type WindowAcceptedSnapshot } from "./window";
+import { forgetReadingPlace, type ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type MessageKey, type Translate } from "./i18n";
 import { pressFailureKey } from "./reply-failure";
@@ -150,8 +148,9 @@ function ownSendCharge(thread: string, held: { text: string } | { failure: SendF
   return strings.reduce((sum, value) => sum + (value === undefined ? 0 : retainedStringBytes(value)), 512 + retainedStringBytes(thread));
 }
 /** The conversation projection's key scope for own rows. */
-const HISTORY_SCOPE = "history";
 
+const EMPTY_SHELLS: ReadonlyMap<string, ShellEntry> = new Map();
+const EMPTY_OUTPUTS: ReadonlyMap<string, OutputState> = new Map();
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
 
@@ -173,18 +172,6 @@ export interface AppModelOptions {
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
   conversationTabRecord?: ConversationTabRecord;
 }
-
-const assistantsByRows = new WeakMap<readonly import("../../data/src").HistoryItem[], import("../../data/src").HistoryItem | undefined>();
-function latestAssistant(rows: readonly import("../../data/src").HistoryItem[]) {
-  if (!assistantsByRows.has(rows)) {
-    let candidate: import("../../data/src").HistoryItem | undefined;
-    for (let i = rows.length - 1; i >= 0 && !candidate; i--) if (rows[i]?.kind === "assistant_response") candidate = rows[i];
-    assistantsByRows.set(rows, candidate);
-  }
-  return assistantsByRows.get(rows);
-}
-
-
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
 const isTerminalAsk = (ask: ReceivedAsk) => ask.reply_state !== "pending" && ask.reply_state !== "awaiting_own_ask";
@@ -269,7 +256,7 @@ export class AppModel {
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).replies; }
-  private readonly selection = signal(initialSelection());
+  private readonly selection = signal(initialSelection<ConversationBinding>());
   private readonly tabs = signal<ConversationTabs>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
   readonly conversationTabs = computed(() => this.tabs.value);
@@ -344,9 +331,10 @@ export class AppModel {
   });
 
 
-  readonly handle = computed(() => this.selection.value.active?.handle);
+  readonly binding = computed(() => this.selection.value.active?.handle);
+  readonly handle = computed(() => this.binding.value?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
-  readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
+  readonly longReader = computed(() => this.binding.value?.longReader.value);
   get historySupport(): "unknown" | "supported" | "unsupported" {
     const owner = this.source.owner.value;
     if (this.source.connection.value !== "open" || owner.state !== "connected") return "unknown";
@@ -369,11 +357,10 @@ export class AppModel {
   /** The selected Thread's one Work projection (`threadWork`): status row, held row and Work tab read it. */
   readonly work: ReadonlySignal<ThreadWork>;
 
-  private readonly shellActivity: ShellActivity;
-  get shells() { return this.shellActivity.shells; }
-  get outputs() { return this.shellActivity.outputs; }
+  readonly shells = computed(() => this.binding.value?.shellActivity.shells.value ?? EMPTY_SHELLS);
+  readonly outputs = computed(() => this.binding.value?.shellActivity.outputs.value ?? EMPTY_OUTPUTS);
 
-  watchOutput(id: string): () => void { return this.shellActivity.watchOutput(id); }
+  watchOutput(id: string): () => void { return this.binding.peek()?.shellActivity.watchOutput(id) ?? (() => {}); }
 
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
@@ -428,23 +415,18 @@ export class AppModel {
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
-  private readonly ownHoldProjection = signal<{ context: ThreadContext; facts: ReadonlyMap<string, MessageHeldBy | null> } | undefined>(undefined);
   panelMessageHolder(context: ThreadContext, messageId: string): MessageHeldBy | undefined {
-    const projection = this.ownHoldProjection.value;
-    return projection?.context.owner === context.owner && projection?.context.threadId === context.threadId
-      ? projection.facts.get(messageId) ?? undefined : undefined;
+    const binding = this.binding.value;
+    return binding?.context.owner === context.owner && binding.context.threadId === context.threadId
+      ? binding.holdFacts.value?.get(messageId) ?? undefined : undefined;
   }
   private readonly nowMs: () => number;
   private readonly onNavigate: AppModelOptions["onNavigate"];
   private readonly conversationTabRecord: AppModelOptions["conversationTabRecord"];
   private tabDirectory?: string;
   private listHandle: Handle | undefined;
-  private readerThread: string | undefined;
-  private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   private disposers: (() => void)[] = [];
-  /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
-  private threadReads = new Cancel();
 
 
   readonly senderTitles: SenderTitles;
@@ -509,21 +491,13 @@ export class AppModel {
     this.enrolledAnswers = options.enrolledAnswers;
     this.sessionCopy = options.copy;
     this.reloadCopy = options.copy && new CopyMirror(options.copy);
-    this.shellActivity = new ShellActivity({ data: this.source, handle: this.handle, route: this.route,
-      connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
-      running: () => this.work.value.running, holds: () => {
-        const projection = this.ownHoldProjection.value;
-        const handle = this.handle.value;
-        return projection && handle && projection.context.owner === handle.context.owner && projection.context.threadId === handle.threadId
-          ? [...projection.facts.values()].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []) : [];
-      }, threadCancel: () => this.threadReads });
     this.retainedBodies = new RetainedBodies(this.source.retainedBudget);
-    this.disposers.push(() => { this.retainedBodies.clear(); this.shellActivity.clearOutputs(); });
+    this.disposers.push(() => this.retainedBodies.clear());
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
       const owner = this.source.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.shellActivity.clearOutputs(true); }
+      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); }
     }));
     this.emptyPanelReads = new ThreadPanelReads(this.source);
     this.ops = options.data.operations;
@@ -813,7 +787,6 @@ export class AppModel {
       untracked(() => h.setWorkActive(active));
       return () => untracked(() => h.setWorkActive(false));
     }));
-    this.shellActivity.bind(this.disposers);
     this.source.start();
   }
 
@@ -963,12 +936,15 @@ export class AppModel {
 
   private observeOwnSendCancellation(): void {
     this.disposers.push(effect(() => {
-      const handle = this.handle.value;
+      const binding = this.binding.value;
       const owner = this.source.owner.value;
-      if (!handle || this.route.value.view !== "conversation" || owner.state !== "connected" || !owner.info.instance_id) return;
+      if (!binding?.mounted.value || owner.state !== "connected" || !owner.info.instance_id) return;
+      const handle = binding.handle;
+      handle.liveEpochSignal.value;
       const instance = owner.info.instance_id;
       const asked = new WeakMap<OwnSend, object>();
       const cancel = new Cancel();
+      const current = binding.capture(() => !cancel.cancelled && this.source.owner.peek() === owner);
       const stop = effect(() => {
         const work = handle.work.value;
         const rows = this.ownSends.value;
@@ -980,7 +956,7 @@ export class AppModel {
             || asked.get(row) === page || page.items.some(item => item.kind === "message" && item.message_id === row.messageId)) continue;
           asked.set(row, page);
           void this.ops.messageReceipt(handle.context, row.messageId, { cancel, selectedInstance: instance }).then(out => {
-            if (cancel.cancelled || this.handle.peek() !== handle || this.source.owner.peek() !== owner || !this.ownSends.peek().includes(row)) return;
+            if (!current() || !this.ownSends.peek().includes(row)) return;
             if (out.ok ? out.value.delivery_status === "cancelled" : out.error.kind === "owner" && out.error.code === "target_unavailable") this.endSend(row);
           });
         }
@@ -990,12 +966,14 @@ export class AppModel {
   }
 
   private observeOwnHolds(): void {
-    const selected = computed(() => this.route.value.view === "conversation" ? this.handle.value : undefined);
     this.disposers.push(effect(() => {
-      const handle = selected.value;
+      const binding = this.binding.value;
       const owner = this.source.owner.value;
       const connected = owner.state === "connected" && this.source.connection.value === "open";
-      if (!handle || !connected) return;
+      if (!binding?.mounted.value || !connected) return;
+      const handle = binding.handle;
+      handle.liveEpochSignal.value;
+      const current = binding.capture(() => this.source.owner.peek() === owner);
       let sequence = -1;
       let acceptedIds = new Set<string>();
       let latestIds: ReadonlySet<string> = new Set();
@@ -1014,13 +992,13 @@ export class AppModel {
         if (cut.sequence <= sequence) return false;
         sequence = cut.sequence;
         latestIds = new Set(cut.items.keys());
-        const previous = this.ownHoldProjection.peek()?.facts;
+        const previous = binding.holdFacts.peek();
         const facts = new Map(cut.complete ? undefined : retainProofs(previous, acceptedIds, this.work.peek().pending));
         for (const [id, held] of cut.items) {
           facts.set(id, held);
           uncoveredSends.delete(id);
         }
-        this.ownHoldProjection.value = { context: handle.context, facts };
+        binding.holdFacts.value = facts;
         return true;
       };
       const reconcile = () => {
@@ -1031,13 +1009,14 @@ export class AppModel {
         uncoveredSends.clear();
         const cancel = request = new Cancel();
         void this.ops.pendingHoldCut(handle.context, cancel).then(result => {
-          if (cancel.cancelled || request !== cancel) return;
+          if (!current() || cancel.cancelled || request !== cancel) return;
           request = undefined;
           if (result.ok) adopt(result.value);
           reconcile();
         });
       };
       const unregister = this.source.observePendingHold(handle.threadId, cut => {
+        if (!current()) return;
         if (cut) {
           if (adopt(cut) && cut.complete) needsBaseline = false;
         } else {
@@ -1048,10 +1027,10 @@ export class AppModel {
       const stop = effect(() => {
         const nextIds = new Set(this.acceptedSends.value.flatMap(row =>
           row.thread === handle.threadId && row.messageId ? [row.messageId] : []));
-        const facts = this.ownHoldProjection.peek()?.facts;
+        const facts = binding.holdFacts.peek();
         const retained = retainProofs(facts, nextIds, this.work.value.pending);
         if (retained && retained !== facts) {
-          this.ownHoldProjection.value = { context: handle.context, facts: retained };
+          binding.holdFacts.value = retained;
         }
         for (const id of uncoveredSends) if (!nextIds.has(id)) uncoveredSends.delete(id);
         for (const id of nextIds) if (!acceptedIds.has(id) && !facts?.has(id)) uncoveredSends.add(id);
@@ -1062,7 +1041,7 @@ export class AppModel {
         stop();
         unregister();
         request?.cancel();
-        this.ownHoldProjection.value = undefined;
+        binding.holdFacts.value = undefined;
       };
     }));
   }
@@ -1086,12 +1065,10 @@ export class AppModel {
     // Stop model effects before reader retirement invalidates their accepted-view dependencies.
     for (const d of this.disposers) d();
     this.disposers = [];
-    this.releaseConversationReader(false);
-    this.cancelThreadReads();
+    this.binding.peek()?.dispose(false);
     this.apps.leaveCatalogue();
     this.listHandle?.close();
     this.listHandle = undefined;
-    this.handle.value?.close();
     this.selection.value = { ...this.selection.peek(), active: undefined };
     this.source.stop();
   }
@@ -1270,109 +1247,12 @@ export class AppModel {
       && this.source.capabilities.peek().includes("events.thread_execution")) this.source.selectExecution(threadId, true);
   }
 
-  private releaseConversationReader(remember = true): void {
-    const reader = this.longReader.peek();
-    batch(() => {
-      this.readerThread = undefined;
-      this.shellScan = undefined;
-      this.longReader.value = undefined;
-      reader?.dispose(remember);
-    });
-  }
-
-  /** One reader per open Thread while the Conversation shows and the owner has the positional read. */
   private syncWindow(): void {
-    const h = this.tabs.value ? this.admittedConversation.value : this.handle.value;
-    const selected = this.route.value.view === "conversation" && h !== undefined;
-    const cur = this.longReader.peek();
-    if (cur && (!selected || this.readerThread !== h?.threadId)) this.releaseConversationReader();
-    if (!selected || !h) return;
-    // Live epoch qualifies reads, not the selected Thread's mounted History.
-    h.liveEpochSignal.value;
-    if (this.historySupport !== "supported") {
-      cur?.pauseOwner();
-      return;
-    }
-    const readerForSelection = this.longReader.peek();
-    if (readerForSelection?.resumeOwner(h)) {
-      this.readerTick = h.historyTick.value;
-      return;
-    }
-    if (!this.longReader.peek()) {
-      this.readerThread = h.threadId;
-      this.readerTick = h.historyTick.peek();
-      const scheduler = this.scheduler;
-      const reader: ConversationWindow = new ConversationWindow({ read: (args, cancel) => {
-        if (!this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) return h.readWindow(args, cancel);
-        const ids = this.shownSends.peek().flatMap(row => row.thread === h.threadId ? [row.operationId] : []);
-        const snapshot = reader.acceptedView.peek();
-        const terminal_reply_id = snapshot.outstandingReplyId;
-        return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
-      } }, {
-        ownerPlacement: () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
-        historyImages: () => this.source.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
-        bodyStore: this.retainedBodies, budget: this.source.retainedBudget, cache: h.readCache, scope: h.threadId,
-        setTimer: (callback, ms) => scheduler.timeout(callback, ms),
-      });
-      reader.bindCurrentThread(h);
-      reader.bindConversationInput((snapshot, replacement, retiring) => this.captureWindowConversation(reader, h, snapshot, replacement, retiring),
-        snapshot => this.applyCommittedOwnRegion(reader, h, snapshot));
-      this.longReader.value = reader;
-      reader.refreshConversationInput(reader.acceptedView.peek());
-    }
-    const tick = h.historyTick.value; // a hint: publish semantic facts before waking the reader
-    const tickChanged = tick !== this.readerTick;
-    if (tickChanged) this.readerTick = tick;
-    const reader = this.longReader.peek()!;
-    const offered = tickChanged ? h.takeHistoryOffer() : undefined;
-    const applied = offered !== undefined && untracked(() => reader.applyHistoryImage(offered));
-    this.composeWindowDisplay(reader, h);
-    this.retainReaderToolState(reader);
-    if (tickChanged && !applied && this.longReader.peek() === reader && this.handle.peek() === h) reader.changed();
-  }
-
-  private windowConversationSource(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]) {
-    const scope = HISTORY_SCOPE;
-    const capability = reader.acceptedView.currentCapability;
-    const lifetime = handle.liveEpoch();
-    const current = () => this.handle.peek() === handle
-      && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
-    const records = replacement ?? handle.handoff.value;
-    const cohort = this.shownSends.value.filter(row => row.thread === handle.threadId);
-    const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records, current: current() }, cohort);
-    return { scope, current, records, cohort, identity };
-  }
-
-  private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
-    const { scope, current, records, cohort, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
-    const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records, current, retiring });
-    const decide = (projection: typeof input.projection, matched?: ReturnType<typeof ownSendPresentation>["deferredInputs"]) =>
-      ownSendPresentation(current() ? cohort : [], snapshot.rows, input.liveTail ?? [], projection, snapshot.placement, snapshot.ownerPlacement, matched);
-    const base = decide(input.projection);
-    const projection = base.deferredInputs ? projectDeferredOwnInputs(input.projection, base.deferredInputs) : input.projection;
-    const decision = base.deferredInputs ? decide(projection, base.deferredInputs) : base;
-    return { ...input, identity, projection,
-      decision: { cohortVersion: cohort, localRegion: decision },
-      isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records) };
-  }
-
-  private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {
-    const snapshot = reader.acceptedView.peek();
-    if (!reader.acceptedView.isCurrent(snapshot)) return;
-    reader.refreshConversationInput(snapshot, () => this.windowConversationSource(reader, handle, snapshot).identity);
-    const currentSnapshot = reader.acceptedView.peek();
-    const tailComplete = currentSnapshot.total === 0 || currentSnapshot.range?.last === currentSnapshot.total - 1;
-    const candidate = tailComplete ? latestAssistant(currentSnapshot.rows) : undefined;
-    // The newest prose prefix, and every held reply the tail planner keeps until its body is complete.
-    const demand = new Set(currentSnapshot.replyBodies);
-    if (candidate?.node_id && bodyHydrates(candidate)) demand.add(candidate.node_id);
-    for (const node of demand) {
-      const key = HistoryBodies.key(node);
-      // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
-      const cached = reader.bodies.peek(key);
-      if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) continue;
-      void this.loadBody(node, { handle, reader, kind: "typed" });
-    }
+    const binding = this.binding.value;
+    if (!binding || this.route.value.view !== "conversation" || (this.tabs.value && !this.admittedConversation.value)) return;
+    binding.syncHistory();
+    const reader = binding.longReader.peek();
+    if (reader) this.retainReaderToolState(reader);
   }
 
   /** Keep expansion choices only for saved steps still held in the reader. */
@@ -1398,12 +1278,6 @@ export class AppModel {
     if (kept.size !== opened.size) this.openToolGroups.value = kept;
   }
 
-  private cancelThreadReads(): void {
-    this.threadReads.cancel();
-    this.threadReads = new Cancel();
-    this.shellActivity.retireScope();
-  }
-
   private syncOpenThread(): void {
     const id = this.selectedId.value;
     this.route.value;
@@ -1412,9 +1286,7 @@ export class AppModel {
     switch (next.kind) {
       case "pause":
         this.selection.value = next.state;
-        this.shellActivity.releaseOutputWatches();
         next.handle.pause();
-        this.cancelThreadReads();
         break;
       case "resume":
         this.selection.value = next.state;
@@ -1429,20 +1301,15 @@ export class AppModel {
     const selected = this.selection.peek();
     if (!selected.active) return;
     this.clearConversationBinding(selected.active.handle, remember);
-    selected.active.handle.readCache.invalidate(selected.active.handle.threadId);
+    selected.active.handle.handle.readCache.invalidate(selected.active.handle.threadId);
     this.selection.value = { ...selected, active: undefined };
   }
 
-  private clearConversationBinding(handle: ThreadHandle | undefined, remember: boolean): void {
-    this.cancelThreadReads();
-    if (handle) {
-      this.releaseConversationReader(remember);
-      handle.close();
-    }
-    this.shellActivity.resetFacts();
+  private clearConversationBinding(binding: ConversationBinding | undefined, remember: boolean): void {
+    binding?.dispose(remember);
+    this.shellScan = undefined;
     this.panel.reset();
     this.panelOperations.value = new Map();
-    this.shellActivity.releaseOutputWatches();
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
   }
@@ -1450,113 +1317,30 @@ export class AppModel {
   private activateThread(id: string): boolean {
     let ordinal = 0;
     const nextOrdinal = () => ++ordinal;
-    const settled = settleOpen(this.selection.peek(), this.source.openThread(this.source.threadContext(id), nextOrdinal));
+    const opened = this.source.openThread(this.source.threadContext(id), nextOrdinal);
+    const settled = settleOpen(this.selection.peek(), !opened.ok ? opened : { ...opened, value: new ConversationBinding(opened.value, {
+      data: this.source, scheduler: this.scheduler, bodies: this.retainedBodies,
+      translate: () => this.t.peek(), historySupported: () => this.historySupport === "supported",
+      sends: () => this.shownSends.value.filter(row => row.thread === id),
+      connection: this.connection,
+      running: () => this.work.value.running,
+      commit: (snapshot, current) => this.applyCommittedOwnRegion(id, snapshot, current),
+    }) });
     if (settled.kind === "refused") {
       this.selection.value = settled.state;
       return false;
     }
     this.clearConversationBinding(settled.previous, true);
     this.selection.value = settled.state;
+    settled.state.active.handle.start();
     return true;
   }
 
   // ---- reads on demand ----
 
   /** Read one message beyond its excerpt. On request only. */
-  async loadBody(nodeId: string, expected?: { handle?: ThreadHandle; reader?: ConversationWindow; kind: "deferred" | "typed"; identity?: string }, panel?: HistoryBodies): Promise<void> {
-    const handle = expected?.handle ?? this.handle.peek();
-    const reader = expected !== undefined && Object.prototype.hasOwnProperty.call(expected, "reader") ? expected.reader : this.longReader.peek();
-    const route = this.route.peek();
-    const bodies = panel ?? reader?.bodies;
-    if (!handle || !bodies || this.longReader.peek() !== reader || (!panel && reader && !reader.ownerReadReady)) return;
-    const cacheKey = HistoryBodies.key(nodeId, expected?.identity);
-    const position = { nodeId, ordinal: panel ? undefined : reader?.acceptedView.peek().rows.find(row => row.node_id === nodeId)?.selection?.ordinal };
-    const tokens = bodies.reads;
-    const set = (body: BodyState | undefined) => bodies.set(cacheKey, body);
-    const autoQualified = () => {
-      if (reader === undefined) return false;
-      const snapshot = reader.acceptedView.peek();
-      if (!reader.acceptedView.isCurrent(snapshot)) return false;
-      if (snapshot.replyBodies?.includes(nodeId)) return true;
-      if (snapshot.range?.last !== snapshot.total - 1) return false;
-      const newest = [...snapshot.rows].reverse().find(row => row.kind === "assistant_response");
-      return newest?.node_id === nodeId && newest.items !== null && newest.items !== undefined && newest.items.length > 0 && newest.items.every(item => item.kind === "text");
-    };
-    if (expected?.kind === "typed" && reader !== undefined) {
-      const row = reader.acceptedView.peek().rows.find(row => row.node_id === nodeId);
-      if (!row || !row.items || row.items.length === 0 || !row.items.every(item => item.kind === "text") || expected.handle !== undefined && !autoQualified()) return;
-    }
-    const cached = bodies.peek(cacheKey);
-    if (cached?.text !== undefined && !cached.loading && cached.error === undefined && cached.continuation === undefined) {
-      bodies.touch(cacheKey);
-      return;
-    }
-    // One cache-slot owner; a manual click upgrades that token without a second RPC.
-    const existing = tokens.get(cacheKey);
-    if (existing !== undefined) {
-      if (expected?.handle === undefined) {
-        existing.manualAuthorized = true;
-        const reading = bodies.peek(cacheKey);
-        if (reading?.loading && !reading.asked) set({ ...reading, asked: true });
-      }
-      return;
-    }
-    const token = { position, manualAuthorized: expected?.handle === undefined, cancel: new Cancel() };
-    tokens.set(cacheKey, token);
-    const cancel = this.threadReads;
-    const lifetime = handle.liveEpoch();
-    const forget = panel ? undefined : cancel.add(() => token.cancel.cancel());
-    const qualified = () => this.handle.peek() === handle && handle.liveEpoch() === lifetime
-      && this.longReader.peek() === reader && this.threadReads === cancel && this.route.peek() === route
-      && (expected === undefined || (reader !== undefined
-        ? reader.acceptedView.isCurrent(reader.acceptedView.peek()) && reader.acceptedView.peek().rows.some((row) => row.node_id === nodeId
-          && (expected.kind === "deferred" ? row.items === null : row.items !== null && row.items !== undefined && row.items.length > 0 && row.items.every((item) => item.kind === "text") && (expected.identity === undefined ? (token.manualAuthorized || expected.handle === undefined || autoQualified()) : row.items.some((item) => item.item_identity === expected.identity))))
-        : false));
-    const current = () => this.handle.peek() === handle && handle.liveEpoch() === lifetime
-      && this.longReader.peek() === reader && this.threadReads === cancel && this.route.peek() === route;
-    const unpin = bodies.pin(cacheKey);
-    let text = cached?.text ?? "";
-    let cursor = cached?.continuation;
-    const keepPrefix = () => {
-      if (tokens.get(cacheKey) !== token || !bodies.peek(cacheKey)?.loading) return;
-      set(cursor === undefined ? cached : { text, loading: false, error: undefined, continuation: cursor });
-    };
-    const stop = token.cancel.add(() => {
-      keepPrefix();
-      unpin();
-    });
-    try {
-      set({ text: cached?.text, loading: true, error: undefined, continuation: cursor, ...(token.manualAuthorized && { asked: true as const }) });
-      for (;;) {
-        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
-        const out = await this.ops.historyGet(handle.context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
-        if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
-        if (!out.ok) {
-          if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: refusalWords(this.t.peek(), "read", out.error), continuation: cursor });
-          return;
-        }
-        if (out.value.node_id !== nodeId) {
-          set({ text: undefined, loading: false, error: "history body node mismatch" });
-          return;
-        }
-        const next = text + out.value.text;
-        const continuation = out.value.next_cursor;
-        set({ text: next, loading: continuation !== undefined, error: undefined, continuation, ...(continuation !== undefined && token.manualAuthorized && { asked: true as const }) });
-        text = next;
-        if (continuation === undefined) return;
-        if (continuation === cursor) {
-          set({ text, loading: false, error: "History body continuation did not advance", continuation: cursor });
-          return;
-        }
-        cursor = continuation;
-      }
-    } finally {
-      keepPrefix();
-      stop();
-      unpin();
-      forget?.();
-      if (tokens.get(cacheKey) === token) tokens.delete(cacheKey);
-    }
+  loadBody(...args: Parameters<ConversationBinding["loadBody"]>): Promise<void> {
+    return this.binding.peek()?.loadBody(...args) ?? Promise.resolve();
   }
 
   // ---- actions (state changes arrive through hints and re-reads) ----
@@ -1789,14 +1573,12 @@ export class AppModel {
   }
 
   /** History of a Thread that holds a send's operation ID ends that record, in any state, as accepted (#618). */
-  private applyCommittedOwnRegion(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot): void {
+  private applyCommittedOwnRegion(thread: string, snapshot: WindowAcceptedSnapshot, current: () => boolean): void {
     const plan = snapshot.displayPlan;
-    const current = () => this.longReader.peek() === reader && this.handle.peek() === handle
-      && reader.acceptedView.isCurrent(snapshot) && plan?.capability === reader.acceptedView.currentCapability;
     if (!plan || !current()) return;
     const region = plan.localRegion;
     if (!region.retire.length) return;
-    const rows = this.ownSends.peek().filter(shownSend).filter(row => row.thread === handle.threadId);
+    const rows = this.ownSends.peek().filter(shownSend).filter(row => row.thread === thread);
     const sameRow = (a: OwnSend, b: OwnSend) => a.operationId === b.operationId && a.thread === b.thread
       && a.messageId === b.messageId && a.state === b.state && a.kind === b.kind && a.preparing === b.preparing && a.place === b.place;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
@@ -2084,7 +1866,7 @@ export class AppModel {
 
   /** A shell is shown as running, so its menu has its place (#603); `canActOnShell` decides whether it may act. */
   shellRunning(executionId: string): boolean {
-    return this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
+    return this.binding.value?.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
   }
 
   canActOnShell(executionId: string): boolean {

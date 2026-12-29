@@ -52,7 +52,7 @@ describe('actual normalized P -> materialized S -> D (not a Core wire adapter)',
   });
   it('keeps rendered pending/revision and empty output until a current immutable snapshot commits',async()=>{
     const fixture=await fixtureModel();const cached={text:'',loading:false,error:undefined};
-    fixture.model.outputs.value=new Map([['exec-A-0',cached]]);
+    fixture.model.binding.value!.shellActivity.outputs.value=new Map([['exec-A-0',cached]]);
     const controller=new AcceptedView<Snapshot>({projection:projectSavedItems([{...tool('A','0'),revision:'r3'}]),revision:'r1',readiness:'pending'});
     const host=document.createElement('div');document.body.append(host);
     try{

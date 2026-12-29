@@ -4,7 +4,6 @@ import type { HistoryItem, ShellOutput } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { statusOfShell } from "./status";
 import type { ConnectionView } from "./model";
-import type { Route } from "./route";
 import type { WorkRegions } from "./work";
 
 type ShellScope = { handle: object; epoch: number };
@@ -110,7 +109,7 @@ type OutputRead = { scope: OutputScope; cancel: Cancel; changed: boolean; walk?:
 type Ports = {
   data: ShellboyData;
   handle: ReadonlySignal<ThreadHandle | undefined>;
-  route: ReadonlySignal<Route>;
+  shown: ReadonlySignal<boolean>;
   connection: () => ReadonlySignal<ConnectionView>;
   accepted: () => readonly HistoryItem[];
   running: () => WorkRegions["running"];
@@ -133,7 +132,7 @@ export class ShellActivity {
   private get data() { return this.ports.data; }
   private get ops() { return this.data.operations; }
   private get handle() { return this.ports.handle; }
-  private get route() { return this.ports.route; }
+  private get shown() { return this.ports.shown; }
   private get connection() { return this.ports.connection(); }
   constructor(private readonly ports: Ports) {
     this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
@@ -143,14 +142,14 @@ export class ShellActivity {
     // Only accepted shell demand changes renew metadata; History notifications alone do not.
     disposers.push(effect(() => {
       const handle = this.handle.value;
-      if (!handle || this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
+      if (!handle || !this.shown.value || this.connection.value !== "connected") return;
       const epoch = handle.liveEpochSignal.value;
       untracked(() => { this.bindShellPage({ handle, epoch }); });
     }));
     disposers.push(this.data.link.subscribe(event => {
       if (event.kind !== "frame") return;
       const handle = this.handle.peek();
-      if (!handle || this.route.peek().view !== "conversation" || this.connection.peek() !== "connected") return;
+      if (!handle || !this.shown.peek() || this.connection.peek() !== "connected") return;
       const frame = event.frame;
       if (frame.t === "resync") this.dirtyShellPlacements(handle, this.placementDemand.peek());
       else if (frame.t === "shell_output" && frame.thread_id === handle.threadId && this.watchedOutputs.has(frame.execution_id))
@@ -160,7 +159,7 @@ export class ShellActivity {
     }));
     let outputTick: number | undefined;
     disposers.push(effect(() => {
-      if (this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
+      if (!this.shown.value || this.connection.value !== "connected") return;
       const handle = this.handle.value;
       const scope = { handle, epoch: handle?.liveEpochSignal.value };
       const tick = handle?.historyTick.value;
@@ -293,7 +292,7 @@ export class ShellActivity {
 
   private async refreshShellPlacements(reads: NonNullable<ShellActivity["placementReads"]>): Promise<void> {
     const { handle, epoch, cancel, dirty } = reads;
-    const current = () => this.placementReads === reads && !cancel.cancelled && scopeMatches(reads, this.handle.peek(), handle.liveEpoch()) && this.route.peek().view === "conversation" && this.connection.peek() === "connected";
+    const current = () => this.placementReads === reads && !cancel.cancelled && scopeMatches(reads, this.handle.peek(), handle.liveEpoch()) && this.shown.peek() && this.connection.peek() === "connected";
     reads.reading = true;
     try {
       for (const id of dirty) {
