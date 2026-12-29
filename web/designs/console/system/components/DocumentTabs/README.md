@@ -24,3 +24,5 @@ Conversation heading when the strip goes away.
 
 The coarse list trigger is inset from the dock separator's hit area; neither
 control changes the other one's target size.
+
+Styles: style.css in this directory.

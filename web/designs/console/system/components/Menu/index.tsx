@@ -1,6 +1,6 @@
 import { focusByPrefix } from "../../typeahead";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, ComponentProps } from "preact";
 import { Popover } from "../Popover";
 import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
@@ -36,6 +36,11 @@ function pathLabel(label: string, path: string) {
 
 function isSeparator(entry: MenuEntry): entry is { key: string; separator: true } { return "separator" in entry; }
 
+/** Shared menu surface for a compound list with its own row actions. */
+export function MenuSurface({ className, ...props }: ComponentProps<typeof Popover>) {
+  return <Popover {...props} className={className ? `menu-popover ${className}` : "menu-popover"} />;
+}
+
 export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, id, labelledBy, openMethod = "pointer", pointerPosition }: { open: boolean; anchor: HTMLElement | null; returnFocusTo?: HTMLElement | null; entries: MenuEntry[]; onClose: () => void; tabExit?: (backward: boolean) => HTMLElement | undefined; id: string; labelledBy: string; openMethod?: "pointer" | "keyboard"; pointerPosition?: { x: number; y: number } | null; children?: ComponentChildren }) {
   const menu = useRef<HTMLDivElement>(null);
   /** A command that opens an editor closes the menu with no return target, so the focus goes nowhere ahead of the editor. */
@@ -68,7 +73,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
   if (!open) return <Popover open={false} anchor={anchor} returnFocusTo={handedOff.current ? null : returnFocusTo} onClose={onClose}>{null}</Popover>;
   const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled || (!entry.href && !!entry.disabledReason));
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;
-  return <Popover open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} className="menu-popover" pointerPosition={pointerPosition}>
+  return <MenuSurface open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} pointerPosition={pointerPosition}>
     <div ref={menu} id={id} role="menu" aria-labelledby={labelledBy} tabIndex={-1} onFocusIn={event => {
       const node = event.target as HTMLElement;
       const index = items().indexOf(node);
@@ -109,5 +114,5 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
         return <Button key={entry.key} variant="plain" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} state={entry.disabled && !entry.disabledReason ? UNAVAILABLE : undefined} reason={entry.disabled ? entry.disabledReason : undefined} reasonSlot onClick={select}>{content}</Button>;
       })}
     </div>
-  </Popover>;
+  </MenuSurface>;
 }

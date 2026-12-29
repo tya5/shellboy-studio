@@ -1,6 +1,9 @@
+import { Button, IconButton } from "../Button";
+import { DetailActionMenu } from "../DetailActionMenu";
+import { MenuSurface } from "../Menu";
 import { revealDocumentTab } from "../../owned-scrollport";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 
@@ -24,9 +27,12 @@ function Face({ tab, current, panel, identify, select, end }: { tab: DocumentTab
   </div>;
 }
 
-export function DocumentTabs({ tabs, selected, label, panel, identify, select, trailing, end, close, focus }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; trailing?: ComponentChildren; end?(tab: DocumentTab): ComponentChildren; close?(id: string): void; focus?(id: string): void }) {
+export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName }: { tabs: readonly DocumentTab[]; selected: string;
+  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string }) {
   const lane = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [list, setList] = useState(false);
+  const closeTab = (id: string) => { setList(false); close(id); };
   useLayoutEffect(() => {
     const list = lane.current;
     if (!list) return;
@@ -41,10 +47,10 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, t
     return () => observer.disconnect();
   }, [selected, tabs]);
   return <div class="document-tabs">
-    <div class="document-tab-lane" ref={lane} role="tablist" aria-label={label} onKeyDown={event => {
+    <div class="document-tab-lane" ref={lane} role="tablist" data-document-tab-lane aria-label={label} onKeyDown={event => {
       if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey ||
           !(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
-      if (event.key === "Delete") { event.preventDefault(); close?.(selected); return; }
+      if (event.key === "Delete") { event.preventDefault(); closeTab(selected); return; }
       const available = tabs.filter(tab => !tab.deleted);
       if (!available.length) return;
       const current = tabs.findIndex(tab => tab.id === selected);
@@ -57,10 +63,21 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, t
       if (!target) return;
       event.preventDefault();
       select(target.id);
-      focus?.(target.id);
+      focus(target.id);
     }}>
-      {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} end={end?.(tab)} />)}
+      {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
     </div>
-    {trailing}
+    <IconButton class="document-tab-list" glyph="document.openTabs" buttonRef={anchor} label={label} aria-haspopup="dialog" aria-expanded={list} onClick={() => setList(!list)} />
+    <MenuSurface open={list} anchor={anchor.current} onClose={() => setList(false)} className="document-tab-popover" dialogLabel={label} focusOnOpen>
+      {list && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
+        <Button variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
+          label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span>{tab.name}</span></Button>
+        <DetailActionMenu label={rowMenuLabel} entries={[{ key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
+      </div>)}
+    </MenuSurface>
   </div>;
+}
+
+export function DocumentTabPanel({ id, label, children }: { id: string; label: string; children: ComponentChildren }) {
+  return <div class="conversation-tab-content" id={id} role="tabpanel" aria-labelledby={label}>{children}</div>;
 }

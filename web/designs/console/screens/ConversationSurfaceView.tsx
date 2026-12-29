@@ -1,3 +1,4 @@
+import { DocumentTabPanel } from "../system/components/DocumentTabs";
 import { ConversationHistory, type HistorySource } from "./Conversation";
 import { useShellExtent } from "../system/shell-extent";
 import type { WidthBounds } from "../system/layout";
@@ -95,10 +96,7 @@ export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel,
   const chromeExtent = useShellExtent<HTMLDivElement>("block");
   // A refused open takes the place of the Thread in the body until the next navigation clears it (#552).
   const admitted = handleAdmitted && !openError;
-  return <>
-    <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
-      {tabStrip}
-      <div class="conversation-tab-content" id={tabPanel?.id} role={tabPanel ? "tabpanel" : undefined} aria-labelledby={tabPanel?.label}>
+  const body = <>
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
       {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
@@ -112,7 +110,11 @@ export function ConversationSurfaceView({ t, language, root, tabStrip, tabPanel,
           </EmptyState>}
         {admitted ? <>{status}{held}{composer && <div class="dock">{composer}</div>}</> : null}
       </div>
-      </div>
+  </>;
+  return <>
+    <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
+      {tabStrip}
+      {tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}
     </div>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}

@@ -31,7 +31,7 @@ function writeOwnedScrollPosition(root: HTMLElement, top: number) {
 
 /** Reveal one DocumentTabs face in its own horizontal lane, never in History. */
 export function revealDocumentTab(root: HTMLElement, face: HTMLElement): void {
-  if (!root.matches('.document-tab-lane') || face.parentElement !== root || root.closest('.scroll-frame > .scroll')) return;
+  if (!root.matches('[data-document-tab-lane]') || face.parentElement !== root || root.closest('.scroll-frame > .scroll')) return;
   const row = root.getBoundingClientRect(), tab = face.getBoundingClientRect();
   const delta = tab.left < row.left ? tab.left - row.left : tab.right > row.right ? tab.right - row.right : 0;
   if (delta) writeDocumentTabPosition(root, root.scrollLeft + delta);
