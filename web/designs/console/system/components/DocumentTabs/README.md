@@ -11,7 +11,9 @@ The strip uses `stage`, idle faces `inset` (or `stage` in Console dark), and
 selected faces `bg`. The selected face covers the strip's lower edge and joins
 the Conversation. One end slot holds the owner-supplied mark; idle and unknown
 leave it blank. Width uses the heavier label in both states, shrinks to the
-112 px minimum, then scrolls the selected tab into view. The 112–200 px
+112 px minimum, then scrolls. A partial unselected tab at either edge is a
+scroll cue; selection and lane resizing reveal the whole selected tab. Titles,
+marks, close glyphs, and the list chevron share the face center line. The 112–200 px
 width bounds are fixed, independently of theme spacing. Show a Tooltip only for a
 truncated name. Theme `size-document-tab` defaults to 32 px and admits 28–40 px;
 coarse pointers use at least `size-touch`.

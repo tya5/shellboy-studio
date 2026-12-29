@@ -33,7 +33,8 @@ function writeOwnedScrollPosition(root: HTMLElement, top: number) {
 export function revealDocumentTab(root: HTMLElement, face: HTMLElement): void {
   if (!root.matches('[data-document-tab-lane]') || face.parentElement !== root || root.closest('.scroll-frame > .scroll')) return;
   const row = root.getBoundingClientRect(), tab = face.getBoundingClientRect();
-  const delta = tab.left < row.left ? tab.left - row.left : tab.right > row.right ? tab.right - row.right : 0;
+  // Round outward: the scrollport can quantize the requested position.
+  const delta = tab.left < row.left ? Math.floor(tab.left - row.left) : tab.right > row.right ? Math.ceil(tab.right - row.right) : 0;
   if (delta) writeDocumentTabPosition(root, root.scrollLeft + delta);
 }
 
