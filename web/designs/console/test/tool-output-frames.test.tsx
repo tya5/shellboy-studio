@@ -453,6 +453,7 @@ it("does not open after leaving a pending tool read; focus can show the whole ca
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
   expect(r.bubble()).toBeNull();
   expect(document.activeElement).toBe(r.row);
+  expect(r.row.querySelector(".tooltip-bubble")?.textContent).toBe("");
 });
 
 it("opens with only the cut description after a refused rest, then reads again on opening", async () => {
@@ -497,4 +498,28 @@ it("shares the pending command with a tool opened before the rest read answers",
     (call.args as { execution_id?: string }).execution_id === "bubble-0")).toBe(false);
   expect(r.row.querySelector("code")).toBeNull();
   expect(r.bubble()).toBeNull();
+});
+
+it("discards old tooltip words when the description changes during the command read", async () => {
+  const r = await bubbleFixture(true, true, false);
+  const requested = r.commandRead();
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  const replacement = "Updated workshop roster and attendance reconciliation";
+  const item = r.db.history.lead![0]!;
+  r.db.history.lead = [{ ...item, executions: item.executions?.map(execution => ({ ...execution, description: replacement })) }];
+  r.db.historyRevisions.lead = 2;
+  const title = () => r.row.querySelector("[data-row-title]")?.textContent;
+  const updated = domPublication(r.host, () => title() === replacement);
+  await act(async () => { r.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
+  await updated.promise;
+  await act(async () => { r.answer(read.id); });
+  expect(r.bubble()).toBeNull();
+  const current = domPublication(r.host, () => r.bubble()?.querySelector("code")?.textContent === bubbleCommand);
+  restOnTool();
+  await current.promise;
+  expect(r.bubble()?.querySelector(".tooltip-bubble__title")?.textContent).toBe(replacement);
+  pointAtTool(r.row, "pointerleave");
+  expect(r.bubble()).toBeNull();
+  expect(r.row.querySelector(".tooltip-bubble")?.textContent).toBe("");
 });

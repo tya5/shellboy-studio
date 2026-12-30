@@ -110,10 +110,10 @@ export type WorkElementRowProps = DisplayFacts & (
 
 const toolRestMs = 300;
 
-function ToolSummary({ open, command: commandText, label, children }: { open: boolean; command: NonNullable<DisplayFacts["toolBubble"]>["command"]; label: string; children: ComponentChildren }) {
+function ToolSummary({ revision, command: commandText, label, children }: { revision: string; command: NonNullable<DisplayFacts["toolBubble"]>["command"]; label: string; children: ComponentChildren }) {
   const { handlers, bubble } = useTooltip({
     restMs: toolRestMs,
-    revision: open,
+    revision,
     measure: anchor => {
       const title = anchor.querySelector<HTMLElement>("[data-row-title]");
       const command = anchor.querySelector<HTMLElement>("code[data-truncatable]");
@@ -160,7 +160,7 @@ export function WorkElementRow(props: WorkElementRowProps) {
         if (next !== props.open) props.onToggle(next, event.currentTarget.querySelector<HTMLElement>("summary") ?? undefined);
       }}>
       {props.toolBubble
-        ? <ToolSummary open={props.open} command={props.toolBubble.command} label={accessibleLabel}>{line}</ToolSummary>
+        ? <ToolSummary revision={JSON.stringify([props.open, execution?.facts.title, execution?.facts.command, execution?.facts.commandExcerptTruncated, execution?.facts.qualifiedHome])} command={props.toolBubble.command} label={accessibleLabel}>{line}</ToolSummary>
         : <summary class="work-element-row__line" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</summary>}
       <div class="work-element-row__detail">{props.children}</div>
     </details>

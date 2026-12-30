@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 
 type TooltipContent = string | { title?: string; code?: string };
 
@@ -9,7 +9,8 @@ export type TooltipOptions = {
   /** Reads the text to show from the element the pointer or focus reached; no text means no bubble. */
   measure?: (anchor: HTMLElement) => TooltipContent | undefined | Promise<TooltipContent | undefined>;
   restMs?: number;
-  revision?: boolean;
+  /** Identity of the measured words and slots, independent of the measurement function. */
+  revision?: string;
   /** The trigger declines its action and the text says why: a tap opens the bubble, as touch has no hover (Studio issue 671). */
   tap?: boolean;
 };
@@ -25,18 +26,19 @@ export function useTooltip({ label, descriptionId, measure, restMs, revision, ta
   const focus = useRef(false);
   const tapped = useRef(false);
   const dismissed = useRef(false);
-  const [measured, setMeasured] = useState<TooltipContent>();
+  const [measured, setMeasured] = useState<{ content: TooltipContent }>();
   const rest = useRef<ReturnType<typeof setTimeout>>();
   const visit = useRef(0);
   const sampling = useRef(false);
   const read = useRef(measure);
   read.current = measure;
   const invalidate = () => { clearTimeout(rest.current); visit.current++; };
-  const text = measure ? measured : label;
+  const text = measure ? measured?.content : label;
   const hide = () => {
     const node = tip.current;
     if (node?.hidePopover && node.matches(":popover-open")) node.hidePopover();
   };
+  const clearMeasurement = () => { invalidate(); sampling.current = false; setMeasured(undefined); hide(); };
   const update = () => {
     const node = tip.current;
     if (!text || sampling.current || dismissed.current || !(hover.current || focus.current || tapped.current) || !anchor.current || !node?.showPopover) { hide(); return; }
@@ -48,8 +50,8 @@ export function useTooltip({ label, descriptionId, measure, restMs, revision, ta
     node.style.top = `${rect.top >= size.height ? rect.top - size.height : rect.bottom}px`;
   };
   useEffect(() => {
-    const dismiss = () => { dismissed.current = true; tapped.current = false; invalidate(); hide(); };
-    const elsewhere = (event: PointerEvent) => { if (tapped.current && event.target instanceof Node && !anchor.current?.contains(event.target)) { tapped.current = false; if (!hover.current && !focus.current) hide(); } };
+    const dismiss = () => { dismissed.current = true; tapped.current = false; clearMeasurement(); };
+    const elsewhere = (event: PointerEvent) => { if (tapped.current && event.target instanceof Node && !anchor.current?.contains(event.target)) { tapped.current = false; if (!hover.current && !focus.current) clearMeasurement(); } };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
     addEventListener("keydown", escape);
     addEventListener("pointerdown", elsewhere, true);
@@ -63,8 +65,6 @@ export function useTooltip({ label, descriptionId, measure, restMs, revision, ta
       removeEventListener("resize", dismiss);
     };
   }, []);
-  // The words a tap opened go with the reason; the next reason waits for its own tap.
-  useEffect(() => { if (!tap) tapped.current = false; update(); }, [text, tap]);
   const reach = (element: HTMLElement, delay?: number) => {
     anchor.current = element;
     if (!measure) { update(); return; }
@@ -74,7 +74,8 @@ export function useTooltip({ label, descriptionId, measure, restMs, revision, ta
     const complete = (next: TooltipContent | undefined) => {
       if (ticket !== visit.current) return;
       sampling.current = false;
-      if (next === measured) update(); else setMeasured(next);
+      if (next === undefined) hide();
+      setMeasured(next === undefined ? undefined : { content: next });
     };
     const sample = () => {
       const next = read.current?.(element);
@@ -86,14 +87,18 @@ export function useTooltip({ label, descriptionId, measure, restMs, revision, ta
     if (delay === undefined) sample();
     else { hide(); rest.current = setTimeout(sample, delay); }
   };
-  useEffect(() => {
-    if (revision !== undefined && anchor.current && !dismissed.current && (hover.current || focus.current)) {
+  useLayoutEffect(() => {
+    if (revision === undefined) return;
+    clearMeasurement();
+    if (anchor.current && !dismissed.current && (hover.current || focus.current)) {
       reach(anchor.current, focus.current ? undefined : restMs);
     }
   }, [revision]);
+  // The words a tap opened go with the reason; the next reason waits for its own tap.
+  useEffect(() => { if (!tap) tapped.current = false; update(); }, [text, measured, tap]);
   const leave = () => {
-    if (!(hover.current || focus.current || tapped.current)) invalidate();
-    update();
+    if (!(hover.current || focus.current || tapped.current)) clearMeasurement();
+    else update();
   };
   const handlers: Pick<JSX.HTMLAttributes<HTMLElement>, "onPointerEnter" | "onPointerLeave" | "onPointerUp" | "onFocusIn" | "onFocusOut"> = {
     onPointerEnter: event => {
