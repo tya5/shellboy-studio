@@ -1,3 +1,4 @@
+import type { HomeWriteResult } from "../../../ui-core/src/home-choice";
 import { signal } from "@preact/signals-core";
 import type { ComponentChildren } from "preact";
 import type { HomeProfile } from "../../../ui-core/src/home-profile";
@@ -6,7 +7,7 @@ import { running, type ControlState } from "../system/connection-status";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src/model";
 import { formatRoute } from "../../../ui-core/src/route";
-import { Button } from "../system/components/Button";
+import { ActionRow, Button } from "../system/components/Button";
 import { Home, type HomeSource } from "./Home";
 import { sectionRetry } from "./panel-read";
 import { useThreadRows } from "./thread-rows";
@@ -25,17 +26,17 @@ export function ConversationHomeTrial({ model, trial }: { model: AppModel; trial
   return <HomeProjection model={model} directory={trial.directory} profile={profile} thread={trial.binding.threadId}
     openSchedule={(id, opener) => {
       if (controller.shown.peek() === trial && model.binding.peek() === trial.binding) model.openInPanel({ kind: "schedule", id }, opener, true);
-    }} actions={<><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
-      {selection && <HomeWriteButton model={model} kind="keep" run={revision ? () => {
+    }} actions={<ActionRow class="home-header-actions"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
+      {selection && <HomeWriteButton model={model} kind="keep" run={revision ? origin => {
         const record = { version: 1 as const, slug, digest, source, ...(profile.sources.includes("schedule") ? { schedule_thread_id: trial.binding.threadId } : {}) };
         void selection.write({ kind: "keep", revision, record }, () => {
           if (controller.shown.peek() === trial) model.navigate({ view: "home" });
-        });
-      } : undefined} />}</>} />;
+        }, origin);
+      } : undefined} />}</ActionRow>} />;
 }
 
 export function HomeProjection({ model, directory, profile, thread, actions, openSchedule }: {
-  model: AppModel; directory: string; profile: HomeProfile; thread?: string; actions: ComponentChildren;
+  model: AppModel; directory: string; profile: HomeProfile; thread?: string; actions?: ComponentChildren;
   openSchedule(id: string, opener: (() => boolean) | undefined): void;
 }) {
   const [sources, setSources] = useState<ReturnType<AppModel["observeHome"]>>();
@@ -79,17 +80,20 @@ export function HomeProjection({ model, directory, profile, thread, actions, ope
     actions={actions} />;
 }
 
-export function HomeWriteButton({ model, kind, run }: { model: AppModel; kind: "keep" | "reset"; run?: () => void }) {
-  const [pressed, press] = useState(false);
+export function HomeWriteButton({ model, kind, run }: { model: AppModel; kind: "keep" | "reset"; run?: (origin: object) => void }) {
+  const origin = useRef({}).current;
   const action = model.homeSelection?.action.value;
   const t = model.t.value;
-  const result = pressed && action?.write.kind === kind ? action.result : undefined;
-  const feedback = result?.kind === "refused" ? t(result.reason === "stale" ? "home.choiceChanged" : "home.writeRefused")
-    : result?.kind === "observed" ? t(result.read.kind === "read" ? "home.unconfirmed" : "home.readFailed") : undefined;
+  const result = action?.origin === origin && action.write.kind === kind ? action.result : undefined;
+  const feedback = homeWriteFeedback(t, result, kind === "reset");
   const state: ControlState | undefined = action && !action.result ? running(t("common.loading"))
     : model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : !run ? { kind: "unavailable", keepsFocus: true } : undefined;
-  const invoke = () => { if (run) { press(true); run(); } };
-  return <>{kind === "keep" ? <Button variant="primary" state={state} onClick={invoke}>{t("home.keep")}</Button>
-    : <Button variant="ghost" state={state} onClick={invoke}>{t("home.reset")}</Button>}
-    {feedback && <span role="status">{feedback}</span>}</>;
+  const invoke = () => run?.(origin);
+  return kind === "keep" ? <Button variant="primary" reasonSlot feedback={feedback} state={state} onClick={invoke}>{t("home.keep")}</Button>
+    : <Button variant="ghost" reasonSlot feedback={feedback} state={state} onClick={invoke}>{t("home.reset")}</Button>;
+}
+
+export function homeWriteFeedback(t: AppModel["t"]["value"], result?: HomeWriteResult, reset = false) {
+  return result?.kind === "refused" ? t(result.reason === "stale" ? "home.choiceChanged" : reset ? "home.resetRefused" : "home.writeRefused")
+    : result?.kind === "observed" ? t(result.read.kind === "read" ? "home.unconfirmed" : "home.readFailed") : undefined;
 }

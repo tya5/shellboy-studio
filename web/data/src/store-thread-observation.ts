@@ -125,14 +125,20 @@ const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: 
 
 type DefinitionReceipt = EntryReceipt & { demand: number; hint: number; kind: DefinitionKind };
 
+// Definitions have their own visible demand even when Conversation History is parked.
+
+export function canReadDefinitions(s: ObservationState, scope: EntryScope) {
+  return s.definitionRefs > 0 && s.lifetime !== "closed" && scope.attached && !scope.cancelled && scope.readable;
+}
+
 export function beginDefinition(s: ObservationState, kind: DefinitionKind, scope: EntryScope) {
-  if (!s.definitionRefs || !canObserve(s, scope, true)) return undefined;
+  if (!canReadDefinitions(s, scope)) return undefined;
   const receipt: DefinitionReceipt = { owner: scope.owner, ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, hint: s.detailHint, kind };
   return { receipt, state: { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } } };
 }
 
 export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt, now: EntryScope, out: Outcome<DefinitionRows>) {
-  if (!s.definitionRefs || s.definitionGeneration !== receipt.demand || !canObserve(s, now, true) || !sameScope(receipt, now)) return undefined;
+  if (!canReadDefinitions(s, now) || s.definitionGeneration !== receipt.demand || !sameScope(receipt, now)) return undefined;
   const { kind } = receipt;
   const previous = s.definitions[kind];
   const rows = out.ok ? { ...accepted(out.value), stale: receipt.hint !== s.detailHint }
@@ -145,7 +151,7 @@ export function definitionsNeeded(s: ObservationState): DefinitionKind[] {
 }
 
 export function threadRefresh(s: ObservationState | undefined, history: boolean, work: boolean) {
-  if (s?.lifetime === "paused") return [];
+  if (s?.lifetime === "paused") return s.definitionRefs ? ["thread", ...DEFINITION_KINDS] : [];
   return ["thread", ...(history ? ["history"] : []), ...(work ? ["work"] : []),
     ...(s?.definitionRefs ? DEFINITION_KINDS : [])];
 }

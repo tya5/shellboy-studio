@@ -6,7 +6,7 @@ export class HomeSelection {
   readonly starting = signal(false);
   readonly reading = signal(false);
   readonly failed = signal(false);
-  readonly action = signal<{ write: HomeWrite; result?: HomeWriteResult }>();
+  readonly action = signal<{ write: HomeWrite; origin?: object; result?: HomeWriteResult }>();
   private generation = 0;
   private needsRead = false;
 
@@ -32,20 +32,20 @@ export class HomeSelection {
     });
   }
 
-  async write(write: HomeWrite, saved: () => void) {
+  async write(write: HomeWrite, saved?: () => void, origin?: object) {
     if (this.action.peek() && !this.action.peek()?.result) return;
     if (this.needsRead) {
       await this.read();
       if (this.needsRead || this.action.peek() && !this.action.peek()?.result) return;
       const current = this.choice.peek();
       if (current && current.revision !== write.revision) {
-        this.action.value = { write, result: { kind: "refused", reason: "stale", current } };
+        this.action.value = { write, origin, result: { kind: "refused", reason: "stale", current } };
         return;
       }
     }
     ++this.generation;
     this.reading.value = false;
-    this.action.value = { write };
+    this.action.value = { write, origin };
     let result = await this.client.write(write);
     if (result.kind === "observed") {
       this.needsRead = result.read.kind === "refused";
@@ -57,8 +57,8 @@ export class HomeSelection {
       }
     }
     batch(() => {
-      this.action.value = { write, result };
-      if (result.kind === "saved") { this.failed.value = false; this.choice.value = result.choice; saved(); }
+      this.action.value = { write, origin, result };
+      if (result.kind === "saved") { this.failed.value = false; this.choice.value = result.choice; saved?.(); }
       else if (result.kind === "refused" && result.reason === "stale") { this.failed.value = false; this.choice.value = result.current; }
       else if (result.kind === "observed" && result.read.kind === "read") { this.failed.value = false; this.choice.value = result.read.value; }
     });

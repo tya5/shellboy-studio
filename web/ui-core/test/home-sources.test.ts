@@ -64,6 +64,34 @@ it("uses the already watched Inbox and publishes an accepted named removal witho
   } finally { question.dispose(); removed.dispose(); release?.(); f.close(); }
 });
 
+it("keeps the saved schedule live after Conversation parks, then releases its watch when Home leaves", async () => {
+  const f = await rig(["schedule"]);
+
+  const conversation = f.data.openThread(f.data.threadContext("lead"), () => 0);
+  if (!conversation.ok) throw new Error("Could not open the fixture conversation");
+  const handle = conversation.value;
+  const detail = signalArrival(() => handle.detail.value.value);
+  const schedule = f.req("schedule.list"), service = f.req("service.list");
+  const releaseConversation = handle.observeDefinitions();
+  const fresh = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "new"));
+  try {
+    await detail.promise;
+    f.show();
+    handle.pause();
+    releaseConversation();
+
+    f.t.ok((await schedule).id, { thread_id: "lead", items: [enabled("new", today)] });
+    f.t.ok((await service).id, { thread_id: "lead", items: [] });
+    await fresh.promise;
+
+    f.visible.value = undefined;
+    expect(f.home.view.value).toEqual([]);
+    await f.data.resyncAll();
+    expect(f.t.calls("schedule.list")).toHaveLength(1);
+    expect(f.t.calls("service.list")).toHaveLength(1);
+  } finally { fresh.dispose(); detail.dispose(); releaseConversation(); handle.close(); f.close(); }
+});
+
 it("reads only the configured Thread's observed schedule and does not retarget after deletion", async () => {
   const f = await rig(["questions", "schedule", "usage"]);
   const badgeRead = f.req("message.list");
