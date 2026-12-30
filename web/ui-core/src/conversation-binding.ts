@@ -63,6 +63,10 @@ export class ConversationBinding {
     .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : [])));
   readonly summary = computed(() => this.ports.data.threadRows.value.get(this.threadId));
   readonly row = computed(() => { const summary = this.summary.value; return summary && projectThread(summary); });
+  readonly missingThread = computed(() => {
+    const error = this.handle.detail.value.error;
+    return error?.kind === "owner" && error.code === "thread_not_found" ? error : undefined;
+  });
   readonly controls = computed(() => {
     const { data } = this.ports, owner = data.owner.value, execution = data.execution.value;
     return threadControls({ threadId: this.threadId, summary: this.summary.value,
