@@ -4,6 +4,7 @@ use crate::{
     artifact_content::{ReadFileError, local_path, open_regular},
     envelope::OwnerState,
     owner::Owner,
+    page_reads::PAGE_READ,
 };
 use base64::{
     Engine,
@@ -16,6 +17,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use tokio::time::Instant;
 
 const FILE_LIMIT: u64 = 8 * 1024 * 1024;
 const PAGE_BYTES: u64 = 48 * 1024;
@@ -237,10 +239,12 @@ impl<O: Owner> Apps<O> {
                 .ok_or(UNAVAILABLE)?
         };
         let grant = opened.viewer.ok_or(UNAVAILABLE)?;
-        let _permit = self
-            .global
-            .try_acquire()
-            .map_err(|_| ("busy", "File readers are busy"))?;
+        let _permit = tokio::select! {
+            biased;
+            _ = grant.retired.cancelled() => return Err(UNAVAILABLE),
+            permit = self.page_reads.permit(Instant::now() + PAGE_READ) => permit
+                .map_err(|_| ("busy", "File readers are busy"))?,
+        };
         if self.viewer_instance().as_deref() != Some(instance) {
             return Err(UNAVAILABLE);
         }
@@ -375,6 +379,15 @@ mod tests {
                 .await["error"]["code"],
             UNAVAILABLE.0
         );
+        // Every permit is taken: the page's read waits, and arrives once one is free.
+        {
+            use futures_util::FutureExt;
+            let taken = apps.global.try_acquire().unwrap();
+            let mut waiting = Box::pin(apps.viewer_read("app-a", session, "owner-a", ARGS.clone()));
+            assert!(waiting.as_mut().now_or_never().is_none());
+            drop(taken);
+            assert_eq!(waiting.await["ok"], true);
+        }
         let (entered, held) = tokio::sync::oneshot::channel();
         let read = apps.viewer_read_inner(
             "app-a",

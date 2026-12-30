@@ -185,3 +185,72 @@ async fn preview_requires_cookie_and_exact_owner_version_within_frame_limit() {
         [Command::ArtifactGet(_)]
     ));
 }
+
+#[tokio::test]
+async fn with_every_permit_taken_a_preview_waits_and_a_press_is_refused_at_once() {
+    use futures_util::FutureExt;
+    use shellboy_studio::launcher::{Control, State};
+    use tokio::sync::{mpsc, watch};
+    let dir = std::env::temp_dir().join(format!("studio-artifact-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let dir = FixtureDir(dir);
+    let report = dir.0.join("report.md");
+    std::fs::write(&report, b"# fixture").unwrap();
+    let uri = report.to_str().unwrap().to_owned();
+    let (owner, _unused) = common::mock_transport(true, move |cmd: &Command| match cmd {
+        Command::ArtifactGet(args) => common::ok_reply(json!({
+            "thread_id":"thread", "artifact_id":"artifact", "created_at":"now", "updated_at":"now",
+            "version":{"version":args.version, "uri":uri, "title":"Report", "mime":"text/markdown", "created_at":"now"}
+        })),
+        _ => panic!("unexpected owner call: {cmd:?}"),
+    });
+    let addr = "127.0.0.1:8751".parse().unwrap();
+    let mut state = common::app_state(owner.clone(), false, addr);
+    std::sync::Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        rescue: None,
+        exit_requested: Default::default(),
+        setup_warning: watch::channel(None).1,
+        studio_log: None,
+        core_log: None,
+        diagnostic: watch::channel(None).1,
+        requests: mpsc::channel(1).0,
+        state: watch::channel(State::starting()).1,
+        marker: "test-marker".into(),
+        startup_attempt: None,
+    });
+    let app = router(state.clone());
+    let post = |route: &str, body: Value, cookie: &str| {
+        Request::post(route)
+            .header(header::HOST, "127.0.0.1:8751")
+            .header(header::ORIGIN, "http://127.0.0.1:8751")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let login = post("/auth", json!({"token":"ab".repeat(32)}), "");
+    let response = app.clone().oneshot(login).await.unwrap();
+    let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_owned();
+    let read = |action: &str| {
+        let body =
+            json!({"artifact_id":"artifact","thread_id":"thread","version":1,"action":action});
+        Box::pin(
+            app.clone()
+                .oneshot(post("/artifact-content", body, &cookie)),
+        )
+    };
+    let permits = shellboy_studio::server::GLOBAL_CALLS as u32;
+    let taken = state.global.acquire_many(permits).await.unwrap();
+    let mut preview = read("preview");
+    assert!(preview.as_mut().now_or_never().is_none());
+    let refused = read("open").now_or_never().expect("a press is not kept");
+    assert_eq!(refused.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+    drop(taken);
+    let response = preview.await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), MAX_FRAME_BYTES)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), b"# fixture");
+}

@@ -381,6 +381,43 @@ async fn call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
 }
 
 #[tokio::test]
+async fn app_frames_opened_while_every_permit_is_taken_all_show_their_page() {
+    use futures_util::{FutureExt, future::join_all};
+    use tower::ServiceExt;
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let mut frames = Vec::new();
+    for _ in 0..12 {
+        frames.push(open(&f, "one").await);
+    }
+    let app = shellboy_studio::server::router(f.state.clone());
+    let permits = shellboy_studio::server::GLOBAL_CALLS as u32;
+    let taken = f.state.global.acquire_many(permits).await.unwrap();
+    let mut loads: Vec<_> = frames
+        .iter()
+        .map(|url| {
+            let request = hyper::Request::get(url)
+                .header("host", f.addr.to_string())
+                .body(axum::body::Body::empty())
+                .unwrap();
+            Box::pin(app.clone().oneshot(request))
+        })
+        .collect();
+    for load in &mut loads {
+        assert!(load.as_mut().now_or_never().is_none(), "a frame must wait");
+    }
+    drop(taken);
+    for response in join_all(loads).await {
+        let response = response.unwrap();
+        assert_eq!(response.status(), 200);
+        let body = axum::body::to_bytes(response.into_body(), MAX_FRAME_BYTES)
+            .await
+            .unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("hello"));
+    }
+}
+
+#[tokio::test]
 async fn count_bounds_list_uses_app_filesystem_work_limit() {
     let f = fixture().await;
     write_app(&f, "one", "t1", &[PAGE]);

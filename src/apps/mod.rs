@@ -12,7 +12,12 @@ mod host;
 mod launch_params;
 mod viewer_file;
 
-use crate::{artifact_content, hub::Hub, owner::Owner};
+use crate::{
+    artifact_content,
+    hub::Hub,
+    owner::Owner,
+    page_reads::{PAGE_READ, PageReads},
+};
 use axum::{
     http::{Method, StatusCode, header},
     response::{IntoResponse, Response},
@@ -24,7 +29,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
 };
-use tokio::sync::Semaphore;
+use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 pub use host::AppHost;
@@ -165,6 +170,7 @@ pub struct Apps<O> {
     pub(crate) owner: Arc<O>,
     pub(crate) hub: Arc<Hub>,
     pub(crate) global: Arc<Semaphore>,
+    pub(crate) page_reads: PageReads,
     pub(crate) calls: Semaphore,
     hosts: tokio::sync::Mutex<HashMap<String, Arc<AppHost<O>>>>,
     /// Which version a file session serves. In memory: a restart ends them, and the Web UI opens again.
@@ -183,6 +189,7 @@ impl<O: Owner> Apps<O> {
         Arc::new(Self {
             owner,
             hub,
+            page_reads: PageReads::new(global.clone(), cancel.clone()),
             global,
             calls: Semaphore::new(CALLS),
             hosts: tokio::sync::Mutex::new(HashMap::new()),
@@ -659,10 +666,10 @@ impl<O: Owner> Apps<O> {
             return Err(refused);
         }
         let permit = self
-            .global
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ReadFail::Status(StatusCode::SERVICE_UNAVAILABLE))?;
+            .page_reads
+            .permit(Instant::now() + PAGE_READ)
+            .await
+            .map_err(ReadFail::Status)?;
         let selected = artifact_content::resolve_at(
             self.owner.as_ref(),
             &opened.thread,
