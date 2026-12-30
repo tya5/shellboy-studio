@@ -5,7 +5,7 @@ import { countFromCut, readFailed, subjectState, type CountEvidence, type Subjec
 import { EMPTY_COVERAGE, periodOf, splitParts, totalGroups, type Period, type Sum, type WalkCoverage } from "./analytics";
 import { parseTime } from "./format";
 import type { HomeSource } from "./home-profile";
-import { coverageComplete, UsageWalk, type WalkState } from "./insights";
+import { coverageComplete, UsageWalk } from "./insights";
 
 export interface VisibleHomeSources {
   readonly directory: string;
@@ -22,11 +22,23 @@ interface SectionRead {
 type ScheduleRow = Pick<ShellDefinition, "id" | "command" | "description"> & { readonly next: string };
 export type HomeSourceView = SectionRead & (
   | { readonly kind: "questions"; readonly rows: readonly PendingItem[]; readonly count: CountEvidence; readonly more: boolean; readonly canOpen: boolean }
-  | { readonly kind: "schedule"; readonly threadId?: string; readonly title?: string; readonly rows: readonly ScheduleRow[]; readonly canOpen: boolean }
-  | { readonly kind: "usage"; readonly input?: Sum; readonly output?: Sum; readonly inconsistent: boolean;
+  | { readonly kind: "schedule"; readonly threadId?: string; readonly title?: string; readonly rows: readonly ScheduleRow[]; readonly count: CountEvidence; readonly canOpen: boolean }
+  | { readonly kind: "usage"; readonly input: TokenMetric; readonly output: TokenMetric;
       readonly period: Period; readonly asOf?: string; readonly coverage: WalkCoverage;
       readonly capped?: boolean; readonly reading: boolean; readonly refresh?: () => void; readonly stop?: () => void; readonly continue?: () => void }
 );
+
+type TokenMetric = { readonly kind: "tokens"; readonly known?: number; readonly lowerBound: boolean; readonly inconsistent?: boolean };
+const tokenMetric = (sum: Sum | undefined, incomplete: boolean, inconsistent = false): TokenMetric => ({
+  kind: "tokens", known: sum?.known, lowerBound: incomplete || !!sum?.unknown, inconsistent: inconsistent || !!sum?.overflow,
+});
+
+type SourceEvidence = { loaded: boolean; known: boolean; complete: boolean; available: boolean; error?: OpError };
+function sourceState({ loaded, known, complete, available, error }: SourceEvidence): SubjectState {
+  const state = subjectState({ loaded, firstLoading: !loaded, emptyAllowed: loaded && !known && complete, error,
+    readiness: available ? "ready" : unavailable });
+  return state === "ready" && !known && !complete ? "partial" : state;
+}
 
 type Observation = Extract<ReturnType<ShellboyData["observeThread"]>, { ok: true }>["value"];
 const missingThread = (error?: OpError) => error?.kind === "owner" && error.code === "thread_not_found";
@@ -63,33 +75,15 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
 
   const usageDay = computed(() => active.value?.sources.includes("usage") ? `${today.value.since}/${today.value.zone}` : undefined);
   const elapsed = computed(() => today.value.since !== today.value.until);
-  const attempt = signal(0);
-  const usage = signal<{ walk: UsageWalk; period: Period; previous?: AcceptedUsage }>();
-  let previous: AcceptedUsage | undefined;
+  const usage = signal<UsageWalk>();
   const usageDemand = effect(() => {
     const key = usageDay.value;
-    attempt.value;
     if (!key || !elapsed.value) return;
-    const period = today.peek();
-    let replaced = false;
-    const retained = previous;
-    const walk = new UsageWalk(data.operations, "hour", period, undefined, notify => data.observePageTransport(event => {
-      if (event === "owner-moved" || usageDay.peek() !== key) { notify("unavailable"); return; }
-      if (event === "owner-replaced" || event === "returned") {
-        replaced = event === "owner-replaced";
-        attempt.value = attempt.peek() + 1;
-        return;
-      }
-      notify(event);
-    }));
-    usage.value = { walk, period, previous: retained };
+    const walk = new UsageWalk(data.operations, "hour", today.peek(), undefined, notify => data.observePageTransport(notify),
+      () => usageDay.peek() === key && elapsed.peek() ? today.peek() : undefined);
+    usage.value = walk;
     void untracked(() => walk.start());
-    return () => {
-      previous = !replaced && usageDay.peek() === key && elapsed.peek()
-        ? accepted(walk.state.peek(), period) ?? retained : undefined;
-      walk.reset();
-      usage.value = undefined;
-    };
+    return () => { walk.reset(); usage.value = undefined; };
   });
 
   function questions(): HomeSourceView {
@@ -97,11 +91,10 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const complete = inbox.complete?.value === true;
     const loaded = inbox.loaded?.value ?? rows.length > 0;
     const error = inbox.error?.value;
-    const state = subjectState({ loaded, firstLoading: inbox.loading?.value ?? !loaded, error,
-      emptyAllowed: loaded && complete && rows.length === 0, readiness: ready.value ? "ready" : unavailable });
+    const state = sourceState({ loaded, known: rows.length > 0, complete, error, available: ready.value });
     return { kind: "questions", rows: rows.slice(0, HUMAN_PAGE_LIMIT), count: countFromCut({ loaded, complete }, rows.length),
       canOpen: ready.value,
-      more: !complete || rows.length > HUMAN_PAGE_LIMIT, state: state === "ready" && !complete ? "partial" : state,
+      more: !complete || rows.length > HUMAN_PAGE_LIMIT, state,
       error, retryBusy: !!inbox.loading?.value, retry: readFailed(error) && inbox.retry ? () => {
         if (active.peek()?.sources.includes("questions") && ready.peek()) inbox.retry?.();
       } : undefined };
@@ -115,7 +108,7 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const title = detail?.value?.title ?? (id ? data.threadRows.value.get(id)?.title : undefined) ?? undefined;
     const deleted = missingThread(detail?.error);
     const resource = handle?.definitions.schedule.value;
-    const error = result?.ok === false ? result.error : detail?.error && !detail.value ? detail.error : resource?.error;
+    const error = result?.ok === false ? result.error : detail?.error ?? resource?.error;
     const rows: ScheduleRow[] = [];
     let partial = false;
     const now = clock.value.now, end = Date.parse(today.value.since) + DAY;
@@ -126,42 +119,38 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
       else if (instant < end) rows.push({ id: row.id, command: row.command, description: row.description, next });
     }
     rows.sort((a, b) => Date.parse(a.next) - Date.parse(b.next) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const state = deleted || !id ? unavailable : subjectState({ loaded: !!resource?.value, firstLoading: !resource?.value && !error,
-      emptyAllowed: !partial && rows.length === 0, error, readiness: ready.value ? "ready" : unavailable });
-    return { kind: "schedule", threadId: id, title, rows, error, state: state === "ready" && partial ? "partial" : state,
-      canOpen: !!id && !deleted && ready.value && !!detail?.value && !detail.stale && !resource?.stale,
+    const loaded = !deleted && !!resource?.value;
+    const state = sourceState({ loaded, known: rows.length > 0, complete: !partial, error: deleted ? undefined : error,
+      available: !deleted && !!id && ready.value });
+    return { kind: "schedule", threadId: id, title, rows, error, state, count: countFromCut({ loaded, complete: !partial }, rows.length),
+      canOpen: !!id && !deleted && ready.value && !!detail?.value && !detail.stale && !!resource?.value && !resource.stale,
       retryBusy: !!resource?.loading || !!detail?.loading,
       retry: !deleted && id && readFailed(error) ? () => {
         if (!ready.peek() || observed.peek() !== result || thread.peek() !== id || missingThread(handle?.detail.peek().error)) return;
-        if (handle) handle.retryRead(detail?.error && !detail.value ? "thread" : "schedule");
+        if (handle) handle.retryRead(detail?.error ? "thread" : "schedule");
         else scheduleAttempt.value = scheduleAttempt.peek() + 1;
       } : undefined };
   }
 
   function usageView(): HomeSourceView {
-    const current = usage.value, period = today.value;
-    const sameDay = current?.period.since === period.since && current.period.zone === period.zone;
-    const walk = sameDay && elapsed.value ? current.walk : undefined;
+    const walk = usage.value, period = today.value;
     const state = walk?.state.value;
-    const cut = (current && walk ? accepted(state, current.period) ?? current.previous : undefined);
-    const coverage = cut?.coverage ?? EMPTY_COVERAGE;
-    const totals = totalGroups([...cut?.groups.values() ?? []])?.conversation;
+    const coverage = state?.coverage ?? EMPTY_COVERAGE;
+    const totals = state?.summary ?? (state ? totalGroups([...state.groups.values()])?.conversation : undefined);
     const inconsistent = !!totals && splitParts(totals).inconsistent;
-    const partial = state?.status === "stopped" && !cut || !!cut && (!cut.cutComplete || !coverageComplete(coverage) || !!cut.capped || inconsistent ||
-      (!!cut.groups.size && [totals?.input, totals?.output].some(sum => sum?.known === undefined || !!sum.unknown || sum.overflow)));
+    const loaded = !!coverage.windows || !elapsed.value && ready.value;
+    const known = totals?.input.known !== undefined || totals?.output.known !== undefined;
+    const complete = !elapsed.value || !!state?.cutComplete && coverageComplete(coverage) && !state.capped;
     const error = state?.error;
-    const loaded = !!cut || !elapsed.value && ready.value;
-    const subject = subjectState({ loaded, firstLoading: !loaded && (!state || state.status === "loading" || state.status === "idle"),
-      error, emptyAllowed: loaded && !partial && !cut?.groups.size, readiness: ready.value ? "ready" : unavailable });
+    const displayed = state?.bounds ? { ...period, ...state.bounds } : period;
     const onCurrent = (action: () => void) => () => {
-      if (active.peek()?.sources.includes("usage") && usage.peek() === current && ready.peek() &&
-        today.peek().since === period.since && today.peek().zone === period.zone) action();
+      if (walk && active.peek()?.sources.includes("usage") && usage.peek() === walk && ready.peek()) action();
     };
-    return { kind: "usage", state: subject === "ready" && partial ? "partial" : subject, coverage, inconsistent,
-      period: cut?.period ?? (walk && current ? current.period : period),
-      asOf: cut?.readAt ?? cut?.period.until ?? (!elapsed.value && loaded ? period.until : undefined),
-      input: totals?.input, output: totals?.output, capped: cut?.capped, error, reading: state?.status === "loading", retryBusy: state?.retrying,
-      refresh: ready.value ? onCurrent(() => { attempt.value = attempt.peek() + 1; }) : undefined,
+    return { kind: "usage", state: sourceState({ loaded, known, complete: complete && (known || !totals), error, available: ready.value }),
+      coverage, period: displayed, asOf: state?.bounds?.until ?? (!elapsed.value && loaded ? period.until : undefined),
+      input: tokenMetric(totals?.input, !complete, inconsistent), output: tokenMetric(totals?.output, !complete),
+      capped: state?.capped, error, reading: state?.status === "loading", retryBusy: state?.retrying,
+      refresh: walk && ready.value ? onCurrent(() => walk.refresh()) : undefined,
       retry: readFailed(error) && walk ? onCurrent(() => { void walk.retry(); }) : undefined,
       stop: walk && state?.status === "loading" ? onCurrent(() => walk.stop()) : undefined,
       continue: walk && state?.canContinue ? onCurrent(() => { void walk.continue(); }) : undefined };
@@ -172,9 +161,4 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
       source === "questions" ? questions() : source === "schedule" ? schedule() : usageView()) ?? []),
     close() { closed.value = true; usageDemand(); scheduleDemand(); },
   };
-}
-
-type AcceptedUsage = WalkState & { period: Period };
-function accepted(state: WalkState | undefined, period: Period): AcceptedUsage | undefined {
-  return state?.coverage.windows ? { ...state, period } : undefined;
 }
