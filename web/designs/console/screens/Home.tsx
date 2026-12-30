@@ -13,7 +13,7 @@ type TokenFact = Omit<Extract<MetricRowSpec["value"], { kind: "tokens" }>, "kind
 
 export type HomeSource = SourcePresentation & (
   | { kind: "questions"; count?: CountEvidence; more?: Pick<NonNullable<SectionSpec["more"]>, "hidden" | "open">;
-      rows: readonly (DatedRow & { thread: string; href: string })[] }
+      rows: readonly (DatedRow & { thread: string; href?: string })[] }
   | { kind: "schedule"; count?: CountEvidence;
       rows: readonly (DatedRow & { command: string; open?: () => void })[] }
   | { kind: "usage";
@@ -39,7 +39,7 @@ function sectionSpec(source: HomeSource): SectionSpec {
   }
   const rows: ListRowSpec[] = source.kind === "questions"
     ? source.rows.map(row => ({
-      family: "list", id: row.id, title: row.title, target: state === "retained-unavailable" ? { kind: "none" } : { kind: "link", href: row.href },
+      family: "list", id: row.id, title: row.title, target: state === "retained-unavailable" || !row.href ? { kind: "none" } : { kind: "link", href: row.href },
       mark: { kind: "thread-status", state: "awaiting" },
       line2: { left: { kind: "scope", name: row.thread }, right: { kind: "clock-time", iso: row.at } },
     }))

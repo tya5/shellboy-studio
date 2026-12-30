@@ -1,3 +1,4 @@
+import { createHomeClient } from "./home-client";
 import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
 import { routeEntryState } from "../ui-core/src/route";
@@ -115,9 +116,15 @@ async function main(): Promise<void> {
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });
   effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
+  const marker = () => history.state?.homeTrial as string | undefined;
+  let previousHash = location.hash;
   const model = new AppModel({
     scheduler,
     data,
+    home: standalone ? undefined : { client: createHomeClient(), address: {
+      push: id => history.pushState({ ...history.state, homeTrial: id }, ""),
+      back: id => { if (marker() !== id) return false; history.back(); return true; },
+    } },
     enrolledAnswers,
     copy,
     lang: prefs.value.lang,
@@ -125,12 +132,22 @@ async function main(): Promise<void> {
     arrangementRecord: new ArrangementRecord(() => sessionStorage),
     onNavigate: (hash, route, mode) => {
       const current = parseRoute(location.hash, history.state);
-      if (location.hash !== hash || current.endpoint !== route.endpoint) history[mode === "replace" ? "replaceState" : "pushState"](routeEntryState(route), "", hash);
+      if (location.hash !== hash || current.endpoint !== route.endpoint) history[mode === "replace" || marker() !== undefined ? "replaceState" : "pushState"](routeEntryState(route), "", hash);
+      previousHash = location.hash;
     },
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   if (!standalone) {
-    const applyLocation = () => model.applyRoute(parseRoute(location.hash, history.state));
+    const applyLocation = () => {
+      const id = marker();
+      model.homeTrial?.location(id, previousHash === location.hash);
+      previousHash = location.hash;
+      if (id !== undefined && model.homeTrial?.shown.peek()?.marker !== id) {
+        const { homeTrial: _, ...entry } = history.state;
+        history.replaceState(entry, "");
+      }
+      model.applyRoute(parseRoute(location.hash, history.state));
+    };
     applyLocation();
     if (owners) followEnrolledOwner(data, owners, endpoint => {
       const open = model.route.peek();

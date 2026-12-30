@@ -1,0 +1,87 @@
+// @vitest-environment happy-dom
+import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import { act } from "preact/test-utils";
+import { expect, it, vi } from "vitest";
+import { details, summary } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
+import { render } from "../../../test/mounted-render";
+import type { DesignContext } from "../../../ui-core/src";
+import type { HomeCandidate, HomeClient } from "../../../ui-core/src/home-choice";
+import { loadPrefs } from "../../../ui-core/src/prefs";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { App } from "../screens/App";
+
+const digest = "a".repeat(64);
+const offer = `Prose that must stay.\n\n[Morning check](shellboy-home:morning?rev=${digest})`;
+const candidate: HomeCandidate = { slug: "morning", digest, source: '{"version":1,"title":"Morning check","sources":["questions"]}',
+  profile: { version: 1, title: "Morning check", sources: ["questions"] } };
+
+it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s and returns to the same conversation and draft", async kind => {
+  const tryOffer = vi.fn<HomeClient["tryOffer"]>().mockResolvedValueOnce({ kind: "refused", reason: "invalid_digest" })
+    .mockResolvedValue({ kind: "read", value: candidate });
+  let marker: string | undefined;
+  const f = await fixtureModel({ ownerResponds: call => call.command !== "message.send", capabilities: ["history.window"], threadId: "t", home: {
+    client: { tryOffer, read: vi.fn(), write: vi.fn() },
+    address: { push: id => { marker = id; }, back: id => { expect(id).toBe(marker); marker = undefined; f.model.homeTrial?.location(undefined); return true; } },
+  }, configure(db) {
+    db.threads = { t: summary("t") }; db.details.t = details("t");
+    db.history.t = [{ kind, node_id: "answer", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
+      { kind: "user", node_id: "human", selection: { ordinal: 1 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
+      { kind, node_id: "clipped", selection: { ordinal: 2 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: false }] }];
+  } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])),
+    updatePrefs: () => {}, designs: [], submitToken: async () => false };
+  const button = (name: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find(b => b.textContent === name);
+  const published = (name: string, predicate: () => boolean) => ({ name, ...domPublication(host, predicate) });
+  const visibleOffer = () => button("Try Morning check", host.querySelector(".conversation-history-content:not([inert])") ?? document.createDocumentFragment());
+  const ready = published("saved Try action", () => !!visibleOffer());
+  const refusal = published("changed-proposal notice", () => host.textContent!.includes("This Home proposal has changed"));
+  const trial = published("Return control in admitted trial", () => !!button("Back to conversation"));
+  try {
+    act(() => render(<App context={context} />, host));
+    await ready.promise;
+    expect(tryOffer).not.toHaveBeenCalled();
+    expect(button("Try Morning check", host.querySelector('[data-node="human"]')!)).toBeUndefined();
+    expect(button("Try Morning check", host.querySelector('[data-node="clipped"]')!)).toBeUndefined();
+    const composer = () => host.querySelector<HTMLTextAreaElement>("textarea[data-conversation-composer]") ?? host.querySelector("textarea")!;
+    const field = composer();
+    field.value = "Draft to keep";
+    act(() => { field.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => visibleOffer()!.click());
+    await refusal.promise;
+    expect(visibleOffer()?.closest(".message-markdown")?.textContent).toContain("Prose that must stay.");
+    act(() => visibleOffer()!.click());
+    await trial.promise;
+    expect(tryOffer).toHaveBeenLastCalledWith({ slug: "morning", digest, label: "Morning check" }, expect.any(AbortSignal));
+    expect(visibleOffer()).toBeUndefined();
+    expect(composer().value).toBe("Draft to keep");
+    expect(host.textContent).not.toContain("Make this Home");
+    const restored = published("restored saved Try action", () => !!visibleOffer() && !button("Back to conversation"));
+    try { act(() => button("Back to conversation")!.click()); await restored.promise; }
+    finally { restored.dispose(); }
+    expect(composer().value).toBe("Draft to keep");
+    const reopened = published("reopened trial", () => !!button("Back to conversation"));
+    try { act(() => visibleOffer()!.click()); await reopened.promise; }
+    finally { reopened.dispose(); }
+    const dispatched = published("History restored before the send reply", () => !!visibleOffer() && !button("Back to conversation"));
+    const refused = published("ordinary refused message Retry", () => {
+      const retry = button("Send again");
+      return !!retry && retry.closest(".conversation-history-content:not([inert])") !== null;
+    });
+    try {
+      const sent = f.t.request("message.send", call => (call.args as { text: string }).text === "Draft to keep");
+      act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click());
+      const request = await sent;
+      await dispatched.promise;
+      f.t.ownerError(request.id, "not_applied", "Not applied");
+      await refused.promise;
+      expect(button("Send again")?.closest("[data-pending-own-message]")?.textContent).toContain("Draft to keep");
+    } finally { dispatched.dispose(); refused.dispose(); }
+    const reopenedAfterRefusal = published("saved Try reopens after refusal", () => !!button("Back to conversation"));
+    try { act(() => visibleOffer()!.click()); await reopenedAfterRefusal.promise; }
+    finally { reopenedAfterRefusal.dispose(); }
+  } finally { ready.dispose(); refusal.dispose(); trial.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});

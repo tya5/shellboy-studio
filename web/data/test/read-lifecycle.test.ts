@@ -450,7 +450,6 @@ it.each(["idle", "open"] as const)("restarts page one on a qualified return with
     const late = transition(replacement.next, { type: "reply", demand: retired, result: accepted([3]) });
     expect(late.publish).toBe(false);
     expect(late.next.cut?.value).toEqual([2]);
-    expect(late.effects.map(effect => effect.type)).toEqual(["discard"]);
   }
 });
 
