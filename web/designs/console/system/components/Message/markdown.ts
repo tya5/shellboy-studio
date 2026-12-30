@@ -3,14 +3,17 @@
 import MarkdownIt, { type Token } from "markdown-it";
 
 import { fileDestination } from "./file-destination";
+import { homeOffer } from "./home-offer";
+import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
 
-type DestinationKind = "web" | "mail" | "app" | "file" | "rejected";
+type DestinationKind = "web" | "mail" | "app" | "file" | "home" | "rejected";
 
 function destinationKind(url: unknown): DestinationKind {
   if (typeof url !== "string") return "rejected";
   const href = url.trim();
   if (/^https?:/i.test(href)) return "web";
   if (/^mailto:/i.test(href)) return "mail";
+  if (/^shellboy-home:/i.test(href)) return "home";
   if (/^shellboy-app:/i.test(href)) return "app";
   return fileDestination(href) === undefined ? "rejected" : "file";
 }
@@ -23,7 +26,7 @@ function hasImageDestination(token: Token): boolean {
 
 const ALT_ONLY = Object.freeze({});
 
-export function createRenderer(): (text: string, externalImages?: boolean) => string {
+export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void) => string {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
   md.validateLink = (url) => destinationKind(url) !== "rejected";
   // A Windows drive path keeps its backslashes: they separate folders, they are not Markdown escapes
@@ -129,6 +132,11 @@ export function createRenderer(): (text: string, externalImages?: boolean) => st
     if (spans.has(token)) return "<span>";
     const href = token.attrGet("href");
     const kind = destinationKind(href);
+    if (kind === "home") {
+      const end = tokens.find((part, j) => j > i && part.type === "link_close" && part.level === token.level);
+      if (end) textLinks.add(end);
+      return "";
+    }
     if (typeof href === "string" && (kind === "app" || kind === "file")) {
       if (token.markup === "autolink") {
         textLinks.add(tokens[i + 2]!); // Markdown-it emits open, text, close for autolinks.
@@ -170,5 +178,11 @@ export function createRenderer(): (text: string, externalImages?: boolean) => st
     token.attrSet("referrerpolicy", "no-referrer");
     return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
-  return (text, externalImages = true) => md.render(text, { externalImages });
+  return (text, externalImages = true, takeOffer) => {
+    const env = { externalImages };
+    const tokens = md.parse(text, env);
+    const offer = takeOffer && homeOffer(text, tokens);
+    if (offer) { tokens.splice(-3); takeOffer(offer); }
+    return md.renderer.render(tokens, md.options, env);
+  };
 }
