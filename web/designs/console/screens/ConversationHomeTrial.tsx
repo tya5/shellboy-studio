@@ -26,7 +26,7 @@ export function ConversationHomeTrial({ model, trial }: { model: AppModel; trial
   return <HomeProjection model={model} directory={trial.directory} profile={profile} thread={trial.binding.threadId}
     openSchedule={(id, opener) => {
       if (controller.shown.peek() === trial && model.binding.peek() === trial.binding) model.openInPanel({ kind: "schedule", id }, opener, true);
-    }} actions={<ActionRow class="home-header-actions"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
+    }} actions={<ActionRow align="end"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
       {selection && <HomeWriteButton model={model} kind="keep" run={revision ? origin => {
         const record = { version: 1 as const, slug, digest, source, ...(profile.sources.includes("schedule") ? { schedule_thread_id: trial.binding.threadId } : {}) };
         void selection.write({ kind: "keep", revision, record }, () => {

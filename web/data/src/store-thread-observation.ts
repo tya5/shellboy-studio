@@ -42,7 +42,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
   switch (event) {
     case "attach": return { ...s, refs: s.refs + 1 };
     case "release": return s.refs > 1 ? { ...s, refs: s.refs - 1 } : { ...s, refs: 0, lifetime: "closed" };
-    case "pause": return s.lifetime === "reading" ? { ...s, lifetime: "paused", definitions: staleDefinitions(s, true) } : s;
+    case "pause": return s.lifetime === "reading" ? { ...s, lifetime: "paused", definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, true) } : s;
     case "resume": return s.lifetime === "paused" ? { ...s, lifetime: "reading" } : s;
     case "observeDefinitions": return { ...s, definitionRefs: s.definitionRefs + 1 };
     case "releaseDefinitions": return { ...s, definitionRefs: s.definitionRefs - 1,
