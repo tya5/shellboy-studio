@@ -82,20 +82,16 @@ it('shows the seven issued notices in the current language without translating s
  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({top:0,bottom:40,height:40}) as DOMRect);
  const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1200);
  const content=(index:number)=>host.querySelector(`[data-node="notification-${index}"] .work-element-row__content`);
- const groups=()=>[...host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]')];
- const heading=domPublication(host,()=>groups().length>0);
+ const notificationSummary=f.model.t.value('work.summary.notification',{n:labels.length});
+ const summaryForNotices=()=>[...host.querySelectorAll<HTMLElement>('details[data-work-group] > summary[data-work-heading]')]
+  .find(summary=>summary.getAttribute('aria-label')?.includes(notificationSummary));
+ const heading=domPublication(host,()=>!!summaryForNotices());
  const painted=domPublication(host,()=>labels.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open));
  try{
   act(()=>render(<App context={context}/>,host));
   await heading.promise;
-  // Open the disclosure before inspecting notification content.
-  expect(host.querySelector("[data-work-heading]")?.getAttribute("aria-label")).toContain(f.model.t.value("work.summary.notification", { n: labels.length }));
-  await act(async()=>{
-   for (const work of groups()) {
-    work.open=true;
-    work.dispatchEvent(new Event('toggle'));
-   }
-  });
+  const disclosure=summaryForNotices()!;
+  if (!disclosure.closest('details')?.open) act(()=>disclosure.click());
   await painted.promise;
   for(const [index,label] of labels.entries()){
    const node=host.querySelector(`[data-node="notification-${index}"]`)!;
