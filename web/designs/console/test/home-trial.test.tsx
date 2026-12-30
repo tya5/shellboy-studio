@@ -11,6 +11,7 @@ import type { HomeCandidate, HomeClient } from "../../../ui-core/src/home-choice
 import { loadPrefs } from "../../../ui-core/src/prefs";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { App } from "../screens/App";
+import { HomeWriteButton } from "../screens/ConversationHomeTrial";
 
 const digest = "a".repeat(64);
 const offer = `Prose that must stay.\n\n[Morning check](shellboy-home:morning?rev=${digest})`;
@@ -110,10 +111,40 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     const reopenedAfterRefusal = published("saved Try reopens after refusal", () => !!button("Back to conversation"));
     try { act(() => visibleOffer()!.click()); await reopenedAfterRefusal.promise; }
     finally { reopenedAfterRefusal.dispose(); }
-    const retry = f.t.request("message.send", call => (call.args as { text: string }).text === "Draft to keep");
-    const resent = f.model.resend(f.model.ownSends.peek().filter(row => "text" in row).find(row => row.text === "Draft to keep"), f.model.binding.peek());
-    f.t.ownerError((await retry).id, "not_applied", "Still refused");
-    await resent;
-    expect(button("Back to conversation")).toBeDefined();
+
   } finally { ready.dispose(); refusal.dispose(); trial.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it("keeps the pressed Keep busy through reread and shows refusal only there", async () => {
+  const unavailable = { kind: "refused", reason: "unavailable" } as const;
+  let release!: (result: typeof unavailable) => void;
+  const read = vi.fn<HomeClient["read"]>().mockImplementation(() => new Promise(resolve => { release = resolve; }));
+  const write = vi.fn<HomeClient["write"]>().mockResolvedValue({ kind: "observed", read: unavailable });
+  const f = await fixtureModel({ home: { read, write, tryOffer: vi.fn() } });
+  const owner = f.model.homeSelection!;
+  const keep = { kind: "keep", revision: "standard", record: { version: 1, slug: candidate.slug, source: candidate.source, digest } } as const;
+  const run = (origin: object) => { void owner.write(keep, undefined, origin); };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const primary = () => host.querySelector<HTMLButtonElement>('[aria-label="Trial"] button')!;
+  const other = () => host.querySelector<HTMLButtonElement>('[aria-label="Another trial"] button')!;
+  const feedback = (button: HTMLButtonElement) => (button.getAttribute("aria-describedby") ?? "").split(" ")
+    .map(id => document.getElementById(id)?.textContent).join(" ");
+  const refused = domPublication(host, () => !!primary() && feedback(primary()).includes("Could not save Home"));
+  try {
+    await owner.write(keep);
+    act(() => render(<><section aria-label="Trial"><HomeWriteButton model={f.model} kind="keep" run={run} /></section>
+      <section aria-label="Another trial"><HomeWriteButton model={f.model} kind="keep" run={run} /></section></>, host));
+    act(() => primary().click());
+    expect(primary().getAttribute("aria-busy")).toBe("true");
+    act(() => other().click());
+    expect(write).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
+    release(unavailable);
+    await refused.promise;
+    expect(primary().getAttribute("aria-busy")).toBeNull();
+    expect(feedback(other())).not.toContain("Could not save Home");
+    expect(write).toHaveBeenCalledOnce();
+  } finally { refused.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });

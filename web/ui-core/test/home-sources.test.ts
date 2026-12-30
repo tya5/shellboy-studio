@@ -93,6 +93,47 @@ it("keeps the saved schedule live after Conversation parks, then releases its wa
   } finally { fresh.dispose(); detail.dispose(); releaseConversation(); handle.close(); f.close(); }
 });
 
+it.each(["inspector only", "inspector closes first", "conversation parks first"] as const)("resync reads only definitions after the last ordinary holder leaves: %s", async order => {
+  const f = await rig(["schedule"]);
+  const context = f.data.threadContext("lead");
+  const conversation = order !== "inspector only" ? f.data.openThread(context, () => 0) : undefined;
+  if (conversation?.ok === false) throw new Error("Could not open the fixture conversation");
+  const answer = f.t.onOwnerCall;
+  f.t.onOwnerCall = call => {
+    if (["schedule.list", "service.list"].includes(call.command)) queueMicrotask(() => f.t.ok(call.id, { thread_id: "lead", items: [] }));
+    else answer?.(call);
+  };
+  f.show();
+  const inspector = f.data.observeThread(context);
+  if (!inspector.ok) throw new Error("Could not open the fixture inspector");
+  const detail = signalArrival(() => inspector.value.detail.value.value);
+  const threadReads = (before: number) => f.t.calls().slice(before).filter(call =>
+    (call.args as { thread_id?: string }).thread_id === "lead").map(call => call.command);
+  try {
+    await detail.promise;
+    await f.data.resyncAll();
+    const handle = conversation?.value;
+    if (order === "conversation parks first") { handle?.pause(); handle?.pause(); }
+    else inspector.value.close();
+    if (handle) {
+      const before = f.t.calls().length;
+      f.t.push({ t: "resync" });
+      await f.data.resyncAll();
+      expect(threadReads(before)).toContain("thread.get");
+      if (order === "conversation parks first") inspector.value.close();
+      else { handle.pause(); handle.pause(); }
+      handle.close();
+    }
+    const before = f.t.calls().length;
+    f.t.push({ t: "resync" });
+    await f.data.resyncAll();
+    const reads = threadReads(before);
+    expect(reads).toEqual(expect.arrayContaining(["schedule.list", "service.list"]));
+    expect(reads).not.toContain("thread.get");
+    expect(reads).not.toContain("history.window");
+  } finally { detail.dispose(); inspector.value.close(); conversation?.value.close(); f.close(); }
+});
+
 it("opens Home on a parked Thread and retries definitions without asking for detail", async () => {
   const f = await rig(["schedule"]);
   const conversation = f.data.openThread(f.data.threadContext("lead"), () => 0);

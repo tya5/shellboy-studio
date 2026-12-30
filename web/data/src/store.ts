@@ -323,6 +323,8 @@ class ThreadEntry {
   get id() { return this.context.threadId; }
   liveOrdinal?: () => number;
   liveRefs = 0;
+  ordinaryReaders = 0;
+  ordinaryStarted = false;
   constructor(readonly context: ThreadContext, schedule: Schedule, budget: RetainedBudget) {
     this.live = new Handoff(schedule, () => this.liveOrdinal!(), budget);
     this.retained = new RetainedMap(budget, undefined, true);
@@ -1212,6 +1214,29 @@ export class ShellboyData {
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", diagnosticText: "Thread belongs to a different owner context" } }));
   }
 
+  private readInitialThread(entry: ThreadEntry): void {
+    const threadId = entry.id;
+    if (this.canRead()) {
+      const key = ownerReadKey("thread.get", { thread_id: threadId });
+      const ref = this.reads.find<ThreadDetails>(threadId, key);
+      const value = ref?.peek();
+      if (ref && value) {
+        const lease = new ReadLease();
+        lease.hold(ref, ref.pin);
+        const scope = this.entryScope(entry);
+        const settled = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().detailHint }, scope, { ok: true, value })!;
+        entry.publishDetail(settled.state, scope.ownerEpoch, this.savedSettingsRevision(threadId), lease);
+      }
+      if (!entry.observation.peek().savedSettings) {
+        // A cached execution image must not satisfy the initial saved-settings read.
+        if (ref) this.reads.invalidateKey(threadId, key);
+        void this.requestThread(threadId, false);
+      }
+      void this.refreshThreadRows([threadId]);
+    }
+    else entry.transition("initiallyUnavailable");
+  }
+
   private openBoundThread(context: BoundThread, nextOrdinal?: () => number, definitionsOnly = false): Outcome<ThreadHandle> {
     const { threadId } = context;
     let entry = this.entries.get(threadId);
@@ -1221,28 +1246,7 @@ export class ShellboyData {
       entry = new ThreadEntry(context, this.schedule, this.retainedBudget);
       entry.retainHandle();
       this.entries.set(threadId, entry);
-      if (definitionsOnly) this.pauseEntry(entry);
-      else this.scheduleWatch();
-      if (!definitionsOnly && this.canRead()) {
-        const key = ownerReadKey("thread.get", { thread_id: threadId });
-        const ref = this.reads.find<ThreadDetails>(threadId, key);
-        const value = ref?.peek();
-        if (ref && value) {
-          const lease = new ReadLease();
-          lease.hold(ref, ref.pin);
-          const scope = this.entryScope(entry);
-          const settled = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().detailHint }, scope, { ok: true, value })!;
-          entry.publishDetail(settled.state, scope.ownerEpoch, this.savedSettingsRevision(threadId), lease);
-        }
-        if (!entry.observation.peek().savedSettings) {
-          // A cached execution image must not satisfy the initial saved-settings read.
-          if (ref) this.reads.invalidateKey(threadId, key);
-          void this.requestThread(threadId, false);
-        }
-        void this.refreshThreadRows([threadId]);
-      }
-      else if (!definitionsOnly) entry.transition("initiallyUnavailable");
-    } else if (!definitionsOnly && !entry.liveRefs) this.resumeEntry(entry);
+    }
     if (nextOrdinal) {
       entry.liveOrdinal ??= nextOrdinal;
       entry.liveRefs++;
@@ -1251,6 +1255,16 @@ export class ShellboyData {
     const e = entry;
     const data = this;
     let closed = false;
+    let ordinary = false;
+    const setOrdinary = (held: boolean) => {
+      if (ordinary === held) return;
+      ordinary = held;
+      if (held ? ++e.ordinaryReaders === 1 : --e.ordinaryReaders === 0) {
+        if (held) this.resumeEntry(e);
+        else this.pauseEntry(e);
+      }
+    };
+    setOrdinary(!definitionsOnly);
     let watchingWork = false;
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;
@@ -1372,13 +1386,14 @@ export class ShellboyData {
       },
       cancelReads: () => batch(() => { e.live.advanceEpoch(); e.cancel.cancel(); }),
       refresh: () => { this.invalidateThreadReads(threadId); return this.requestThread(threadId); },
-      pause: () => this.pauseEntry(e),
-      resume: () => this.resumeEntry(e),
+      pause: () => { if (!closed && nextOrdinal) setOrdinary(false); },
+      resume: () => { if (!closed && nextOrdinal) setOrdinary(true); },
       close: () => {
         if (closed) return;
         closed = true;
         // setWorkActive normally rejects a closed handle; release its ownership directly.
         if (watchingWork) { watchingWork = false; this.setWorkDemand(e, false); }
+        setOrdinary(false);
         e.transition("release");
         if (nextOrdinal && --e.liveRefs === 0 && !e.closed) {
           e.liveOrdinal = undefined;
@@ -1420,13 +1435,16 @@ export class ShellboyData {
   /** A later read asks only for what's new, unless a first walk was cancelled before it finished. */
   private resumeEntry(entry: ThreadEntry): void {
     if (!entry.paused || entry.closed) return;
+    const first = !entry.ordinaryStarted;
+    entry.ordinaryStarted = true;
     batch(() => {
       entry.transition("resume");
       entry.cancel = new Cancel();
       entry.live.advanceEpoch();
       this.scheduleWatch();
     });
-    if (this.canRead()) this.requestThread(entry.id);
+    if (!first) { if (this.canRead()) void this.requestThread(entry.id); return; }
+    this.readInitialThread(entry);
   }
 
   /** Re-read everything tracked (what `resync` and `owner: restarted` trigger). */

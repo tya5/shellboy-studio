@@ -31,7 +31,7 @@ export interface ObservationState {
 }
 
 export function initObservation(): ObservationState {
-  return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
+  return { refs: 0, lifetime: "paused", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
     definitions: { schedule: empty(true), service: empty(true) }, detailHint: 0, historyHint: 0, historyTick: 0 };
 }
 

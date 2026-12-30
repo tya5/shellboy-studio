@@ -44,21 +44,3 @@ it("keeps the observed replacement on a stale Reset and only removes it on anoth
   expect(owner.choice.value).toEqual(standard);
   expect(saved).toHaveBeenCalledOnce();
 });
-
-
-it("owns the full press while rereading and refuses only its origin if that read fails", async () => {
-  const unavailable = { kind: "refused", reason: "unavailable" } as const;
-  let release!: (v: typeof unavailable) => void;
-  const held = new Promise<typeof unavailable>(resolve => { release = resolve; });
-  const write = vi.fn<HomeClient["write"]>().mockResolvedValueOnce({ kind: "observed", read: unavailable });
-  const owner = new HomeSelection({ write, read: () => held, tryOffer: vi.fn() });
-  await owner.write(keep);
-  const origin = {};
-  const press = owner.write(keep, undefined, origin);
-  expect(owner.action.value).toEqual({ kind: "keep", origin, busy: true });
-  await owner.write(keep, undefined, {});
-  release(unavailable);
-  await press;
-  expect(owner.action.value).toEqual({ kind: "keep", origin, busy: false, feedback: "home.writeRefused" });
-  expect(write).toHaveBeenCalledOnce();
-});
