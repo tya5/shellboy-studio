@@ -145,36 +145,3 @@ it("retains confirmed shell output across Thread replacement", async () => {
     expect(model.binding.peek()?.shellActivity.outputs.peek().get("exec-1")?.text).toBe("Saved output");
   } finally { model.dispose(); data.stop(); }
 });
-
-it.each(["turn.interrupt", "run.stop"] as const)("shows an unconfirmed %s after the same pane reconnects without resending", async command => {
-  const { model, data, t } = await fixtureModel({ ...options, capabilities: [...options.capabilities], configure(db) {
-    db.details.lead = { ...db.details.lead!, turn_id: "turn-1" };
-  } });
-  const modelStop = command === "turn.interrupt";
-  const control = signalArrival(() => {
-    const controls = model.controls.value;
-    const action = modelStop ? controls?.interruptTurn : controls?.stopRun;
-    return action && ("turnId" in action || "runId" in action) ? action : undefined;
-  });
-  try {
-    await control.promise;
-    const request = t.request(command, call => modelStop ? args(call).turn_id === "turn-1" : args(call).run_id === "run-1");
-    const binding = model.binding.peek();
-    const stopped = modelStop ? model.stopModel(binding, "turn-1") : model.stopRun(binding, "run-1");
-    const unanswered = await request;
-    const notice = model.t.peek()("refusal.kind.unconfirmed");
-    const visible = signalArrival(() => {
-      const text = model.bandFeedback.value.feedback.value;
-      return model.connection.value === "connected" && text?.includes(notice) ? text : undefined;
-    });
-    try {
-      t.drop();
-      await stopped;
-      t.open();
-      t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test",
-        owner: { state: "connected", info: { instance_id: "i1", protocol_version: 5, operation_epoch: "epoch-1", capabilities: ["history.window"] } } });
-      await visible.promise;
-      expect(t.calls(command).map(call => call.id)).toEqual([unanswered.id]);
-    } finally { visible.dispose(); }
-  } finally { control.dispose(); model.dispose(); data.stop(); }
-});

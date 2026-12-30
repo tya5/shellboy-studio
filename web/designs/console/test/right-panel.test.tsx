@@ -2502,3 +2502,50 @@ describe('selected Thread Stop and Retry agree across the menu, the status row a
     } finally { f.model.dispose(); f.data.stop(); }
   });
 });
+
+it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s at its visible destination after reconnect", async command => {
+ const modelStop = command === "turn.interrupt";
+ const capabilities = ["history.window"];
+ const f = await setup(capabilities, { configure(db) {
+  db.threads.lead = summary("lead", { state: "running", activity: "awaiting_model" });
+  db.details.lead = { ...db.details.lead!, turn_id: "turn-1" };
+ } }, modelStop ? "dock" : "header");
+ const t = f.model.t.peek();
+ const button = (root: ParentNode, label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(item => buttonAccessibleName(item) === label);
+ const match = (call: CallFrame) => modelStop
+  ? (call.args as { turn_id?: string }).turn_id === "turn-1"
+  : (call.args as { run_id?: string }).run_id === "run-1";
+ const observe = async (visible: () => boolean, action: () => void) => {
+  const outcome = domPublication(f.host, visible);
+  try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+ };
+ const sheet = () => f.host.querySelector("dialog.work-sheet[open]");
+ const connected = () => f.host.querySelector(`#${CONNECTION_STATUS_ID}`)?.textContent === t("conn.connected");
+ try {
+  let stop = () => button(f.host, t("composer.stop"));
+  if (!modelStop) {
+   const opener = f.host.querySelector<HTMLButtonElement>("[data-conversation-header] .shell-toggle-panel");
+   await observe(() => !!sheet()?.querySelector('[data-panel-tab="work"]'), () => opener!.click());
+   const running = () => button(sheet()!, t("activity.runningActions"));
+   await observe(() => !!running(), () => sheet()!.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
+   const entry = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === t("action.stopEverythingConfirm"));
+   await observe(() => !!entry(), () => running()!.click());
+   stop = () => button(f.host.querySelector('[role="alertdialog"]') ?? f.host, t("action.stopEverything"));
+   await observe(() => !!stop(), () => entry()!.click());
+  } else {
+   await observePublication(f.host, () => !!stop() && stop()!.getAttribute("aria-disabled") !== "true");
+  }
+  const pending = f.t.request(command, match);
+  act(() => stop()!.click());
+  const unanswered = await pending;
+  await observe(() => !connected(), () => f.t.drop());
+  const notice = () => modelStop ? f.host.querySelector('footer.status [data-band-notice="error"]')
+   : sheet()?.querySelector('[data-sheet-outcome="refused"] .notice');
+  await observe(() => connected() && notice()?.textContent?.includes(t("refusal.kind.unconfirmed")) === true, () => {
+   f.t.open();
+   f.t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test",
+    owner: { state: "connected", info: { instance_id: "i1", protocol_version: 5, operation_epoch: "epoch-1", capabilities } } });
+  });
+  expect(f.t.calls(command).filter(match).map(call => call.id)).toEqual([unanswered.id]);
+ } finally { f.model.dispose(); f.data.stop(); }
+});
