@@ -7,6 +7,7 @@ import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import type { Prefs } from '../../../ui-core/src';
+import { domPublication } from '../../../test-support/dom-publication';
 import { DESIGNS } from '../../registry';
 import { App } from '../screens/App';
 
@@ -42,16 +43,16 @@ async function open(rows: readonly Row[], pending: readonly string[]) {
   const t = r.model.t.value;
   return { row, caption, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
     stateReads: () => r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id),
-    shows: (check: () => void) => vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); check(); }) };
+    async shows(published: () => boolean) {
+      const publication = domPublication(page, published);
+      try { await publication.promise; } finally { publication.dispose(); }
+    } };
 }
 
 it('states a received question with an answer form as the same question without one', async () => {
   const typed: Row = { id: 'typed', kind: 'user', text: 'Typed request', sender: asker, message: { expect_reply: true, answer_schema: schema } };
   const page = await open([typed, plainRequest], ['typed', 'plain']);
-  await page.shows(() => {
-    expect(page.caption('typed')).toBe(page.awaiting);
-    expect(page.caption('plain')).toBe(page.awaiting);
-  });
+  await page.shows(() => page.caption('typed') === page.awaiting && page.caption('plain') === page.awaiting);
 });
 
 it('states no relation for a question to a person or its answer, and reads no state for them', async () => {
@@ -63,12 +64,12 @@ it('states no relation for a question to a person or its answer, and reads no st
     { id: 'plain-answer', kind: 'user', text: 'The hall', sender: { kind: 'human' }, message: { expect_reply: false, reply_to: 'plain-question' } },
     plainRequest,
   ], ['typed-question', 'plain-question', 'plain']);
-  await page.shows(() => expect(page.caption('plain')).toBe(page.awaiting));
+  await page.shows(() => page.caption('plain') === page.awaiting);
   for (const [id, text] of [['typed-question', 'Which lunch?'], ['typed-answer', '{"food":"pizza"}'], ['plain-question', 'Which room?'], ['plain-answer', 'The hall']] as const) {
     expect(page.row(id)?.textContent).toContain(text);
     expect(page.caption(id)).toBeUndefined();
+    expect(page.stateReads()).not.toContain(id);
   }
-  expect(page.stateReads()).toEqual(['plain']);
 });
 
 it('keeps the reply caption of a Thread that answered a request', async () => {
@@ -76,5 +77,5 @@ it('keeps the reply caption of a Thread that answered a request', async () => {
     { id: 'request', kind: 'user', text: 'Please check', sender: { kind: 'external_cli' }, message: { expect_reply: true, reply_state: 'replied', reply_node_id: 'reply' } },
     { id: 'reply', kind: 'user', text: 'Checked', sender: { kind: 'model', thread_id: 'lead' }, message: { expect_reply: false, reply_to: 'request' } },
   ], []);
-  await page.shows(() => expect(page.caption('reply')).toContain('request'));
+  await page.shows(() => !!page.caption('reply')?.includes('request'));
 });

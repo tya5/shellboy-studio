@@ -963,7 +963,8 @@ export function decodeMessageHeldBy(value: unknown): MessageHeldBy | undefined {
   }
 }
 
-export type ReceivedAsk = Extract<MessageProvenance, { reply_state: string }>;
+/** A reply state as a receipt states it. The answer schema stays with its History row. */
+export type ReceivedAsk = Extract<MessageProvenance, { reply_state: string }> & { answer_schema?: never };
 
 export interface MessageDetails {
   message_id: string;
