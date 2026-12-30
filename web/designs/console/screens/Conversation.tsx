@@ -283,7 +283,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
-    const display = formatWorkElementDisplay(bundle, t);
+    const title = bundle.replyRecoveryThreadId === undefined ? undefined : model.senderTitles.values.value.get(bundle.replyRecoveryThreadId)?.title;
+    const display = formatWorkElementDisplay(bundle, t, title);
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
