@@ -42,5 +42,13 @@
   .execution-line:not([data-mark-leading]):not(:has(> .work-element-row__state:not(:empty), > .execution-line__time:not(:empty))) > .execution-line__facts{grid-column:2 / -1}
 }
 
+.work-element-row > .execution-line[data-status-only]{display:grid;grid-template-rows:auto}
+.execution-line[data-status-only] > .work-element-row__state{display:flex;align-items:center;block-size:auto}
+@container work-member (max-width:24rem){
+  .work-element-row > .execution-line[data-status-only]{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
+  .execution-line[data-status-only] > .work-element-row__content{grid-column:2;white-space:nowrap;overflow:hidden}
+  .execution-line[data-status-only] > .work-element-row__state{grid-row:1}
+}
+
 .work-element-row[data-tool-bubble]:not([open]):has(> summary:hover){background:var(--raised)}
 .work-element-row[data-tool-bubble] .execution-line > .work-element-row__state{display:flex;align-items:center}
