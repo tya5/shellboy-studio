@@ -1904,7 +1904,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
       <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} geometry={group && positioned ? position(group) : undefined} inspector={active ? setDock : undefined}
-        panelView={active ? panelView : { kind: "absent" }} />
+        draggedTab={dragPaint?.id} panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
   const separator = (line: ArrangementLine, displayed: ArrangementLine, group: ProjectedPane) => {
@@ -1975,7 +1975,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector }: { geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector, draggedTab }: { draggedTab?: string; geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
@@ -2051,7 +2051,7 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
   return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
     <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
     <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry} inspector={inspector}
-      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
+      activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}

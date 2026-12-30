@@ -44,7 +44,7 @@ function target(root: HTMLElement, model: AppModel, lease: Lease, id: string, { 
   if (lease.can(act)) return { act, box: { left, top, width, height } };
 }
 
-type Paint = Point & { name: string; drop?: Drop };
+type Paint = Point & { id: string; name: string; drop?: Drop };
 
 /** One desktop gesture owner for all strips; the Page lease remains the only writer. */
 export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: AppModel, enabled: boolean) {
@@ -55,7 +55,7 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
     const win = node.ownerDocument.defaultView!;
     const scope = new AbortController();
     const listen = { capture: true, signal: scope.signal };
-    let drag: { tab: HTMLElement; face: HTMLElement; id: string; name: string; pointer: number; start: Point; lease: Lease; active: boolean } | undefined;
+    let drag: { id: string; name: string; pointer: number; start: Point; lease: Lease; active: boolean } | undefined;
     let ignoreClick = false;
     let stopWatching: (() => void) | undefined;
     const end = () => {
@@ -65,7 +65,6 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
       stopWatching = undefined;
       if (!held?.active) return;
       ignoreClick = true;
-      delete held.face.dataset.dragOrigin;
       if (node.hasPointerCapture(held.pointer)) node.releasePointerCapture(held.pointer);
       setPaint(undefined);
     };
@@ -74,40 +73,38 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
       ignoreClick = false;
       if (event.button !== 0 || !event.isPrimary || (event.pointerType !== "mouse" && event.pointerType !== "pen")) return;
       const tab = (event.target as Element | null)?.closest?.<HTMLElement>("[role=tab][data-conversation-tab]");
-      const face = tab?.closest<HTMLElement>("[data-document-face]");
       const id = tab?.dataset.conversationTab, name = tab?.querySelector("[data-truncatable]")?.textContent;
-      if (!tab || !face || !node.contains(tab) || !id || !name) return;
+      if (!tab || !node.contains(tab) || !id || !name) return;
       const lease = model.captureTabMove(id);
       if (!lease) return;
-      drag = { tab, face, id, name, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, lease, active: false };
+      drag = { id, name, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, lease, active: false };
       stopWatching = effect(() => { if (!lease.valid()) end(); });
     }, listen);
     win.addEventListener("mousedown", event => { if (drag && event.button !== 0) end(); }, listen);
     win.addEventListener("pointermove", event => {
       const held = drag;
       if (!held || event.pointerId !== held.pointer) return;
-      if (event.buttons !== 1 || !held.lease.valid() || !node.contains(held.tab)) { end(); return; }
+      if (event.buttons !== 1 || !held.lease.valid()) { end(); return; }
       const point = { x: event.clientX, y: event.clientY };
       if (!held.active) {
         if (Math.hypot(point.x - held.start.x, point.y - held.start.y) < 5) return;
         held.active = true;
         node.setPointerCapture(event.pointerId);
-        held.face.dataset.dragOrigin = "";
       }
       event.preventDefault();
-      setPaint({ ...point, name: held.name, drop: target(node, model, held.lease, held.id, point) });
+      setPaint({ ...point, id: held.id, name: held.name, drop: target(node, model, held.lease, held.id, point) });
     }, listen);
     win.addEventListener("pointerup", event => {
       const held = drag;
       if (!held || event.pointerId !== held.pointer) return;
-      const drop = held.active && node.contains(held.tab) && target(node, model, held.lease, held.id, { x: event.clientX, y: event.clientY });
+      const drop = held.active && target(node, model, held.lease, held.id, { x: event.clientX, y: event.clientY });
       end();
       if (drop && held.lease.commit(drop.act) && drop.act.kind === "move") focusConversationTab(held.id);
     }, listen);
     const lost = (event: PointerEvent) => { if (drag?.pointer === event.pointerId) end(); };
     win.addEventListener("pointercancel", lost, listen);
     node.addEventListener("lostpointercapture", lost, listen);
-    win.addEventListener("blur", end, listen);
+    win.addEventListener("blur", event => { if (event.target === win) end(); }, listen);
     win.addEventListener("keydown", event => {
       if (event.key !== "Escape" || !drag?.active) return;
       event.preventDefault();

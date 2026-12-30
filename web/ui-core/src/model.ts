@@ -1145,7 +1145,7 @@ export class AppModel {
       const before = this.arrangement.value, thread = this.selectedId.value;
       const after = reduceArrangement(before, thread, act);
       if (!after || after === before) return false;
-      return act.kind === "move" ? !this.tabDeleted(act.target) : this.splitOffered(before, thread, act, this.conversationSize.value, after);
+      return act.kind === "move" || this.splitOffered(before, thread, act, this.conversationSize.value, after);
     };
     return { valid, can, commit: (act: Parameters<typeof can>[0]) => can(act) && this.conversationTabAct(act) };
   }
@@ -1163,7 +1163,7 @@ export class AppModel {
     const size = this.conversationSize.peek();
     if (this.route.peek().view !== "conversation" ||
       ((act.kind === "place" || split) && !this.canPlaceConversationTab(act.id, act.anchor)) ||
-      (act.kind === "move" && (!this.canPlaceConversationTab(act.id) || this.tabDeleted(act.target))) ||
+      (act.kind === "move" && !this.canPlaceConversationTab(act.id)) ||
       (act.kind === "resize" && (size.width !== act.size.width || size.height !== act.size.height)) ||
       ((act.kind === "reveal" || act.kind === "select") && this.tabDeleted(act.id))) return false;
     const before = this.arrangementState.peek(), id = this.selectedId.peek();
