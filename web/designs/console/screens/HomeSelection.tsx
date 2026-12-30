@@ -9,9 +9,9 @@ import { running } from "../system/connection-status";
 
 function HomeReset({ model }: { model: AppModel }) {
   const selection = model.homeSelection;
-  const choice = selection?.choice.value;
-  if (!selection || !choice || choice.kind === "standard") return null;
-  return <HomeWriteButton model={model} kind="reset" run={origin => void selection.write({ kind: "reset", revision: choice.revision }, undefined, origin)} />;
+  const choice = selection?.choice.value, directory = selection?.directory.value;
+  if (!selection || !choice || !directory || choice.kind === "standard") return null;
+  return <HomeWriteButton model={model} kind="reset" run={origin => void selection.write({ kind: "reset", directory, revision: choice.revision }, undefined, origin)} />;
 }
 
 export function HomeRecovery({ model }: { model: AppModel }) {
@@ -24,9 +24,9 @@ export function HomeRecovery({ model }: { model: AppModel }) {
 
 export function KeptHome({ model }: { model: AppModel }) {
   const choice = model.homeSelection?.choice.value;
-  const directory = model.data.ownerDataDir.value;
+  const directory = model.data.dataDir.value;
   const t = model.t.value;
-  if (choice?.kind !== "kept" || !directory) return <p role="status">{t("common.loading")}</p>;
+  if (choice?.kind !== "kept" || !directory || directory !== model.data.ownerDataDir.value) return <p role="status">{t("common.loading")}</p>;
   const thread = choice.record.schedule_thread_id;
   return <HomeProjection key={choice.revision} model={model} directory={directory} profile={choice.profile} thread={thread}
     openSchedule={(id, opener) => {
@@ -40,7 +40,7 @@ export function HomeSettings({ model }: { model: AppModel }) {
   const origin = useRef({}).current;
   const selection = model.homeSelection;
   if (!selection) return null;
-  const choice = selection.choice.value;
+  const choice = selection.choice.value, directory = selection.directory.value;
   const action = selection.action.value;
   const t = model.t.value;
   const offline = model.connection.value !== "connected";
@@ -49,9 +49,9 @@ export function HomeSettings({ model }: { model: AppModel }) {
     readiness: offline ? "unavailable" : "ready" });
   return <Section t={t} subject="settings-home" spec={{ title: t("home.startup"), state,
     retry: { run: () => void selection.read(), busy: selection.reading.value, blockedBy: offline ? "connection" : undefined },
-    headingAction: choice && choice.kind !== "standard" ? { kind: "action", label: t("home.reset"),
+    headingAction: choice && directory && choice.kind !== "standard" ? { kind: "action", label: t("home.reset"),
       block: action?.busy ? { kind: "running", words: t("common.loading") } : offline ? { kind: "connection" } : undefined,
-      run: () => void selection.write({ kind: "reset", revision: choice.revision }, undefined, origin) } : undefined,
+      run: () => void selection.write({ kind: "reset", directory, revision: choice.revision }, undefined, origin) } : undefined,
     rows: choice ? [{ family: "property", id: "start", label: t("home.firstScreen"),
       value: choice.kind === "broken" ? { kind: "missing" } : { kind: "text", text: choice.kind === "kept" ? choice.profile.title : t("home.standard") },
       feedback: feedback ? { kind: "error", message: feedback } : undefined }] : [] }} />;

@@ -181,8 +181,8 @@ async fn result(response: reqwest::Response) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
-fn keep(slug: &str, revision: &str, source: &str) -> Value {
-    json!({"kind":"keep", "revision":revision,
+fn keep(data: &Path, slug: &str, revision: &str, source: &str) -> Value {
+    json!({"kind":"keep", "directory":data.display().to_string(), "revision":revision,
         "record":{"version":1,"slug":slug,"digest":crate::studio_files::revision(source.as_bytes()),"source":source}})
 }
 
@@ -216,8 +216,8 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
         )
     };
     let (one, two) = tokio::join!(
-        post_a(keep("a", "standard", SOURCE)),
-        post_b(keep("b", "standard", SOURCE))
+        post_a(keep(&root.0, "a", "standard", SOURCE)),
+        post_b(keep(&root.0, "b", "standard", SOURCE))
     );
     let (one_status, one) = result(one).await;
     let (two_status, two) = result(two).await;
@@ -229,7 +229,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     };
     assert!(matches!(loser["reason"].as_str(), Some("busy" | "stale")));
     assert_eq!(winner["record"]["source"], SOURCE);
-    let stale = result(post_b(json!({"kind":"reset", "revision":"standard"})).await).await;
+    let stale = result(post_b(json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":"standard"})).await).await;
     assert_eq!(
         stale,
         (
@@ -267,7 +267,12 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     assert_eq!(phone.status(), StatusCode::NO_CONTENT);
     let phone_cookie = cookie(&phone);
     let revision = winner["revision"].as_str().unwrap();
-    let mut scheduled = keep("phone", revision, &SOURCE.replace("usage", "schedule"));
+    let mut scheduled = keep(
+        &root.0,
+        "phone",
+        revision,
+        &SOURCE.replace("usage", "schedule"),
+    );
     scheduled["record"]["schedule_thread_id"] = json!("fixture-thread");
     let phone = http(
         b.addr,
@@ -292,6 +297,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     .await;
     assert_eq!(result(desktop).await, (StatusCode::OK, current.clone()));
     let mut unavailable = keep(
+        &root.0,
         "stale-phone",
         revision,
         &SOURCE.replace("usage", "schedule"),
@@ -380,7 +386,7 @@ async fn home_http_broken_reset_and_server_refusals() {
     let (status, broken) = local(Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(broken["kind"], "broken");
-    let reset = json!({"kind":"reset", "revision":broken["revision"]});
+    let reset = json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":broken["revision"]});
     fs::write(&file, b"changed broken JSON\n").unwrap();
     let (status, changed) = local(Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -396,7 +402,7 @@ async fn home_http_broken_reset_and_server_refusals() {
     assert_eq!(
         local(
             Method::POST,
-            json!({"kind":"reset", "revision":changed["revision"]})
+            json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":changed["revision"]})
         )
         .await,
         (
@@ -405,10 +411,29 @@ async fn home_http_broken_reset_and_server_refusals() {
         )
     );
     assert!(!file.exists());
+    let mut record = keep(
+        &root.0,
+        "old",
+        "standard",
+        &SOURCE.replace("usage", "schedule"),
+    )["record"]
+        .take();
+    record["schedule_thread_id"] = json!("");
+    fs::write(&file, record.to_string()).unwrap();
+    let (_, no_thread) = local(Method::GET, Value::Null).await;
+    assert_eq!(no_thread["kind"], "broken");
+    let recover = json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":no_thread["revision"]});
+    assert_eq!(local(Method::POST, recover).await.0, StatusCode::OK);
+    assert!(!file.exists());
     fs::write(&file, original).unwrap();
     let too_new = local(
         Method::POST,
-        keep("kept", broken["revision"].as_str().unwrap(), SOURCE),
+        keep(
+            &root.0,
+            "kept",
+            broken["revision"].as_str().unwrap(),
+            SOURCE,
+        ),
     )
     .await;
     assert_eq!(too_new.0, StatusCode::OK);
@@ -422,7 +447,8 @@ async fn home_http_broken_reset_and_server_refusals() {
         local(Method::GET, Value::Null).await.1,
         json!({"kind":"broken","revision":"unreadable"})
     );
-    let reset = json!({"kind":"reset", "revision":"unreadable"});
+    let reset =
+        json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":"unreadable"});
     assert_eq!(
         local(Method::POST, reset.clone()).await.1,
         json!({"kind":"standard","revision":"standard"})
@@ -444,7 +470,7 @@ async fn home_http_broken_reset_and_server_refusals() {
         assert!(fs::symlink_metadata(&file).is_err());
         assert_eq!(fs::read(target).unwrap(), b"not a selection");
     }
-    let blocked = keep("blocked", "standard", SOURCE);
+    let blocked = keep(&root.0, "blocked", "standard", SOURCE);
     assert_eq!(
         local_request(
             app,
@@ -472,6 +498,38 @@ async fn home_http_broken_reset_and_server_refusals() {
     assert!(!file.exists());
 }
 
+#[tokio::test]
+async fn home_http_refuses_a_write_decided_for_another_directory() {
+    use axum::http::Method;
+    let (first, root) = (Temp::new(), Temp::new());
+    let file = root.0.join("studio/home.json");
+    let post = |body| {
+        local_request(
+            local(&root, false),
+            Method::POST,
+            "/home-selection",
+            "http://127.0.0.1:8751",
+            body,
+        )
+    };
+    let stale = |current: &Value| {
+        (
+            StatusCode::CONFLICT,
+            json!({"kind":"refused","reason":"stale","current":current}),
+        )
+    };
+    let standard = json!({"kind":"standard","revision":"standard"});
+    let other = keep(&first.0, "first", "standard", SOURCE);
+    assert_eq!(post(other).await, stale(&standard));
+    assert!(!file.exists());
+    let (status, kept) = post(keep(&root.0, "second", "standard", SOURCE)).await;
+    assert_eq!(status, StatusCode::OK);
+    let bytes = fs::read(&file).unwrap();
+    let reset = json!({"kind":"reset", "directory":first.0.display().to_string(), "revision":kept["revision"]});
+    assert_eq!(post(reset).await, stale(&kept));
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn home_http_failure_before_rename_leaves_the_old_choice() {
@@ -489,13 +547,18 @@ async fn home_http_failure_before_rename_leaves_the_old_choice() {
             body,
         )
     };
-    let (status, saved) = request(Method::POST, keep("first", "standard", SOURCE)).await;
+    let (status, saved) = request(Method::POST, keep(&root.0, "first", "standard", SOURCE)).await;
     assert_eq!(status, StatusCode::OK);
     let writable = fs::metadata(&studio).unwrap().permissions();
     fs::set_permissions(&studio, fs::Permissions::from_mode(0o500)).unwrap();
     let (failed, reason) = request(
         Method::POST,
-        keep("second", saved["revision"].as_str().unwrap(), SOURCE),
+        keep(
+            &root.0,
+            "second",
+            saved["revision"].as_str().unwrap(),
+            SOURCE,
+        ),
     )
     .await;
     fs::set_permissions(&studio, writable).unwrap();

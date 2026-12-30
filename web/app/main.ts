@@ -154,13 +154,15 @@ async function main(): Promise<void> {
     addEventListener("hashchange", applyLocation);
     addEventListener("popstate", applyLocation);
     if (home) {
-      let previous: string | undefined;
+      let previous: string | undefined, directory: string | undefined;
       effect(() => {
         const route = model.route.value;
-        const connected = bridgeOpen(data) && !teamOidc.value;
+        const present = data.dataDir.value;
+        const connected = bridgeOpen(data) && !teamOidc.value && present !== undefined;
         const view = route.view === "settings" && route.section === "home" ? "home-settings" : route.view;
         const enteredSettings = view === "home-settings" && previous !== view;
-        const firstRead = previous === undefined && !home.choice.peek();
+        const firstRead = (previous === undefined || directory !== present) && !home.choice.peek();
+        directory = present;
         previous = connected ? view : undefined;
         if (connected && (firstRead || enteredSettings)) void home.read();
       });
@@ -170,7 +172,7 @@ async function main(): Promise<void> {
         const starting = home.starting.value;
         if (model.route.value.view !== "home" || !choice && !failed) return;
         if (starting && location.hash) return; // An explicit location is about to be applied.
-        if (failed || choice?.kind !== "kept") model.navigate({ view: "conversation" }, "replace");
+        if (choice?.kind !== "kept") model.navigate({ view: "conversation" }, "replace");
         else if (starting) model.navigate({ view: "home" }, "replace");
       });
     }

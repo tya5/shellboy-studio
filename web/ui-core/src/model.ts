@@ -539,7 +539,7 @@ export class AppModel {
     this.source = options.data;
     this.data = options.data;
     if (options.home) {
-      this.homeSelection = new HomeSelection(options.home);
+      this.homeSelection = new HomeSelection(options.home, this.data.dataDir);
       this.homeTrial = new HomeTrial(options.home, () => {
         const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
         return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,

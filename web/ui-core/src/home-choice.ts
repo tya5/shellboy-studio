@@ -13,9 +13,10 @@ export type HomeChoice =
   | { kind: "standard"; revision: "standard" }
   | { kind: "broken"; revision: string }
   | { kind: "kept"; revision: string; record: HomeRecord; profile: HomeProfile };
+/** `directory` is the data directory the person decided for; a bridge serving another one refuses the write as stale. */
 export type HomeWrite =
-  | Readonly<{ kind: "keep"; revision: string; record: HomeRecord }>
-  | Readonly<{ kind: "reset"; revision: string }>;
+  | Readonly<{ kind: "keep"; directory: string; revision: string; record: HomeRecord }>
+  | Readonly<{ kind: "reset"; directory: string; revision: string }>;
 export type HomeRefusal = "unauthorized" | "forbidden" | "invalid_slug" | "missing" | "too_large"
   | "invalid_format" | "invalid_digest" | "invalid_thread" | "unavailable" | "busy";
 export type HomeRead<T> = { kind: "read"; value: T } | { kind: "refused"; reason: HomeRefusal };

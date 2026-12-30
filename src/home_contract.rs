@@ -79,8 +79,15 @@ pub struct Record {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Write {
-    Keep { revision: String, record: Record },
-    Reset { revision: String },
+    Keep {
+        directory: String,
+        revision: String,
+        record: Record,
+    },
+    Reset {
+        directory: String,
+        revision: String,
+    },
 }
 
 #[derive(Debug, Serialize)]
