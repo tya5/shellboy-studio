@@ -20,7 +20,8 @@ bridge does not serve a catalogue and never reads a proposal at startup.
 - `POST /home-selection` takes `{ "kind": "keep", "revision": "…", "record": … }`
   or `{ "kind": "reset", "revision": "…" }`. On success it returns the new
   selection in the GET shape. A stale refusal includes `current` in that shape.
-  GET and POST selection responses use `Cache-Control: no-store`.
+  GET and POST selection responses use `Cache-Control: no-store`. The bridge
+  buffers at most 16 KiB plus 512 bytes for the POST envelope.
 - `record` is the entire serialized `studio/home.json` (at most 16 KiB):
   `{ "version": 1, "slug": "…", "digest": "…", "source": "…" }` with
   `schedule_thread_id` present only for a schedule source. `source` is the exact
@@ -39,7 +40,8 @@ Refusals are JSON `{ "kind": "refused", "reason": "…" }`: `unauthorized`
 paired phones use ordinary authentication. No page-context or Referer check.
 
 Keep/Reset compare and commit under one lock shared by bridge processes using
-this data directory. Keep writes a temporary file and renames it over the
+this data directory. A contended lock returns `busy`; no wait queue or
+automatic write retry is added. Keep writes a temporary file and renames it over the
 selection; a pre-rename failure leaves the prior choice. A late write affects
 only the next read, not a page's route. After a lost reply, read the current
 choice; never repeat the mutation automatically.

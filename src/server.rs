@@ -124,6 +124,15 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/themes", get(crate::themes::catalog::<O>))
         .route("/layout-files", get(crate::layout_files::list::<O>))
         .route("/layout-files/{id}", get(crate::layout_files::file::<O>))
+        .route("/home-files/{id}", get(crate::home_selection::file::<O>))
+        .route(
+            "/home-selection",
+            get(crate::home_selection::get::<O>).post(
+                move |State(state): State<AppState<O>>, request| {
+                    crate::home_selection::post(state, team, request)
+                },
+            ),
+        )
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))
         .route(
@@ -688,3 +697,6 @@ mod standalone_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod home_tests;

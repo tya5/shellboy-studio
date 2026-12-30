@@ -1,7 +1,8 @@
-//! The bridge owns bounded file access, not Console layout semantics.
+//! The layout catalogue owns enumeration; Studio file access owns opening.
 use crate::{
     owner::Owner,
-    server::{AppState, authorized},
+    server::AppState,
+    studio_files::{self, Directory, Kind, authorized_permit, revision, slug, status},
 };
 use axum::{
     Json,
@@ -9,81 +10,33 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    io::{self, Read},
-    path::Path,
-};
+use std::{collections::BTreeMap, io, path::Path};
 
-const MAX_BYTES: u64 = 32 * 1024;
 const MAX_ENTRIES: usize = 64;
 
-fn slug(id: &str) -> bool {
-    let first = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
-    (1..=32).contains(&id.len())
-        && id.as_bytes().first().copied().is_some_and(first)
-        && id.bytes().all(|c| first(c) || c == b'-')
-}
-
-mod directory;
-use directory::Directory;
-
-fn read(dir: &Directory, id: &str) -> Result<Vec<u8>, StatusCode> {
-    let file = dir.file(&format!("{id}.json")).map_err(|err| {
-        if err.kind() == io::ErrorKind::NotFound {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
-    })?;
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    if bytes.len() as u64 > MAX_BYTES {
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-    }
-    Ok(bytes)
-}
-
-fn revision(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 fn catalogue(data: &Path) -> io::Result<BTreeMap<String, Option<String>>> {
-    let Some(dir) = Directory::open(data)? else {
+    let Some(dir) = Directory::open(data, Kind::Layout)? else {
         return Ok(BTreeMap::new());
     };
     let mut ids = BTreeMap::new();
     for name in dir.names(MAX_ENTRIES)? {
         if let Some(id) = name.strip_suffix(".json").filter(|id| slug(id)) {
-            let rev = read(&dir, id).ok().map(|bytes| revision(&bytes));
+            let rev = studio_files::read(&dir, &format!("{id}.json"), Kind::Layout.limit())
+                .ok()
+                .map(|bytes| revision(&bytes));
             ids.insert(id.to_owned(), rev);
         }
     }
     Ok(ids)
 }
 
-fn selected(data: &Path, id: &str) -> Result<Vec<u8>, StatusCode> {
-    let dir = Directory::open(data)
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    read(&dir, id)
-}
-
 pub(crate) async fn list<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Ok(permit) = state.global.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    let permit = match authorized_permit(&state, &headers, None) {
+        Ok(permit) => permit,
+        Err(error) => return status(error).into_response(),
     };
     let data = state.config.data_dir.clone();
     match tokio::task::spawn_blocking(move || {
@@ -102,44 +55,19 @@ pub(crate) async fn file<O: Owner>(
     headers: HeaderMap,
     RoutePath(id): RoutePath<String>,
 ) -> Response {
-    if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if !slug(&id) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let Ok(permit) = state.global.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let data = state.config.data_dir.clone();
-    match tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        selected(&data, &id)
-    })
-    .await
-    {
-        Ok(Ok(bytes)) => {
-            let rev = format!("\"{}\"", revision(&bytes));
-            (
-                [
-                    (header::CACHE_CONTROL, "no-store"),
-                    (header::CONTENT_TYPE, "application/octet-stream"),
-                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-                    (header::ETAG, rev.as_str()),
-                ],
-                bytes,
-            )
-                .into_response()
-        }
-        Ok(Err(status)) => status.into_response(),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
-    }
+    studio_files::proposal(&state, &headers, id, Kind::Layout)
+        .await
+        .unwrap_or_else(|error| status(error).into_response())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    fn selected(data: &Path, id: &str) -> Result<Vec<u8>, StatusCode> {
+        studio_files::selected(data, id, Kind::Layout).map_err(status)
+    }
 
     struct Fixture(PathBuf);
     impl Drop for Fixture {
@@ -176,11 +104,14 @@ mod tests {
                 ("work".into(), Some(revision(b"regular"))),
             ])
         );
-        let pinned = Directory::open(&root.0).unwrap().unwrap();
+        let pinned = Directory::open(&root.0, Kind::Layout).unwrap().unwrap();
         std::fs::rename(&path, root.0.join("relocated")).unwrap();
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("work.json"), b"replacement").unwrap();
-        assert_eq!(read(&pinned, "work").unwrap(), b"regular");
+        assert_eq!(
+            studio_files::read(&pinned, "work.json", Kind::Layout.limit()).unwrap(),
+            b"regular"
+        );
         assert_eq!(selected(&root.0, "work").unwrap(), b"replacement");
     }
 
@@ -200,7 +131,7 @@ mod tests {
             catalogue(&root.0).unwrap(),
             BTreeMap::from([("work".into(), Some(revision(b"{}")))])
         );
-        tokio::fs::write(dir.join("work.json"), vec![b' '; MAX_BYTES as usize + 1])
+        tokio::fs::write(dir.join("work.json"), vec![b' '; Kind::Layout.limit() + 1])
             .await
             .unwrap();
         assert_eq!(
