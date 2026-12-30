@@ -90,7 +90,7 @@ Context commands are experimental. The **Context commands** group is also under 
 
 Ask in a conversation for a Home that shows your waiting questions, today's schedule for that Thread, or today's conversation usage. Use the action under the saved answer to try it in the conversation; your composer stays available. **Back to conversation** leaves the trial without saving it.
 
-**Keep as Home** saves the version you tried. Home appears in navigation and opens on a bare launch of this Studio, including on a paired phone. An explicit address, Back, or a notification takes precedence. To remove the saved choice, use **Restore default** on Home or in **Settings → Home**. This does not remove the proposal.
+**Keep as Home** saves the version you tried. Home appears in navigation and opens on a bare launch of this Studio, including on a paired phone. An explicit address, Back, or a notification takes precedence. To remove the saved choice, use **Restore default** in **Settings → Home**. This does not remove the proposal.
 
 ## Connect a model
 

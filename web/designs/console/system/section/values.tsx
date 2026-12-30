@@ -74,6 +74,7 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
     case "elapsed": { const start = parseTime(value.startedAt); return clock && start !== undefined ? <Elapsed clock={clock} started={start} /> : null; }
     case "size": return `${value.lowerBound ? "≥ " : ""}${formatBytes(value.bytes)}`;
     case "path": return <code>{displayPath(value.path, value.home)}</code>;
+    case "text": return value.text;
     case "command": return <code>{value.command}</code>;
     case "cron": return <code>{value.expression} ({t("schedule.zone")})</code>;
     case "count-phrase": return <CountPhrase locale={language} pattern={value.pattern} facts={value.facts} />;

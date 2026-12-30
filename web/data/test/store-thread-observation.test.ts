@@ -84,6 +84,17 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
+  it("keeps demanded definitions readable when Conversation History is parked", () => {
+    const paused = transitionObservation(opened(), "pause");
+    expect(beginDefinition(paused, "schedule", scope)).toBeUndefined();
+    const wanted = transitionObservation(paused, "observeDefinitions");
+    const reading = beginDefinition(wanted, "schedule", scope)!;
+    expect(windowRefusal(reading.state, true, true)).toMatchObject({ ok: false });
+    expect(settleDefinition(reading.state, reading.receipt, scope, { ok: true, value: new Map() })?.display).toBe(true);
+    const stopped = transitionObservation(reading.state, "releaseDefinitions");
+    expect(settleDefinition(stopped, reading.receipt, scope, { ok: true, value: new Map() })).toBeUndefined();
+  });
+
   it("admits a held nonempty definition for display but keeps actions stale until a fresh successor", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     const issued = beginDefinition(observing, "service", scope)!;
@@ -105,7 +116,7 @@ describe("Thread observation transitions", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     expect(threadRefresh(observing, true, true)).toEqual(["thread", "history", "work", "schedule", "service"]);
     expect(threadRefresh(observing, false, false)).toEqual(["thread", "schedule", "service"]);
-    expect(threadRefresh(transitionObservation(observing, "pause"), true, true)).toEqual([]);
+    expect(threadRefresh(transitionObservation(opened(), "pause"), true, true)).toEqual([]);
     expect(advancesLiveEpoch("resync")).toBe(false);
     expect(advancesLiveEpoch("owner_restarted")).toBe(true);
   });

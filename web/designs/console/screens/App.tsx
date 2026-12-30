@@ -359,7 +359,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>}>
     {t("layout.rejected", { reason: layoutRefusalWords(t, rejection) })}
   </Notice>;
-  if (ended) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
+  if (ended) return <div class="app" ref={appRef}>{layoutNotice}<HomeRecovery model={model} />{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
   const sidebar: AppSidebarFacts = { model, t, route, narrow, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
@@ -372,6 +372,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
+    <HomeRecovery model={model} />
     <AppQuit.Provider value={{ quit, view: chrome.quit }}>
       <ThreadInstructionsBinding scope={instructionsScope}>
         <AppRescuePlacement startupVisible={!!chrome.startup && !keepStorage} state={rescue} startup={startup} rescue={rescueChat} normal={<AppShell shell={shell} />} />
@@ -478,7 +479,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
-        destinations={[...(homeNav ? [homeNav] : []), conversationNav, inboxNav, ...moreItems]}
+        destinations={[conversationNav, inboxNav, ...(homeNav ? [homeNav] : []), ...moreItems]}
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
         separator={<LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
         width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
@@ -507,7 +508,6 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
           {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <>
           <AppsHost context={context} />
-          {route.view === "conversation" && !route.threadId && <HomeRecovery model={model} />}
           {model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
@@ -516,9 +516,9 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         </section>
         </ConsoleRegion>
         <nav class="tabbar" aria-label={t("nav.views")}>
-          {homeNav && <NavItem {...homeNav} />}
           <NavItem {...inboxNav} />
           <NavItem {...conversationNav} />
+          {homeNav && <NavItem {...homeNav} />}
           <MoreMenu label={t("nav.more")} items={moreItems} />
         </nav>
       </main>

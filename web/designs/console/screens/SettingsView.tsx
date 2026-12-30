@@ -1,4 +1,4 @@
-import { HomeRecovery, HomeReset } from "./HomeSelection";
+import { HomeSettings } from "./HomeSelection";
 import { Fragment } from "preact";
 import { subviewScrollport } from '../system/owned-scrollport';
 import { Instructions } from "./Instructions";
@@ -46,7 +46,6 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   useEffect(() => () => { if (selectedConnection) model.config.discardCommandDraft(selectedConnection); }, [model, selectedConnection]);
   const [shareOpen, setShareOpen] = useState(false);
   const section = settingsSection(model.route.value);
-  const home = model.homeSelection?.choice.value;
   const returnToConversation = formatRoute({ view: "conversation", threadId: model.selectedId.value });
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -159,7 +158,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     const configState = configSubjectState(config.read.value, canEdit);
 
     switch (section) {
-      case "home": return <HomeRecovery model={model} />;
+      case "home": return <HomeSettings model={model} />;
       case "core": return <CoreSettings model={model} />;
       case "general": {
         const defaultConnection = valueAt(facts?.file.values, ["default_connection"]);
@@ -379,7 +378,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
   }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.filter(s => s !== "home" || model.homeSelection).map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: s === "home" ? undefined : t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return s === "home" ? [translate("set.section.home")] : [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} actions={section === "home" && model.homeSelection?.choice.value?.kind === "kept" && !model.homeSelection.failed.value ? <HomeReset model={model} /> : undefined} description={section === "home" ? home?.kind === "kept" ? home.profile.title : undefined : t(`set.sub.${section}`)} /> : null}
+    {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)} /> : null}
     {bodies.get(section)}
   </SubView>;
 }

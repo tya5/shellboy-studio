@@ -13,7 +13,7 @@ import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, initThreadWork, markThreadWork, projectCoreWork, retireLabels, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
-import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
+import { advancesLiveEpoch, beginDefinition, canReadDefinitions, beginDetail, canObserve, commitSavedSettings, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
 import { INDEX_RETENTION_REFUSAL, applyCommittedRows as commitRows, listAdmits, listedMember, sameMembers, type ListedMember, rowDecidesMembership, sameRow, type CutExact, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, newerPlacement, removeOccurrence, settleDisplayedObservation, sortsBefore, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage, type PlacementReceipt } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
@@ -1307,13 +1307,14 @@ export class ShellboyData {
       workBodies: e.workBodies,
       setWorkActive,
       retryRead: (kind: "thread" | "work" | DefinitionKind) => {
-        if (!closed && readable()) void this.refresher.requestFresh(`${kind}:${threadId}`);
+        if (!closed && (kind === "schedule" || kind === "service" ? canReadDefinitions(e.observation.peek(), this.entryScope(e, e.definitionLeases)) : readable())) void this.refresher.requestFresh(`${kind}:${threadId}`);
       },
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};
         e.transition("observeDefinitions");
-        if (e.observation.peek().definitionRefs === 1 && readable()) for (const kind of definitionsNeeded(e.observation.peek())) {
+        if (e.paused) this.scheduleWatch();
+        if (e.observation.peek().definitionRefs === 1 && canReadDefinitions(e.observation.peek(), this.entryScope(e, e.definitionLeases))) for (const kind of definitionsNeeded(e.observation.peek())) {
           void this.refresher.requestFresh(`${kind}:${threadId}`);
         }
         let observing = true;
@@ -1326,6 +1327,7 @@ export class ShellboyData {
               const retired = e.definitionLeases;
               e.definitionLeases = new Cancel();
               retired.cancel();
+              if (e.paused) this.scheduleWatch();
             }
           });
         };
@@ -1942,7 +1944,7 @@ export class ShellboyData {
 
   private watchDemand(): WatchDemand {
     return {
-      unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
+      unpaused: [...this.entries.values()].filter(entry => !entry.paused || entry.observation.peek().definitionRefs > 0).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
       named: this.namedReader?.demand,
       list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkRefs > 0 || this.listCacheWatch !== undefined,
@@ -2021,19 +2023,17 @@ export class ShellboyData {
     if (!entry) return; // closed since the request
     if (kind === "thread") return this.readDetail(entry, onSent);
     if (kind === "schedule" || kind === "service") {
-      const issued = beginDefinition(entry.observation.peek(), kind, this.entryScope(entry));
+      const cancel = entry.definitionLeases;
+      const issued = beginDefinition(entry.observation.peek(), kind, this.entryScope(entry, cancel));
       if (!issued) return;
-      const cancel = entry.cancel;
       // A Thread hint unindexes the slot, but Refresher already queues a successor.
       const lease = new ReadLease(true);
       const off = cancel.add(() => lease.close());
       // Retire unfinished cache writes with the demand even if the wire call is still running.
-      const offDemand = entry.definitionLeases.add(() => lease.close());
       entry.observation.value = issued.state;
       const out = await this.operations.definitions(kind, entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
       off();
-      offDemand();
-      const settled = settleDefinition(entry.observation.peek(), issued.receipt, this.entryScope(entry), out);
+      const settled = settleDefinition(entry.observation.peek(), issued.receipt, this.entryScope(entry, entry.definitionLeases), out);
       if (settled?.display) entry.display(kind, lease);
       else lease.close();
       if (settled) entry.observation.value = settled.state;
@@ -3012,21 +3012,21 @@ export class ShellboyData {
     } finally { off(); if (!transferred) { observation.close(); for (const { lease } of pages) lease.close(); } }
   }
 
-  private entryScope(entry: ThreadEntry): EntryScope {
-    return { owner: this.ownerContext, ownerEpoch: this.readQualificationEpoch, cancellation: entry.cancel, cancelled: entry.cancel.cancelled,
+  private entryScope(entry: ThreadEntry, cancellation = entry.cancel): EntryScope {
+    return { owner: this.ownerContext, ownerEpoch: this.readQualificationEpoch, cancellation, cancelled: cancellation.cancelled,
       readable: this.canRead(), attached: this.entries.get(entry.id) === entry };
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const scope = this.entryScope(entry);
+    const cancel = entry.paused && entry.observation.peek().definitionRefs ? entry.definitionLeases : entry.cancel;
+    const scope = this.entryScope(entry, cancel);
     const receipt = { ...scope, hint: entry.observation.peek().detailHint };
-    const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
-    const now = this.entryScope(entry);
+    const now = this.entryScope(entry, cancel);
     const settled = settleDetail(entry.observation.peek(), receipt, now, out);
     if (!settled?.display) lease.close();
     if (settled) entry.publishDetail(settled.state, now.ownerEpoch, this.savedSettingsRevision(entry.id), settled.display ? lease : undefined);
