@@ -68,3 +68,13 @@ it.each(["en", "ja"] as const)("selects typed read reasons (%s)", lang => {
   expect(refusalReason(t, "read", { ...owner, code: "invalid_argument", details: { reason: "unknown_field", name: "other", command: "status" } })).toBeUndefined();
   expect(refusalReason(t, "read", { kind: "invalid_response", diagnosticText: owner.diagnosticText })).toBe(t("refusal.kind.invalid_response"));
 });
+
+it.each([
+  ["thread.delete", { kind: "unconfirmed", diagnosticText: "no receipt" }, "refusal.threadDelete.unconfirmed", false],
+  ["thread.archive", { kind: "unconfirmed", diagnosticText: "no receipt" }, "refusal.kind.unconfirmed", false],
+  ["thread.archive", { kind: "owner", code: "input_limit", diagnosticText: "limit" }, "refusal.row.thread.archive.input_limit", true],
+] as const)("reports %s %j in the band without calling uncertainty a failure", (operation, error, reason, includeGeneral) => {
+  const t = translator("en");
+  expect(refusalWords(t, operation, error, "band")).toBe(includeGeneral
+    ? t("refusal.joinSentences", { left: refusalGeneral(t, operation), right: t(reason) }) : t(reason));
+});

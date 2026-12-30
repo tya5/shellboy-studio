@@ -2541,11 +2541,13 @@ it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s at i
   await observe(() => !connected(), () => f.t.drop());
   const notice = () => modelStop ? f.host.querySelector('footer.status [data-band-notice="error"]')
    : sheet()?.querySelector('[data-sheet-outcome="refused"] .notice');
-  await observe(() => connected() && notice()?.textContent?.includes(t("refusal.kind.unconfirmed")) === true, () => {
+  const unconfirmed = t(modelStop ? "refusal.interruptUnconfirmed" : "refusal.runStopUnconfirmed");
+  await observe(() => connected() && notice()?.textContent?.includes(unconfirmed) === true, () => {
    f.t.open();
    f.t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test",
     owner: { state: "connected", info: { instance_id: "i1", protocol_version: 5, operation_epoch: "epoch-1", capabilities } } });
   });
+  expect(notice()?.textContent).not.toContain(t(modelStop ? "refusal.action.turn.interrupt" : "refusal.action.run.stop"));
   expect(f.t.calls(command).filter(match).map(call => call.id)).toEqual([unanswered.id]);
  } finally { f.model.dispose(); f.data.stop(); }
 });

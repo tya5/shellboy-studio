@@ -95,6 +95,8 @@ const STUDIO: Partial<Record<OpError["kind"], MessageKey>> = {
 };
 const OPERATION: Partial<Record<RefusalOperation, Partial<Record<string, MessageKey>>>> = {
   "read": { io_failed: "refusal.read" },
+  "turn.interrupt": { unconfirmed: "refusal.interruptUnconfirmed" },
+  "run.stop": { unconfirmed: "refusal.runStopUnconfirmed" },
   "thread.delete": { preview_stale: "refusal.threadDelete.previewStale", invalid_state: "refusal.row.thread.delete.invalid_state", unconfirmed: "refusal.threadDelete.unconfirmed" },
   "thread.delete.preview": { input_limit: "refusal.row.thread.delete.preview.input_limit" },
   "thread.archive": { input_limit: "refusal.row.thread.archive.input_limit" },
@@ -206,6 +208,6 @@ export function refusalWords(t: Translate, operation: RefusalOperation, error: O
   const total = operation === "thread.delete" && error.kind === "owner" ? field(field(error.details, "disabled_schedules"), "total") : undefined;
   const extra = typeof total === "number" && Number.isSafeInteger(total) && total >= 1
     ? t(total === 1 ? "refusal.disabledOne" : "refusal.disabledMany", { n: total }) : undefined;
-  return [place === "band" || !words ? refusalGeneral(t, operation) : undefined, words, extra]
+  return [(place === "band" && error.kind !== "unconfirmed") || !words ? refusalGeneral(t, operation) : undefined, words, extra]
     .reduce<string>((left, right) => !right ? left : left ? t("refusal.joinSentences", { left, right }) : right, "");
 }
