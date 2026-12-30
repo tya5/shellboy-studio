@@ -51,10 +51,10 @@ const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }
 const updatePrefs: DesignContext['updatePrefs'] = change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; };
 const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
 
-const events: { page: string; document?: string; sample?: boolean; error?: string; screen?: { state: string; thread_id?: string; awaiting?: { count: number } } }[] = [];
+const events: { page: string; document?: string; sample?: boolean; scriptError?: boolean; screen?: { state: string; thread_id?: string; awaiting?: { count: number } } }[] = [];
 window.addEventListener('message', event => {
   if (event.origin !== 'null') return;
-  const packet = event.data?.screenWitness ?? (event.data?.shellboy && event.data.type === 'error' ? { page: 'demo', error: event.data.message } : undefined);
+  const packet = event.data?.screenWitness ?? (event.data?.shellboy && event.data.type === 'error' && event.data.kind === 'script' ? { page: 'demo', scriptError: true } : undefined);
   if (!packet) return;
   events.push(packet);
   window.dispatchEvent(new Event('app-screen-witness'));

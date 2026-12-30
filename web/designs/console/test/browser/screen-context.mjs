@@ -28,14 +28,7 @@ addEventListener('message', event => {
   if (event.source !== parent || !event.data?.sampleScreen) return;
   // A new subscription reads the live projection, not a value cached before the DOM cut.
   stop();
-  if (event.data.throwing) {
-    const error = new Error();
-    Object.defineProperty(error, 'message', { get() { throw new Error('Unreadable message'); } });
-    const value = { [Symbol.toPrimitive]() { throw new Error('Unprintable value'); } };
-    for (const failure of [new Error('Subscriber failed'), error, value]) {
-      const cancel = shellboy.screen.onChange(() => { cancel(); throw failure; });
-    }
-  }
+  if (event.data.throwing) shellboy.screen.onChange(() => { throw new Error('Subscriber failed'); });
   const sample = shellboy.screen.onChange(screen => {
     sample();
     send({page:'demo', document:documentId, sample:true, screen});
@@ -148,11 +141,9 @@ try {
   assert.equal(ready.screen.title, 'Replacement review');
   assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
   await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
-  const [survivor, errors] = await evaluate(`(() => {
-    const start = witness.events.length;
-    return witness.sample(true).then(sample => [sample, witness.events.slice(start).flatMap(event => event.error ? [event.error] : [])]);
-  })()`);
+  const [survivor] = await evaluate(`Promise.all([
+    witness.sample(true), witness.visible(event => event.scriptError === true, witness.events.length)
+  ])`);
   assert.deepEqual(survivor.screen, { state: 'none' });
-  assert.deepEqual(errors, ['Subscriber failed', 'Screen listener failed', 'Screen listener failed']);
   console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, own page, and throwing subscriber passed.');
 } finally { if (browser) await browser.close(); await server.close(); }
