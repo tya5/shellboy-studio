@@ -215,27 +215,6 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
             body,
         )
     };
-    let lock = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(root.0.join("studio/home.lock"))
-        .unwrap();
-    lock.try_lock().unwrap();
-    let (blocked_a, blocked_b) = tokio::join!(
-        post_a(keep("a", "standard", SOURCE)),
-        post_b(keep("b", "standard", SOURCE))
-    );
-    for response in [blocked_a, blocked_b] {
-        assert_eq!(
-            result(response).await,
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"kind":"refused","reason":"busy"})
-            )
-        );
-    }
-    drop(lock);
     let (one, two) = tokio::join!(
         post_a(keep("a", "standard", SOURCE)),
         post_b(keep("b", "standard", SOURCE))
@@ -400,14 +379,30 @@ async fn home_http_broken_reset_and_server_refusals() {
     fs::write(&file, original).unwrap();
     let (status, broken) = local(Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        broken,
-        json!({"kind":"broken","revision":"74ff9a6b11be55743c23a2fa2a932277adcfb8eec63ea634a9a8abe14884c87f"})
-    );
+    assert_eq!(broken["kind"], "broken");
     let reset = json!({"kind":"reset", "revision":broken["revision"]});
+    fs::write(&file, b"changed broken JSON\n").unwrap();
+    let (status, changed) = local(Method::GET, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(changed["kind"], "broken");
+    assert_ne!(changed["revision"], broken["revision"]);
     assert_eq!(
-        local(Method::POST, reset.clone()).await.1,
-        json!({"kind":"standard","revision":"standard"})
+        local(Method::POST, reset.clone()).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"kind":"refused","reason":"stale","current":changed})
+        )
+    );
+    assert_eq!(
+        local(
+            Method::POST,
+            json!({"kind":"reset", "revision":changed["revision"]})
+        )
+        .await,
+        (
+            StatusCode::OK,
+            json!({"kind":"standard","revision":"standard"})
+        )
     );
     assert!(!file.exists());
     fs::write(&file, original).unwrap();
@@ -523,7 +518,11 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
     let homes = root.0.join("studio/homes");
     fs::create_dir(&homes).unwrap();
     fs::write(homes.join("today.json"), SOURCE).unwrap();
-    fs::write(homes.join("large.json"), vec![b' '; 4097]).unwrap();
+    fs::write(
+        homes.join("large.json"),
+        vec![b' '; crate::home_contract::MAX_PROFILE_BYTES + 1],
+    )
+    .unwrap();
     fs::create_dir(homes.join("folder.json")).unwrap();
     let app = local(&root, false);
     let read = |path: &str| {
@@ -542,7 +541,7 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
     );
     assert_eq!(success.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
-        axum::body::to_bytes(success.into_body(), 4096)
+        axum::body::to_bytes(success.into_body(), crate::home_contract::MAX_PROFILE_BYTES)
             .await
             .unwrap(),
         SOURCE

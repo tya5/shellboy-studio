@@ -28,8 +28,25 @@ pub(crate) fn admit<O: Owner>(
     headers: &HeaderMap,
     request: RequestKind,
 ) -> Option<BrowserAccess> {
-    if state.rescue_thread.is_some() || !authorized(state, headers) {
-        return None;
+    admit_checked(state, peer, headers, request).ok()
+}
+
+pub(crate) enum AdmissionRefusal {
+    Unauthorized,
+    Forbidden,
+}
+
+pub(crate) fn admit_checked<O: Owner>(
+    state: &AppState<O>,
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    request: RequestKind,
+) -> Result<BrowserAccess, AdmissionRefusal> {
+    if state.rescue_thread.is_some() {
+        return Err(AdmissionRefusal::Forbidden);
+    }
+    if !authorized(state, headers) {
+        return Err(AdmissionRefusal::Unauthorized);
     }
     let post = matches!(
         request,
@@ -67,11 +84,13 @@ pub(crate) fn admit<O: Owner>(
                     .is_some_and(|v| v == "navigate")
         }
     };
-    valid.then_some(if local {
-        BrowserAccess::Local
-    } else {
-        BrowserAccess::Remote
-    })
+    valid
+        .then_some(if local {
+            BrowserAccess::Local
+        } else {
+            BrowserAccess::Remote
+        })
+        .ok_or(AdmissionRefusal::Forbidden)
 }
 
 fn direct_browser(

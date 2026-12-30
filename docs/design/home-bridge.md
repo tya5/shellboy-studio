@@ -21,7 +21,8 @@ bridge does not serve a catalogue and never reads a proposal at startup.
   or `{ "kind": "reset", "revision": "…" }`. On success it returns the new
   selection in the GET shape. A stale refusal includes `current` in that shape.
   GET and POST selection responses use `Cache-Control: no-store`. The bridge
-  buffers at most 16 KiB plus 512 bytes for the POST envelope.
+  limits the POST body to the stored-record budget plus a 64-byte revision and
+  the compact Keep envelope.
 - `record` is the entire serialized `studio/home.json` (at most 16 KiB):
   `{ "version": 1, "slug": "…", "digest": "…", "source": "…" }` with
   `schedule_thread_id` present only for a schedule source. `source` is the exact
