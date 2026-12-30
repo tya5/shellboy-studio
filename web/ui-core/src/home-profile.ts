@@ -6,13 +6,16 @@ export type HomeProfileAdmission = { ok: true; profile: HomeProfile } | { ok: fa
 
 // The accepted shape is flat. Count original key tokens before relying on the
 // parsed object, so even differently escaped spellings of a key cannot repeat.
-export function parseHomeProfile(source: string): HomeProfileAdmission {
+export function parseHomeProfile(bytes: Uint8Array): HomeProfileAdmission {
   const invalid = { ok: false, reason: "invalid_format" } as const;
-  if (source.length > MAX_HOME_PROFILE_BYTES || new TextEncoder().encode(source).length > MAX_HOME_PROFILE_BYTES) {
-    return { ok: false, reason: "too_large" };
-  }
+  if (bytes.length > MAX_HOME_PROFILE_BYTES) return { ok: false, reason: "too_large" };
+  let source: string;
   let parsed: unknown;
-  try { parsed = JSON.parse(source); } catch { return invalid; }
+  try {
+    // Keep a BOM in the decoded text so JSON admission rejects it, rather than stripping it.
+    source = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    parsed = JSON.parse(source);
+  } catch { return invalid; }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return invalid;
   const keys = [...source.matchAll(/("(?:[^"\\]|\\.)*")(\s*:\s*)?/g)].filter(match => match[2] !== undefined);
   const record = parsed as Record<string, unknown>;
