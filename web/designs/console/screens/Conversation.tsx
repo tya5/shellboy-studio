@@ -1889,7 +1889,7 @@ function ConversationColumns(props: ConversationProps) {
   const shown = projected && moved && moved !== arrangement ? project(moved, projected.size) : projected;
   const thread = current?.selected ?? singleThread;
   const selectedSurface = shown || (surface.kind === "admitted" && surface.binding.threadId !== thread) ? model.conversationSurface(thread) : surface;
-  const selectedBinding = selectedSurface.kind === "admitted" && !selectedSurface.error ? selectedSurface.binding : undefined;
+  const selectedBinding = selectedSurface.kind === "admitted" ? selectedSurface.binding : undefined;
   const panelView: ConversationPanel = suppliedPanel ?? { kind: selectedBinding ? "docked" : "absent" };
   const phonePanel = panelView.kind === "sheet-open";
   const hasApp = (nodes: ConsoleLayout["rightSidebar"]): boolean => nodes.some(node => typeof node !== "string"

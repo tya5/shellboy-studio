@@ -8,7 +8,9 @@ Composer; a switch to another open Thread keeps the same row in place.
 The status and held rows ([ConversationRow](../system/components/ConversationRow/README.md)) are the only rows
 between History and the composer, in that order. Without admission, the
 surface renders the no-selection action or the open failure. With Conversation tabs, that failure has an in-place
-Retry; without tabs, keep the existing failure and address.
+Retry; without tabs, keep the existing failure and address. If the surface
+still admits the previous Thread, its inspector remains bound; the open error
+belongs only to the Conversation body.
 A confirmed deleted tab shows a deleted message, not Retry or old inspector content.
 
 Use `ConversationHistoryView` for the loading, unsupported, or bound window

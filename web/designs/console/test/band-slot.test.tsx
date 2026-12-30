@@ -7,6 +7,10 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
+import { details, summary } from '../../../data/test/harness';
+import { MAX_WATCHED_THREADS } from '../../../data/src/store';
+import { formatRoute, parseRoute } from '../../../ui-core/src';
+import { domPublication } from '../../../test-support/dom-publication';
 import { BandFeedback } from '../../../ui-core/src/band-feedback';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { App } from '../screens/App';
@@ -79,6 +83,46 @@ describe('header-to-view invariant and the always-present band slot', () => {
     expect(body.textContent).toContain(f.model.t.value('convo.openFailed'));
     expect(body.textContent).toContain("Couldn't read this.");
     expect(host.querySelector('.view .dock')).toBeNull();
+  });
+
+  it('keeps the current Thread work visible when opening another Thread without tabs is refused', async () => {
+    const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en', ownerResponds: () => true, configure(db) {
+      db.threads = { lead: summary('lead', { title: 'Attendance' }), other: summary('other', { title: 'Lunch order' }) };
+      db.work.lead = [{kind: 'shell', id: 'count-seats', thread_id: 'lead', execution_id: 'count-seats', command_excerpt: 'count-seats', state: 'running', started_at: '2026-12-20T12:00:00Z'}];
+      db.shells.lead = [{execution_id: 'count-seats', state: 'running', command_excerpt: 'count-seats'}];
+      db.details = { lead: details('lead', { title: 'Attendance' }), other: details('other', { title: 'Lunch order' }) };
+    } });
+    const { host } = await mount(f);
+    const retained: (() => void)[] = [];
+    const when = async (predicate: () => boolean, action?: () => void) => {
+      const published = domPublication(host, predicate);
+      try { if (action) act(action); await published.promise; } finally { published.dispose(); }
+    };
+    const workTab = () => host.querySelector<HTMLButtonElement>('aside.details button[data-panel-tab="work"]');
+    const work = () => host.querySelector('aside.details [role="tabpanel"]:not([hidden]) [data-panel-row-id="count-seats"]');
+    const href = formatRoute({ view: 'conversation', threadId: 'other' });
+    const other = () => host.querySelector<HTMLAnchorElement>(`a[id^="thread-link-sidebar-"][href="${href}"]`);
+    const previousUrl = location.href;
+    const applyLocation = () => f.model.applyRoute(parseRoute(location.hash, history.state));
+    window.addEventListener('hashchange', applyLocation);
+    try {
+      await when(() => !!workTab() && !!other());
+      await when(() => !!work(), () => workTab()!.click());
+      expect(f.model.arrangement.peek()).toBeUndefined();
+      // Retained watches fill the real admission limit without opening Conversation tabs.
+      for (let i = 1; i < MAX_WATCHED_THREADS; i++) {
+        const watch = f.data.observeThread(f.data.threadContext(`watch-${i}`));
+        if (!watch.ok) throw new Error(`Could not retain watch ${i}`);
+        retained.push(() => watch.value.close());
+      }
+      const body = () => host.querySelector('.view .conversation-column-chrome');
+      await when(() => body()?.textContent?.includes(f.model.t.value('convo.openFailed')) === true, () => other()!.click());
+      expect(work()).not.toBeNull();
+    } finally {
+      window.removeEventListener('hashchange', applyLocation);
+      history.replaceState(history.state, '', previousUrl);
+      retained.forEach(close => close());
+    }
   });
 
   it('makes the token prompt the view content while authNeeded', async () => {
