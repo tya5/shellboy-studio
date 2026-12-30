@@ -1,3 +1,4 @@
+import { parseRoute } from "../src/route";
 import { arrangementIds, oneColumn } from "../src/arrangement";
 import { ArrangementRecord } from "../src/arrangement-record";
 import { expect, test } from "vitest";
@@ -250,13 +251,16 @@ test.each(["cold address", "previously ready"])("a deleted single Conversation i
 test("deleting the last Thread after closing one side clears the saved split and shows the ordinary fallback", async () => {
   let saved: string | null = null;
   const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, arrangementRecord: record });
-  const shown = (id: string) => signalArrival(() => {
+  let address = "#/conversation/lead";
+  const options = { route: "conversation", ownerResponds: () => true, arrangementRecord: record } as const;
+  const { model, data, t, db } = await fixtureModel({ ...options, threadId: parseRoute(address).threadId,
+    onNavigate: hash => { address = hash; } });
+  const shown = (model: Model, id: string) => signalArrival(() => {
     const screen = model.appScreen(false);
     return screen.state === "ready" && screen.thread_id === id ? screen : undefined;
   });
-  const initial = shown("lead");
-  const neighbour = shown("broken");
+  const initial = shown(model, "lead");
+  const neighbour = shown(model, "broken");
   try {
     await initial.promise;
     model.setConversationSize({ width: 1050, height: 710 });
@@ -264,13 +268,24 @@ test("deleting the last Thread after closing one side clears the saved split and
     await neighbour.promise;
     expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
     const detail = t.request("thread.get", matchesThread("broken"));
-    const fallback = shown("lead");
+    const fallback = shown(model, "lead");
     try {
+      delete db.threads.broken;
+      delete db.details.broken;
       t.push({ t: "changed", thread_ids: ["broken"], list: true, config_changed: false });
       t.ownerError((await detail).id, "thread_not_found");
       await fallback.promise;
-      expect(model.route.value.threadId).toBe("lead");
-      expect(record.read("/temp/owner-a")).toBeUndefined();
+      expect(address).toBe("#/conversation/lead");
     } finally { fallback.dispose(); }
   } finally { initial.dispose(); neighbour.dispose(); model.dispose(); data.stop(); }
+
+  const reload = await fixtureModel({ ...options, threadId: parseRoute(address).threadId, configure(db) {
+    delete db.threads.broken;
+    delete db.details.broken;
+  } });
+  const reopened = shown(reload.model, "lead");
+  try {
+    await reopened.promise;
+    expect(reload.model.arrangement.value).toBeUndefined();
+  } finally { reopened.dispose(); reload.model.dispose(); reload.data.stop(); }
 });
