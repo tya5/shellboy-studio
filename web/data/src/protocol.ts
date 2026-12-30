@@ -622,9 +622,10 @@ export type NotificationDescriptor =
 
 export type MessageProvenance =
   | {expect_reply:false;reply_to?:string}
-  | {expect_reply:true;reply_state?:never;reply_node_id?:never}
-  | {expect_reply:true;reply_state:'pending'|'awaiting_own_ask'|'ignored'|'cancelled';reply_node_id?:never}
-  | {expect_reply:true;reply_state:'replied';reply_node_id:string};
+  | ({expect_reply:true;/** The form a typed question asks for, as saved; absent on a plain question. */answer_schema?:Readonly<Record<string,unknown>>}&(
+    | {reply_state?:never;reply_node_id?:never}
+    | {reply_state:'pending'|'awaiting_own_ask'|'ignored'|'cancelled';reply_node_id?:never}
+    | {reply_state:'replied';reply_node_id:string}));
 
 export type AttemptId = string & { readonly __attemptId: unique symbol };
 

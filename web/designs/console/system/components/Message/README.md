@@ -15,6 +15,8 @@ A saved request caption starts with the History-provided Request marker. Append
 an admitted reply state when the exact receipt supplies it; a failed or unknown
 receipt does not imply a state. Bind receipt demand to the visible viewport, not
 to offscreen overscan or unloaded messages. The caption does not change the message body.
+A question to a person and the person's answer state no relation, also when History returns one:
+no caption and no receipt read (#727).
 
 A saved message's Branch or Rewind link is a ghost icon button (`branch.rewindFromMessage`) beside Copy message in the action row under the body, at every width (#675, replacing #354's phone menu in the sender line): the shared Tooltip shows its label, it has the same link target, and Copy message keeps its admission rules. A Branch mark stands before it in the same row. The sender line holds only who and when, so it has one height for every message: a message that becomes saved gains the row under its body and its text does not move. The first action's glyph stands on the text's left edge; the box reaches back only into the column gap (`system/shared/message.css`). Each box is `size-touch` at phone width and on touch.
 

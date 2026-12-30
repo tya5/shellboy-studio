@@ -66,6 +66,7 @@ import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
+import { statedRelation } from "../../../data/src/message-provenance";
 import { capturedWorkElementDisplay, capturedWorkExecutionDisplay, type WorkElementDisplay } from "../../../ui-core/src/work-element-display";
 import { HistoryWork, formatWorkElementDisplay } from "../system/history-work";
 import { Disclosure } from "../system/components/Disclosure";
@@ -339,7 +340,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={statedRelation(node)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -808,7 +809,7 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
   const speaker = speakerOf(node);
   const sender = speakerDisplay(speaker, model);
   return <ConversationFileLinks model={model} node={node}><Message bot={speaker.kind === "shellboy"} who={sender.header ? { ...sender.header, role: t("convo.modelSender") } : sender.label} at={at} text={body?.text ?? displayText ?? ""} copyMessage={(node.items === null || nodeAuthoritative) && completeBody(body) ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
-    <MessageRelation model={model} id={node.node_id!} provenance={node.provenance?.message} />
+    <MessageRelation model={model} id={node.node_id!} provenance={statedRelation(node)} />
     {sender.claim ? <div class="caption">{sender.claim}</div> : null}
     <BodyReadButton model={model} nodeId={node.node_id!} itemIdentity={itemIdentity} typedNode={nodeAuthoritative} unavailable={!nodeAuthoritative && node.items !== null} />
   </Message></ConversationFileLinks>;

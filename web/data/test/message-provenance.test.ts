@@ -4,11 +4,21 @@ it.each([
  {expect_reply:false},{expect_reply:false,reply_to:'request'},{expect_reply:true},
  ...['pending','awaiting_own_ask','ignored','cancelled'].map(reply_state=>({expect_reply:true,reply_state})),
  {expect_reply:true,reply_state:'replied',reply_node_id:'reply'},
+ {expect_reply:true,answer_schema:{type:'object',properties:{}}},
+ {expect_reply:true,answer_schema:{type:'object'},reply_state:'pending'},
 ])('admits exact relationship table row %j',value=>expect(admitMessageProvenance(value,'self')).toEqual(value));
-it.each([null,{}, {expect_reply:0},{expect_reply:false,reply_to:null},{expect_reply:false,reply_state:'pending'},{expect_reply:true,reply_state:'replied'},{expect_reply:true,reply_state:'pending',reply_node_id:'reply'},{expect_reply:true,reply_state:'awaiting_own_ask',reply_node_id:'reply'},{expect_reply:false,reply_state:'awaiting_own_ask'},{expect_reply:true,reply_state:'future'},{expect_reply:true,reply_node_id:'reply'},{expect_reply:false,reply_to:'self'},{expect_reply:false,reply_to:'x'.repeat(257)},{expect_reply:false,extra:'x'.repeat(4096)}])('quarantines invalid relation without losing sender/body %j',message=>{
+it.each([null,{}, {expect_reply:0},{expect_reply:false,reply_to:null},{expect_reply:false,reply_state:'pending'},{expect_reply:true,reply_state:'replied'},{expect_reply:true,reply_state:'pending',reply_node_id:'reply'},{expect_reply:true,reply_state:'awaiting_own_ask',reply_node_id:'reply'},{expect_reply:false,reply_state:'awaiting_own_ask'},{expect_reply:true,reply_state:'future'},{expect_reply:true,reply_node_id:'reply'},{expect_reply:false,reply_to:'self'},{expect_reply:false,reply_to:'x'.repeat(257)},{expect_reply:true,answer_schema:null},{expect_reply:true,answer_schema:[]},{expect_reply:false,answer_schema:{type:'object'}}])('quarantines invalid relation without losing sender/body %j',message=>{
  const node={node_id:'self',kind:'user',text:'Body stays',provenance:{sender:{kind:'model',thread_id:'source'},message}};
  const result=sanitizeMessageRelation(node);
  expect(result.text).toBe('Body stays');expect(result.provenance?.sender).toEqual(node.provenance.sender);expect(result.provenance).not.toHaveProperty('message');
+});
+it('leaves out a key it does not know, of any size, and keeps the known ones',()=>{
+ expect(admitMessageProvenance({expect_reply:false,reply_to:'request',future:'x'.repeat(4096)},'self')).toEqual({expect_reply:false,reply_to:'request'});
+});
+it.each([4096,4097])('bounds a relation with its answer schema as Core does: %i bytes',length=>{
+ const value={expect_reply:true,answer_schema:{title:''}};
+ value.answer_schema.title='x'.repeat(length-JSON.stringify(value).length);
+ expect(admitMessageProvenance(value,'self')).toEqual(length<=4096?value:undefined);
 });
 
 import {admitNotificationDescriptor} from '../src/message-provenance';

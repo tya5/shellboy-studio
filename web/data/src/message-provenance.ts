@@ -1,4 +1,4 @@
-import type {AttemptId, MessageProvenance, NotificationDescriptor, SavedOutputLimit} from './protocol';
+import type {AttemptId, HistoryItem, MessageProvenance, NotificationDescriptor, SavedOutputLimit} from './protocol';
 const bytes=new TextEncoder();
 export function admitInputOperationId(value:unknown):value is string {
  return typeof value==='string'&&value.length>0&&bytes.encode(value).length<=1024;
@@ -17,21 +17,36 @@ export function validHistoryProvenance(value:unknown, kind:unknown):boolean{
  }
  return !Object.hasOwn(value,'client_operation_id') || (kind==='user' && typeof value.client_operation_id==='string' && value.client_operation_id.length>0);
 }
-/** Optional metadata rejection cannot reject independent sender or body facts. */
-export function admitMessageProvenance(value:unknown,nodeId:unknown):MessageProvenance|undefined{
- if(!object(value)||bytes.encode(JSON.stringify(value)).length>4096)return;
- if(Object.keys(value).some(key=>!['expect_reply','reply_to','reply_state','reply_node_id'].includes(key)))return;
+const RELATION_KEYS=['expect_reply','reply_to','reply_state','reply_node_id','answer_schema'];
+/** Core's bound of one relation, its answer schema included (`message_budget.rs`). */
+const MAX_RELATION_BYTES=4096;
+/** Optional metadata rejection cannot reject independent sender or body facts. A key Studio does not know is left out; it does not discard the known ones. */
+export function admitMessageProvenance(input:unknown,nodeId:unknown):MessageProvenance|undefined{
+ if(!object(input))return;
+ const value=Object.fromEntries(RELATION_KEYS.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]));
+ if(bytes.encode(JSON.stringify(value)).length>MAX_RELATION_BYTES)return;
  const id=(v:unknown)=>typeof v==='string'&&v.length>0&&bytes.encode(v).length<=256&&v!==nodeId;
  const absent=(key:string)=>!Object.hasOwn(value,key);
  if(value.expect_reply===false){
-  if(!absent('reply_state')||!absent('reply_node_id'))return;
+  if(!absent('reply_state')||!absent('reply_node_id')||!absent('answer_schema'))return;
   if(absent('reply_to'))return {expect_reply:false};
   if(id(value.reply_to))return {expect_reply:false,reply_to:value.reply_to as string};
  }else if(value.expect_reply===true&&absent('reply_to')){
-  if(absent('reply_state')&&absent('reply_node_id'))return {expect_reply:true};
-  if(value.reply_state==='replied'&&id(value.reply_node_id))return {expect_reply:true,reply_state:'replied',reply_node_id:value.reply_node_id as string};
-  if(['pending','awaiting_own_ask','ignored','cancelled'].includes(value.reply_state as string)&&absent('reply_node_id'))return {expect_reply:true,reply_state:value.reply_state as 'pending'|'awaiting_own_ask'|'ignored'|'cancelled'};
+  if(!absent('answer_schema')&&!object(value.answer_schema))return;
+  const asked={expect_reply:true as const,...(object(value.answer_schema)?{answer_schema:value.answer_schema}:{})};
+  if(absent('reply_state')&&absent('reply_node_id'))return asked;
+  if(value.reply_state==='replied'&&id(value.reply_node_id))return {...asked,reply_state:'replied',reply_node_id:value.reply_node_id as string};
+  if(['pending','awaiting_own_ask','ignored','cancelled'].includes(value.reply_state as string)&&absent('reply_node_id'))return {...asked,reply_state:value.reply_state as 'pending'|'awaiting_own_ask'|'ignored'|'cancelled'};
  }
+}
+/**
+ * The relation a saved row states in a caption, and reads the reply state for. A question to a person (Core saves it as an
+ * `assistant` node) and the person's answer to it state none: the conversation already shows both (Studio issue 727).
+ */
+export function statedRelation(node:Pick<HistoryItem,'kind'|'provenance'>):MessageProvenance|undefined{
+ const message=node.provenance?.message;
+ if(node.kind==='assistant'||message?.expect_reply===false&&node.provenance?.sender?.kind==='human')return;
+ return message;
 }
 /** Invalid optional notification metadata is quarantined, not a body rejection. */
 export function admitNotificationDescriptor(value:unknown):NotificationDescriptor|undefined{
