@@ -232,12 +232,8 @@ export class UsageWalk {
       this.pageOne = true;
       this.remaining = MAX_WINDOWS;
       const request = this.window("reconcile", true);
-      const life = this.life.state;
-      if (!event || event === "returned" && life.mode.readiness === "ready" && !life.current && !life.queued && !life.hint && !life.wanted) {
-        this.life.dispatch({ type: "demand", request, replace: true });
-      } else {
-        this.life.dispatch(followTransport(event, request, { keep: false }));
-      }
+      this.life.dispatch(event ? followTransport(event, request, { keep: false, restartOnReturn: true })
+        : { type: "demand", request, replace: true });
     });
   }
 

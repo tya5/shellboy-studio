@@ -25,7 +25,7 @@ export type HomeSourceView = SectionRead & (
   | { readonly kind: "schedule"; readonly threadId?: string; readonly title?: string; readonly rows: readonly ScheduleRow[]; readonly count: CountEvidence; readonly canOpen: boolean }
   | { readonly kind: "usage"; readonly input: TokenMetric; readonly output: TokenMetric;
       readonly period: Period; readonly asOf?: string; readonly coverage: WalkCoverage;
-      readonly capped?: boolean; readonly reading: boolean; readonly refresh?: () => void; readonly stop?: () => void; readonly continue?: () => void }
+      readonly capped?: boolean; readonly reading: boolean; readonly refresh?: () => void }
 );
 
 type TokenMetric = { readonly kind: "tokens"; readonly known?: number; readonly lowerBound: boolean; readonly inconsistent?: boolean };
@@ -152,8 +152,7 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
       capped: state?.capped, error, reading: state?.status === "loading", retryBusy: state?.retrying,
       refresh: walk && ready.value ? onCurrent(() => walk.refresh()) : undefined,
       retry: readFailed(error) && walk ? onCurrent(() => { void walk.retry(); }) : undefined,
-      stop: walk && state?.status === "loading" ? onCurrent(() => walk.stop()) : undefined,
-      continue: walk && state?.canContinue ? onCurrent(() => { void walk.continue(); }) : undefined };
+    };
   }
 
   return {
