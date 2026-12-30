@@ -29,7 +29,12 @@ addEventListener('message', event => {
   // A new subscription reads the live projection, not a value cached before the DOM cut.
   stop();
   if (event.data.throwing) {
-    const cancel = shellboy.screen.onChange(() => { cancel(); throw new Error('Subscriber failed'); });
+    const error = new Error();
+    Object.defineProperty(error, 'message', { get() { throw new Error('Unreadable message'); } });
+    const value = { [Symbol.toPrimitive]() { throw new Error('Unprintable value'); } };
+    for (const failure of [new Error('Subscriber failed'), error, value]) {
+      const cancel = shellboy.screen.onChange(() => { cancel(); throw failure; });
+    }
   }
   const sample = shellboy.screen.onChange(screen => {
     sample();
@@ -103,13 +108,15 @@ try {
   const beforeFold = await evaluate('witness.events.length');
   await call('Emulation.setDeviceMetricsOverride', { width: 970, height: 640, deviceScaleFactor: 1, mobile: false });
   await dom(paneCount(1));
-  assert.deepEqual((await evaluate('witness.sample()')).screen, focused.screen);
   await call('Emulation.setDeviceMetricsOverride', { width: 1700, height: 850, deviceScaleFactor: 1, mobile: false });
   await dom(paneCount(2));
-  assert.deepEqual((await evaluate('witness.sample()')).screen, focused.screen);
-  const duringFold = await evaluate(`witness.events.slice(${beforeFold}).filter(event => event.page === 'demo' && event.screen).map(event => event.screen)`);
-  for (const screen of duringFold) assert.deepEqual(screen, focused.screen);
-  assert.deepEqual((await screenAfter('witness.enroll()', 'none')).screen, { state: 'none' });
+  const enrolled = await screenAfter('witness.enroll()', 'none');
+  assert.equal(enrolled.document, focused.document);
+  assert.deepEqual(enrolled.screen, { state: 'none' });
+  // This later value reached the same listener and cannot overtake earlier values on its port.
+  const folded = await evaluate(`witness.events.slice(${beforeFold}).filter(event => event.page === 'demo' && event.screen)`);
+  assert.deepEqual(folded.at(-1), enrolled);
+  for (const event of folded.slice(0, -1)) assert.deepEqual(event, focused);
   const local = await screenAfter('witness.local()', 'ready', 'broken');
   await screenAfter('witness.drop()', 'unavailable', 'broken');
   const reconnected = await screenAfter('witness.reconnect()', 'ready', 'broken', `event.document !== ${JSON.stringify(local.document)}`);
@@ -141,7 +148,11 @@ try {
   assert.equal(ready.screen.title, 'Replacement review');
   assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
   await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
-  const [survivor] = await evaluate(`Promise.all([witness.sample(true), witness.visible(event => event.error === 'Subscriber failed', witness.events.length)])`);
+  const [survivor, errors] = await evaluate(`(() => {
+    const start = witness.events.length;
+    return witness.sample(true).then(sample => [sample, witness.events.slice(start).flatMap(event => event.error ? [event.error] : [])]);
+  })()`);
   assert.deepEqual(survivor.screen, { state: 'none' });
+  assert.deepEqual(errors, ['Subscriber failed', 'Screen listener failed', 'Screen listener failed']);
   console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, own page, and throwing subscriber passed.');
 } finally { if (browser) await browser.close(); await server.close(); }

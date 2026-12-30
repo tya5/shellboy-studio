@@ -68,7 +68,12 @@
     const receive = (screen) => {
       if (!screenListeners.has(receive)) return;
       try { fn(screen); }
-      catch (error) { fail("script", error instanceof Error ? error.message : error); }
+      catch (error) {
+        let message = "Screen listener failed";
+        try { message = String(error instanceof Error ? error.message : error); } catch {}
+        // A page's thrown value or its error-reporting path must not stop the other listeners.
+        try { fail("script", message); } catch {}
+      }
     };
     screenListeners.add(receive);
     if (window.parent === window) queueMicrotask(() => receive({ state: "none" }));
