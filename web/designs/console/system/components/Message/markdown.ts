@@ -38,6 +38,35 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     const written = raw.startsWith("<") ? raw.slice(1, -1) : raw;
     return result.ok && /^[a-z]:\\/i.test(written) ? { ...result, str: written } : result;
   };
+  // Project an eligible offer before replacing every other Home label with text,
+  // so neither image extraction nor the inline renderer can activate its contents.
+  const labelText = (tokens: readonly Token[]): string => tokens.map(token => {
+    if (token.type === "image") return labelText(token.children ?? []);
+    if (token.type === "softbreak" || token.type === "hardbreak") return "\n";
+    return token.type === "text" || token.type === "code_inline" ? token.content : "";
+  }).join("");
+  md.core.ruler.push("home_destinations", state => {
+    const offer = state.env.takeOffer && homeOffer(state.src, state.tokens);
+    if (offer) { state.tokens.splice(-3); state.env.takeOffer(offer); }
+    for (const block of state.tokens) {
+      const inline = block.children;
+      if (!inline) continue;
+      const result: Token[] = [];
+      for (let i = 0; i < inline.length; i++) {
+        const open = inline[i]!;
+        if (open.type !== "link_open" || destinationKind(open.attrGet("href")) !== "home") {
+          result.push(open);
+          continue;
+        }
+        const end = inline.findIndex((part, j) => j > i && part.type === "link_close" && part.level === open.level);
+        const label = new state.Token("text", "", 0);
+        label.content = labelText(inline.slice(i + 1, end));
+        result.push(label);
+        i = end;
+      }
+      block.children = result;
+    }
+  });
   // Move actionable images outside links, balancing emphasis across each split.
   md.core.ruler.push("image_destinations", state => {
     for (const block of state.tokens) {
@@ -132,11 +161,6 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     if (spans.has(token)) return "<span>";
     const href = token.attrGet("href");
     const kind = destinationKind(href);
-    if (kind === "home") {
-      const end = tokens.find((part, j) => j > i && part.type === "link_close" && part.level === token.level);
-      if (end) textLinks.add(end);
-      return "";
-    }
     if (typeof href === "string" && (kind === "app" || kind === "file")) {
       if (token.markup === "autolink") {
         textLinks.add(tokens[i + 2]!); // Markdown-it emits open, text, close for autolinks.
@@ -178,11 +202,5 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     token.attrSet("referrerpolicy", "no-referrer");
     return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
-  return (text, externalImages = true, takeOffer) => {
-    const env = { externalImages };
-    const tokens = md.parse(text, env);
-    const offer = takeOffer && homeOffer(text, tokens);
-    if (offer) { tokens.splice(-3); takeOffer(offer); }
-    return md.renderer.render(tokens, md.options, env);
-  };
+  return (text, externalImages = true, takeOffer) => md.render(text, { externalImages, takeOffer });
 }
