@@ -22,11 +22,7 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
   const tryOffer = vi.fn<HomeClient["tryOffer"]>().mockResolvedValueOnce({ kind: "refused", reason: "invalid_digest" })
     .mockImplementationOnce(() => new Promise(resolve => { finishTry = resolve; }))
     .mockResolvedValue({ kind: "read", value: candidate });
-  let marker: string | undefined, serial = 0;
-  const f = await fixtureModel({ ownerResponds: call => call.command !== "message.send", capabilities: ["history.window"], threadId: "t", home: {
-    client: { tryOffer, read: vi.fn(), write: vi.fn() },
-    address: { push: () => marker = `entry-${++serial}`, back: id => { expect(id).toBe(marker); marker = undefined; f.model.homeTrial?.location(undefined); return true; } },
-  }, configure(db) {
+  const f = await fixtureModel({ ownerResponds: call => call.command !== "message.send", capabilities: ["history.window"], threadId: "t", home: { tryOffer, read: vi.fn(), write: vi.fn() }, configure(db) {
     db.threads = { t: summary("t") }; db.details.t = details("t");
     db.history.t = [{ kind, node_id: "answer", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
       { kind: "user", node_id: "human", selection: { ordinal: 1 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
@@ -83,7 +79,11 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     const reopened = published("reopened trial", () => !!button("Back to conversation"));
     try { act(() => visibleOffer()!.click()); await reopened.promise; }
     finally { reopened.dispose(); }
-    const dispatched = published("History restored before the send reply", () => !!visibleOffer() && !button("Back to conversation"));
+    // A stale composer action without admissible text cannot replace the visible trial.
+    expect(await f.model.send(f.model.binding.peek(), "")).toBe(false);
+    expect(composer().value).toBe("Draft to keep");
+    expect(button("Back to conversation")).toBeDefined();
+    const dispatched = published("History restored before the send reply", () => !!visibleOffer() && !button("Back to conversation") && host.textContent!.includes("Draft to keep"));
     const refused = published("ordinary refused message Retry", () => {
       const retry = button("Send again");
       return !!retry && retry.closest(".conversation-history-content:not([inert])") !== null;

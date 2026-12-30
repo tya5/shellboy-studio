@@ -14,14 +14,12 @@ function fixture() {
   let respond!: (result: HomeRead<HomeCandidate>) => void;
   const fetch = vi.fn<HomeClient["tryOffer"]>().mockImplementation(() => new Promise(resolve => { respond = resolve; }));
   const host = signal<{ binding?: ConversationBinding; directory?: string; instance?: string; connected: boolean }>(owner);
-  const push = vi.fn(() => "trial-entry");
-  const back = vi.fn<(marker: string) => boolean>(() => false);
   const restore = vi.fn();
-  const trial = new HomeTrial({ tryOffer: fetch, read: vi.fn(), write: vi.fn() }, { push, back }, () => host.value);
-  return { trial, host, push, back, restore, begin: (key = "one") => trial.try(binding, key, offer, restore), respond: () => respond };
+  const trial = new HomeTrial({ tryOffer: fetch, read: vi.fn(), write: vi.fn() }, () => host.value);
+  return { trial, host, restore, begin: (key = "one") => trial.try(binding, key, offer, restore), respond: () => respond };
 }
 
-it("only publishes the latest explicit Try and never replays a marker", async () => {
+it("only publishes the latest explicit Try and restores reading only on Return", async () => {
   const f = fixture();
   try {
     const original = f.begin(), old = f.respond();
@@ -29,11 +27,9 @@ it("only publishes the latest explicit Try and never replays a marker", async ()
     old(read); await original;
     expect(f.trial.shown.value).toBeUndefined();
     released(read); await current;
-    const marker = f.trial.shown.value!.marker;
-    expect(marker).toBe("trial-entry");
-    f.trial.location(undefined);
+    expect(f.trial.shown.value?.candidate).toBe(candidate);
+    f.trial.returnToHistory();
     expect(f.restore).toHaveBeenCalledOnce();
-    f.trial.location(marker);
     expect(f.trial.shown.value).toBeUndefined();
   } finally { f.trial.close(); }
 });
@@ -46,7 +42,6 @@ it.each(["loss", "other pane", "new owner"] as const)("does not publish a late T
       : event === "other pane" ? { ...owner, binding: undefined } : { ...owner, instance: "two" };
     f.respond()(read); await reading;
     expect(f.trial.shown.value).toBeUndefined();
-    expect(f.push).not.toHaveBeenCalled();
   } finally { f.trial.close(); }
 });
 
@@ -56,9 +51,9 @@ it("retains a shown trial over same-instance loss but retires it on replacement"
     const reading = f.begin(); f.respond()(read); await reading;
     f.host.value = { ...owner, connected: false, instance: undefined };
     expect(f.trial.shown.value?.candidate.profile.title).toBe("Morning");
-    const exit = new Promise<string>(resolve => f.back.mockImplementationOnce((marker: string) => { resolve(marker); return true; }));
     f.host.value = { ...owner, instance: "two" };
-    expect(await exit).toBe("trial-entry");
+    expect(f.restore).not.toHaveBeenCalled();
+    f.host.value = owner;
     expect(f.trial.shown.value).toBeUndefined();
   } finally { f.trial.close(); }
 });
