@@ -62,7 +62,6 @@
     screenPort?.close();
     screenPort = latestScreen = undefined;
   };
-  window.addEventListener("pagehide", stopScreen);
   function onScreenChange(fn) {
     if (typeof fn !== "function") throw new TypeError("Expected a screen listener");
     const receive = (screen) => {
