@@ -44,7 +44,7 @@ it("admits each visible selection, retries just the busy slot, and retires hidde
     finally { outcome.dispose(); }
   };
   const args = (call: { args?: unknown }) => (call.args as { thread_id?: string } | undefined)?.thread_id;
-  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Slots = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   try {
     await visible(() => !!composer("lead") && !!retry(), () => render(<Slots />, host));
     expect(composer("broken")).toBeFalsy();
@@ -129,7 +129,7 @@ it("clears a legacy open refusal when a different store can show the conversatio
     },
   });
   const host = document.body.appendChild(document.createElement("div"));
-  const Current = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Current = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const composer = () => host.querySelector("[data-conversation-composer]");
   try {
     act(() => render(<Current />, host));
@@ -154,7 +154,7 @@ it("clears a legacy open refusal when a different store can show the conversatio
 it("keeps an open fold in the same store and closes it for the same Thread in a different store", async () => {
   const { model, t } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
   const host = document.body.appendChild(document.createElement("div"));
-  const Current = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Current = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const work = () => host.querySelector<HTMLDetailsElement>("[data-work-group]");
   const visible = async (published: () => boolean, action: () => void) => {
     const outcome = domPublication(host, published);
@@ -195,7 +195,7 @@ it("publishes a step, branch and received Ask with its sender in the noncurrent 
   model.setConversationSize({ width: 1000, height: 700 });
   const host = document.body.appendChild(document.createElement("div"));
   const section = (id: string) => host.querySelector(`[data-conversation-thread="${id}"]`);
-  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Slots = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const visible = async (published: () => boolean, action: () => void) => {
     const outcome = domPublication(host, published);
     try { act(action); await outcome.promise; } finally { outcome.dispose(); }
@@ -262,7 +262,7 @@ it("returns to the old place after hiding but opens at the end after closing and
     configure(db) { db.history.lead = rows; },
   });
   const host = document.body.appendChild(document.createElement("div"));
-  const Current = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Current = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const visible = async (text: string, action: () => void) => {
     const outcome = domPublication(host, () => host.textContent?.includes(text) === true);
     try { act(action); await outcome.promise; } finally { outcome.dispose(); }
@@ -318,7 +318,7 @@ it.each(["20 senders", "shared pane demand", "same-store restart", "same-instanc
   });
   if (mode === "shared pane demand") model.setConversationSize({ width: 1000, height: 700 });
   const host = document.body.appendChild(document.createElement("div"));
-  const Slots = () => <Conversation model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
+  const Slots = () => <Conversation panelPlacement="dock" model={model} surface={model.surface.value} panelView={{ kind: "absent" }} />;
   const has = (thread: string, text: string) => host.querySelector(`[data-conversation-thread="${thread}"]`)?.textContent?.includes(text) === true;
   const visible = async (published: () => boolean, action: () => void) => {
     const outcome = domPublication(host, published);

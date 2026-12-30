@@ -49,7 +49,7 @@ async function open(lang: Lang = "en", phone = false, modelStep = false, configu
     const thread = f.model.binding.value?.handle?.threadId;
     const panel = useConversationPanel({ placement: phone ? "header" : "dock",
       admittedThread: thread, requestedThread, open: () => setRequestedThread(thread), close: () => setRequestedThread(undefined) });
-    return <FixtureConversation model={f.model} panelView={panel} />;
+    return <FixtureConversation model={f.model} panelPlacement={phone ? "header" : "dock"} panelView={panel} />;
   };
   await act(async () => { render(<View />, host!); if (!automaticOwner) await settle(f.t, f.db); });
   return f;

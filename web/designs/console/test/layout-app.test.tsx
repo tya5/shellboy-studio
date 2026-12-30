@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
-import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "../../../test/mounted-render";
 import { fixtureModel } from "../../../ui-core/test/fixture";
@@ -10,11 +9,12 @@ import type { DesignContext, Prefs } from "../../../ui-core/src";
 import type { LayoutApp } from "../../../ui-core/src/layout";
 import { DESIGNS } from "../../registry";
 import { details, summary } from "../../../data/test/harness";
-import { defaultConsoleLayout } from "../layout";
-import { FixtureConversation } from "./mounted-conversation-fixture";
-import { PanelToggle, useConversationPanel } from "../screens/ConversationSurfaceView";
-import { OverlayHost } from "../system/components/OverlayHost";
-import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
+import { admitConsoleLayout } from "../layout";
+import defaultLayout from "../layout/default.json";
+import { createLayoutFiles } from "../../../app/layout-files";
+import { ArrangementRecord } from "../../../ui-core/src/arrangement-record";
+import { oneColumn } from "../../../ui-core/src/arrangement";
+import { App } from "../screens/App";
 import { LayoutAppHost } from "../screens/LayoutApp";
 
 const spec: LayoutApp = { part: "app", name: "usage-monitor", threadId: "lead", height: "compact", params: {period: "week"} };
@@ -102,29 +102,33 @@ it("retires exactly the removed slot, including its late replacement, while anot
 
 it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its screen subscription across %s selection", async mode => {
   const split = mode === "split";
-  const placement = mode === "sheet" ? "header" : "dock";
   const title = "Usage monitor";
-  const {model, data, t} = await fixtureModel({ route: "conversation", threadId: "lead",
-    ownerResponds: call => call.command !== "apps.open", configure(db) {
-      db.threads = { lead: summary("lead", { title: "Attendance" }), other: summary("other", { title: "Lunch order" }) };
-      db.details = { lead: details("lead", { title: "Attendance" }), other: details("other", { title: "Lunch order" }) };
+  let saved: string | null = null;
+  const arrangementRecord = new ArrangementRecord(() => ({getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; }}));
+  arrangementRecord.write("/temp/owner-a", oneColumn(["lead", "spare"], "lead"));
+  const idOf = (args: unknown) => (args as {thread_id?: string})?.thread_id;
+  const lead = details("lead", { title: "Attendance" });
+  const {model, data, t} = await fixtureModel({ route: "conversation", threadId: "lead", arrangementRecord,
+    ownerResponds: call => call.command !== "apps.open" && !(call.command === "thread.get" && ["lead", "other"].includes(idOf(call.args) ?? "")), configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "apps.availability" ? {ok: true, result: {installed: true}} : answer(call);
+      db.threads = { lead: summary("lead", { title: "Attendance" }), other: summary("other", { title: "Lunch order" }), spare: summary("spare", {title: "Venue"}) };
+      db.details = { lead, other: details("other", { title: "Lunch order" }), spare: details("spare") };
     } });
   const host = document.body.appendChild(document.createElement("div"));
-  const prefs = signal<Prefs>({design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: {cached: 0.1, output: 5}});
-  const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
-  const layout = [spec, ...defaultConsoleLayout.rightSidebar];
-  function Screen() {
-    const [requested, setRequested] = useState<string>();
-    const surface = model.surface.value;
-    const admitted = surface.kind === "admitted" ? surface.binding.threadId : undefined;
-    const panel = useConversationPanel({ placement, admittedThread: admitted, requestedThread: requested,
-      open: () => setRequested(admitted), close: () => setRequested(undefined) });
-    const view = placement === "dock" && hasMultiplePanes(model.arrangement.value) ? { kind: "docked" as const } : panel;
-    return <OverlayHost>
-      {"opener" in view && <PanelToggle t={model.t.value} opener={view.opener} />}
-      <FixtureConversation model={model} panelView={view} panelPlacement={placement} inspectorLayout={layout} layoutContext={context} />
-    </OverlayHost>;
+  const style = mode === "sheet" ? document.head.appendChild(document.createElement("style")) : undefined;
+  if (style) {
+    host.dataset.inspectorSheetFixture = "";
+    style.textContent = "[data-inspector-sheet-fixture] .shell { --thread-sidebar-mode: drawer; }";
   }
+  const prefs = signal<Prefs>({design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: {cached: 0.1, output: 5}});
+  const updatePrefs: DesignContext["updatePrefs"] = change => { prefs.value = {...prefs.value, ...change(prefs.value)}; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({layoutFile})), admitConsoleLayout);
+  const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs, layoutFiles, submitToken: async () => false};
+  const revision = "a".repeat(64);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => input === "/layout-files/work"
+    ? Response.json({...defaultLayout, regions: {...defaultLayout.regions, rightSidebar: [spec, ...defaultLayout.regions.rightSidebar]}}, {headers: {etag: `"${revision}"`}})
+    : Response.json({}));
   const frame = () => host.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
   const pane = (id: string) => host.querySelector<HTMLElement>(`[data-conversation-thread="${id}"]`);
   const composer = (id: string) => pane(id)?.querySelector("[data-conversation-composer]");
@@ -134,9 +138,12 @@ it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its 
   };
   let channel: MessageChannel | undefined;
   try {
+    await layoutFiles.select("work", revision);
     model.setConversationSize({width: 1100, height: 700});
+    const firstRead = t.calls("thread.get").find(call => idOf(call.args) === "lead")!;
     const request = t.request("apps.open", call => (call.args as {name?: string})?.name === spec.name);
-    await when(() => !!composer("lead"), () => render(<Screen />, host));
+    const words = model.t.value;
+    await when(() => !!pane("lead")?.querySelector(`[aria-label="${words("convo.loading")}"]`), () => render(<App context={context} />, host));
     const call = await request;
     await when(() => !!frame(), () => t.ok(call.id, {name: spec.name, title, thread: spec.threadId, url, params: spec.params, page: false}));
     const mounted = frame()!;
@@ -148,7 +155,7 @@ it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its 
         if (event.data?.state === state && event.data.thread_id === id) resolve();
       };
     });
-    const initial = nextScreen("lead");
+    const initial = nextScreen("lead", "opening");
     act(() => { window.dispatchEvent(new MessageEvent("message", {origin: "null", source: appWindow,
       data: {shellboy: true, type: "screen"}, ports: [channel!.port2]})); });
     await initial;
@@ -156,7 +163,10 @@ it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its 
       expect(frame()).toBe(mounted);
       expect(frame()?.contentWindow).toBe(appWindow);
     };
-    const words = model.t.value;
+    const ready = nextScreen("lead");
+    await when(() => !!composer("lead"), () => t.ok(firstRead.id, lead));
+    sameFrame();
+    await ready;
     if (mode === "sheet") {
       const opener = [...host.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === words("panel.expand"))!;
       const dialog = () => host.querySelector<HTMLDialogElement>("dialog[open]");
@@ -191,19 +201,22 @@ it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its 
     await when(() => !!composer("other"), () => t.ok(retried.id, details("other", { title: "Lunch order" })));
     sameFrame();
     await admitted;
-    const focused = nextScreen("lead");
-    await when(() => split ? !!pane("lead")?.querySelector('[data-current-strip="true"]') : !!composer("lead"), () => {
-      if (split) pane("lead")!.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}));
-      else host.querySelector<HTMLButtonElement>('[data-conversation-tab="lead"]')!.click();
-    });
-    sameFrame();
-    await focused;
-    const deleted = nextScreen("lead", "unavailable");
-    await when(() => pane("lead")?.textContent?.includes(words("convo.deletedTab")) === true, () => model.onThreadSetDeleted(["lead"]));
+    if (split) {
+      const focused = nextScreen("lead");
+      await when(() => !!pane("lead")?.querySelector('[data-current-strip="true"]'), () => {
+        pane("lead")!.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}));
+      });
+      sameFrame();
+      await focused;
+    }
+    const deletedId = split ? "lead" : "other";
+    const deleted = nextScreen(deletedId, "unavailable");
+    await when(() => pane(deletedId)?.textContent?.includes(words("convo.deletedTab")) === true, () => model.onThreadSetDeleted([deletedId]));
     sameFrame();
     await deleted;
   } finally {
     channel?.port1.close(); channel?.port2.close();
+    fetch.mockRestore(); style?.remove();
     act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
   }
 });

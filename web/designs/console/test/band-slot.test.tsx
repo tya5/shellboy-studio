@@ -25,16 +25,21 @@ const refuseOpen = (f: Fixture) => {
 let cleanup: (() => void) | undefined;
 afterEach(() => { cleanup?.(); cleanup = undefined; vi.useRealTimers(); });
 
-async function mount(f: Fixture) {
+function mountApp(f: Fixture) {
   const host = document.createElement('div');
   document.body.append(host);
   const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }]), lang: 'en' });
   const context: DesignContext = { model: f.model, prefs, designs: [], updatePrefs: change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; }, submitToken: async () => false };
   const step = async (work: () => void) => { await act(async () => { work(); await settle(f.t, f.db); }); };
-  await step(() => render(<App context={context} />, host));
   cleanup = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
   const slot = () => host.querySelectorAll<HTMLElement>('footer.status [data-band-notice]');
-  return { host, step, slot };
+  return { host, step, slot, draw: () => render(<App context={context} />, host) };
+}
+
+async function mount(f: Fixture) {
+  const app = mountApp(f);
+  await app.step(app.draw);
+  return app;
 }
 
 /** The `.main` children between the header and the one holding `.view`: only top-layer dialogs may sit there. */
@@ -92,7 +97,7 @@ describe('header-to-view invariant and the always-present band slot', () => {
       db.shells.lead = [{execution_id: 'count-seats', state: 'running', command_excerpt: 'count-seats'}];
       db.details = { lead: details('lead', { title: 'Attendance' }), other: details('other', { title: 'Lunch order' }) };
     } });
-    const { host } = await mount(f);
+    const { host, draw } = mountApp(f);
     const retained: (() => void)[] = [];
     const when = async (predicate: () => boolean, action?: () => void) => {
       const published = domPublication(host, predicate);
@@ -106,9 +111,8 @@ describe('header-to-view invariant and the always-present band slot', () => {
     const applyLocation = () => f.model.applyRoute(parseRoute(location.hash, history.state));
     window.addEventListener('hashchange', applyLocation);
     try {
-      await when(() => !!workTab() && !!other());
+      await when(() => !!workTab() && !!other(), draw);
       await when(() => !!work(), () => workTab()!.click());
-      expect(f.model.arrangement.peek()).toBeUndefined();
       // Retained watches fill the real admission limit without opening Conversation tabs.
       for (let i = 1; i < MAX_WATCHED_THREADS; i++) {
         const watch = f.data.observeThread(f.data.threadContext(`watch-${i}`));
