@@ -19,6 +19,8 @@ mod enrolled;
 pub mod envelope;
 pub mod events;
 mod file_links;
+pub mod home_contract;
+
 pub mod hub;
 pub mod launcher;
 mod local_browser;
