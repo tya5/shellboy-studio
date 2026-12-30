@@ -433,7 +433,7 @@ export class AppModel {
   private readonly reloadCopy: CopyMirror | undefined;
   /** The receipt question in flight per connection and operation. */
   private readonly receiptQuestions = new Map<string, Promise<boolean>>();
-  /** The first detail admits a tab; a refresh refusal does not revoke accepted content. */
+  /** The first detail admits a tab; only confirmed deletion revokes accepted content. */
   conversationSurface(thread: string | undefined) {
     if (this.route.value.view !== "conversation") return { kind: "empty" } as const;
     const tabbed = !!this.arrangementState.value;
@@ -446,8 +446,9 @@ export class AppModel {
     } : undefined);
     if (!slot) return legacyError ? refuse(legacyError) : { kind: thread || this.firstThreadPending.value ? "pending" : "empty" } as const;
     const binding = slot.value;
+    const detail = binding.handle.detail.value;
+    if (!tabbed && detail.error?.kind === "owner" && detail.error.code === "thread_not_found") return refuse(detail.error);
     if (tabbed) {
-      const detail = binding.handle.detail.value;
       if (!detail.value) return detail.error ? refuse(detail.error, () => {
         if (binding.handle.detail.peek() === detail && binding.capture(() => true)()) binding.handle.retryRead("thread");
       }) : { kind: "pending" } as const;
@@ -1171,7 +1172,7 @@ export class AppModel {
     if (!after || before === after || (split && !this.splitOffered(before, id, act, size, after))) return false;
     const selected = currentPane(after).selected;
     batch(() => {
-      if (!after.split && arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
+      if (arrangementIds(after).length === 1 && this.tabDeleted(selected)) {
         this.leaveDeletedArrangement(selected, this.deletedTabIds.peek());
         return;
       }
@@ -1235,7 +1236,7 @@ export class AppModel {
         if (!matched.length) return;
         const known = new Set([...this.deletedTabIds.peek(), ...matched]);
         this.deletedTabIds.value = known;
-        if (!tabs.split && idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
+        if (idsInArrangement.length === 1) this.leaveDeletedArrangement(selected, new Set([...known, ...deleted]));
         else if (known.has(selected)) this.resetConversationPanel(hasMultiplePanes(tabs));
         return;
       }
@@ -1888,7 +1889,7 @@ export class AppModel {
     if (!current?.() || !interrupt || !("turnId" in interrupt) || interrupt.turnId !== turnId) return;
     const claim = this.claimReport();
     const out = await this.ops.turnInterrupt(turnId);
-    if (current()) claim.settle(this.failure("turn.interrupt", out));
+    if (current() || this.stopUnconfirmedHere(binding, out)) claim.settle(this.failure("turn.interrupt", out));
   }
 
   async stopRun(binding: ConversationBinding | undefined, runId: string, report?: FeedbackClaim): Promise<void> {
@@ -1896,7 +1897,13 @@ export class AppModel {
     if (!current?.()) return;
     const claim = report ?? this.claimReport();
     const out = await this.ops.runStop(runId);
-    if (current()) claim.settle(this.failure("run.stop", out));
+    if (current() || this.stopUnconfirmedHere(binding, out)) claim.settle(this.failure("run.stop", out));
+  }
+
+  private stopUnconfirmedHere(binding: ConversationBinding | undefined, out: Outcome<unknown>): boolean {
+    // Losing a connection retires reads, not an unanswered Stop pressed in this mounted pane.
+    return !out.ok && out.error.kind === "unconfirmed" && !!binding &&
+      binding.mounted.peek() && this.bindingFor(binding.threadId) === binding;
   }
 
   async actOnShell(binding: ConversationBinding, executionId: string, action: "background" | "stop", report?: FeedbackClaim): Promise<void> {

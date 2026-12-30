@@ -225,3 +225,52 @@ test("tabs survive a Core restart and reload, but another store does not restore
     expect(arrangementIds(reload.model.arrangement.value)).toEqual(["lead", "child"]);
   } finally { reload.model.dispose(); }
 });
+
+test.each(["cold address", "previously ready"])("a deleted single Conversation is unavailable to following Apps from a %s", async path => {
+  const readyFirst = path === "previously ready";
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead",
+    ownerResponds: call => readyFirst || call.command !== "thread.get" || !matchesThread("lead")(call) });
+  const screen = (state: "ready" | "unavailable", id: string) => signalArrival(() => {
+    const value = model.appScreen(false);
+    return value.state === state && value.thread_id === id ? value : undefined;
+  });
+  const ready = readyFirst ? screen("ready", "lead") : undefined;
+  const missing = screen("unavailable", "lead");
+  try {
+    if (ready) await ready.promise;
+    // The cold-address request may already be sent when the fixture returns.
+    const detail = readyFirst ? t.request("thread.get", matchesThread("lead"))
+      : t.calls("thread.get").find(matchesThread("lead")) ?? t.request("thread.get", matchesThread("lead"));
+    if (readyFirst) t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
+    t.ownerError((await detail).id, "thread_not_found");
+    expect(await missing.promise).toEqual({ state: "unavailable", thread_id: "lead" });
+  } finally { ready?.dispose(); missing.dispose(); model.dispose(); data.stop(); }
+});
+
+test("deleting the last Thread after closing one side clears the saved split and shows the ordinary fallback", async () => {
+  let saved: string | null = null;
+  const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, arrangementRecord: record });
+  const shown = (id: string) => signalArrival(() => {
+    const screen = model.appScreen(false);
+    return screen.state === "ready" && screen.thread_id === id ? screen : undefined;
+  });
+  const initial = shown("lead");
+  const neighbour = shown("broken");
+  try {
+    await initial.promise;
+    model.setConversationSize({ width: 1050, height: 710 });
+    expect(model.conversationTabAct({ kind: "right", id: "broken" })).toBe(true);
+    await neighbour.promise;
+    expect(model.conversationTabAct({ kind: "close", id: "lead" })).toBe(true);
+    const detail = t.request("thread.get", matchesThread("broken"));
+    const fallback = shown("lead");
+    try {
+      t.push({ t: "changed", thread_ids: ["broken"], list: true, config_changed: false });
+      t.ownerError((await detail).id, "thread_not_found");
+      await fallback.promise;
+      expect(model.route.value.threadId).toBe("lead");
+      expect(record.read("/temp/owner-a")).toBeUndefined();
+    } finally { fallback.dispose(); }
+  } finally { initial.dispose(); neighbour.dispose(); model.dispose(); data.stop(); }
+});
