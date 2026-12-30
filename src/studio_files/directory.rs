@@ -2,14 +2,20 @@
 //! catalogue nor selection re-resolves a checked name through a pathname.
 use std::{fs::File, io, path::Path};
 
-pub(super) struct Directory(File);
+pub(crate) struct Directory(File);
 
 impl Directory {
-    pub(super) fn open(data: &Path) -> io::Result<Option<Self>> {
+    pub(crate) fn studio(data: &Path) -> io::Result<Self> {
         let root = platform::root(data)?;
-        let layouts = platform::child(&root, "studio", true)
-            .and_then(|studio| platform::child(&studio, "layouts", true));
-        match layouts {
+        platform::child(&root, "studio", true).map(Self)
+    }
+
+    pub(crate) fn open(data: &Path, kind: super::Kind) -> io::Result<Option<Self>> {
+        // Keep a missing data root distinct from a missing proposal directory.
+        let root = platform::root(data)?;
+        match platform::child(&root, "studio", true)
+            .and_then(|studio| platform::child(&studio, kind.directory(), true))
+        {
             Ok(dir) => Ok(Some(Self(dir))),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err),
@@ -24,7 +30,7 @@ impl Directory {
         Ok(file)
     }
 
-    pub(super) fn names(&self, limit: usize) -> io::Result<Vec<String>> {
+    pub(crate) fn names(&self, limit: usize) -> io::Result<Vec<String>> {
         platform::names(&self.0, limit)
     }
 }

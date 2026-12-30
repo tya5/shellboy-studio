@@ -31,6 +31,7 @@ mod paired_picker;
 pub mod startup_attempt;
 mod thread_export;
 
+mod home_selection;
 mod layout_files;
 pub mod live;
 mod login_startup;
@@ -40,6 +41,7 @@ pub mod process;
 pub mod release_notice;
 pub mod seam;
 pub mod server;
+mod studio_files;
 mod themes;
 pub mod ws_limits {
     pub use crate::ws::{MAX_SERVER_FRAME_BYTES, SESSION_IN_FLIGHT, SESSION_QUEUE};
