@@ -33,7 +33,7 @@ export function formatWorkElementDisplay(source: WorkElementDisplay, t: Translat
     contentLabel: source.replyRecoveryThreadId !== undefined && replyRecoveryTitle?.trim()
       ? t("work.replyRecoveryWaitNamed", { title: replyRecoveryTitle })
       : source.contentLabel.parts.map(part => typeof part === "string" ? part : t(part.key)).join("; "),
-    state: source.state === null ? null : source.state.value,
+    state: source.state?.executionStatus !== undefined ? activityStatusLabel(t, source.state.executionStatus) : source.state?.value ?? null,
     executionStatus: source.state?.executionStatus,
     stateSourceLabel: source.state?.source === "client" ? "CLIENT" : null,
     detailPolicy: source.detailPolicy,
@@ -147,9 +147,10 @@ export function WorkElementRow(props: WorkElementRowProps) {
     </>
   );
   if (props.detailPolicy === "none" || props.detailPolicy === "unavailable") {
+    const statusOnly = !execution && display.executionStatus !== undefined;
     return (
       <div class="work-element-row" data-work-element-key={props.anchorKey} data-state-source={display.source.state?.source} data-state-value={display.source.state?.value} data-exit-code={display.source.state?.exitCode ?? undefined} data-detail-policy={props.detailPolicy}>
-        <div class="work-element-row__line" role="group" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</div>
+        <div class={statusOnly ? "work-element-row__line execution-line" : "work-element-row__line"} data-status-only={statusOnly || undefined} role="group" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</div>
       </div>
     );
   }

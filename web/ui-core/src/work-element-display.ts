@@ -113,12 +113,14 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
           parts = [word(notification.agent_background_ended ? "work.settingsChangedBackgroundEnded" : "work.threadSettingsChanged")];
           for (const field of notification.changed_fields) context.push({ name: "changed_field", value: field });
           break;
-        case "shell_ended":
+        case "shell_ended": {
           parts = [word("work.shellEnded")];
           context.push({ name: "execution_id", value: notification.execution_id });
-          state = { source: "wire", value: notification.state,
+          const executionStatus = notification.state === "exited" && notification.exit_code === undefined ? undefined : statusOfShell(notification.state, notification.exit_code);
+          state = { source: "wire", value: notification.state, ...(executionStatus ? { executionStatus } : {}),
             ...(notification.exit_code !== undefined ? { exitCode: notification.exit_code } : {}) };
           break;
+        }
       }
       break;
     }

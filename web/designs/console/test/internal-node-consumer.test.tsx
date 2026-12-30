@@ -50,7 +50,13 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
-it('shows the seven issued notices in the current language without translating saved messages',async()=>{
+it('shows issued notices and shell outcomes in the current language without translating saved messages',async()=>{
+ const outcomes = [
+  {state:'exited', code:7, mark:'failed', en:'Failed', ja:'異常終了'},
+  {state:'exited', code:0, mark:'completed', en:'Completed', ja:'完了'},
+  {state:'stopped', code:undefined, mark:'stopped', en:'Stopped', ja:'中断済み'},
+  {state:'exited', code:undefined, mark:undefined, en:'exited', ja:'exited'},
+ ] as const;
  const descriptors=[
   {kind:'turn_started'},
   {kind:'recovery_resumed'},
@@ -58,18 +64,18 @@ it('shows the seven issued notices in the current language without translating s
   {kind:'instructions_observed',observation:'updated'},
   {kind:'instructions_observed',observation:'removed'},
   {kind:'thread_settings_changed',changed_fields:['cwd','model']},
-  {kind:'shell_ended',execution_id:'exact-notification-exec',state:'exited',exit_code:7},
+  ...outcomes.map(({state,code},index)=>({kind:'shell_ended',execution_id:`exact-notification-exec-${index}`,state,...(code === undefined ? {} : {exit_code:code})})),
  ];
- const japanese=['ターンが始まりました','復旧待ちから再開しました','指示を読み込みました','指示が更新されました','指示がなくなりました','スレッドの設定が変わりました','シェルの実行が終わりました'];
- const labels=['Turn started','Recovery resumed','Instructions observed','Instructions updated','Instructions removed','Thread settings changed','Shell execution ended'];
+ const japanese=['ターンが始まりました','復旧待ちから再開しました','指示を読み込みました','指示が更新されました','指示がなくなりました','スレッドの設定が変わりました',...outcomes.map(()=>'シェルの実行が終わりました')];
+ const labels=['Turn started','Recovery resumed','Instructions observed','Instructions updated','Instructions removed','Thread settings changed',...outcomes.map(()=>'Shell execution ended')];
  // Raw text is deliberately unrelated: no notification classification may parse it.
  const input=[
   ...descriptors.map((notification,index)=>({node_id:`notification-${index}`,kind:'notification',selection:{ordinal:index},provenance:{notification},items:typedText(`PRIVATE-NOTIFICATION-BODY-${index}`)})),
-  {node_id:'notification-absent',kind:'notification',selection:{ordinal:7},items:typedText('PRIVATE-ABSENT-BODY')},
-  {node_id:'notification-unknown',kind:'notification',selection:{ordinal:8},provenance:{notification:{kind:'future-notice'}},items:typedText('PRIVATE-UNKNOWN-BODY')},
-  {node_id:'notification-invalid',kind:'notification',selection:{ordinal:9},provenance:{notification:{kind:'shell_ended',execution_id:'invalid-exec',state:'running'}},items:typedText('PRIVATE-INVALID-BODY')},
-  {node_id:'human-invalid-notification',kind:'user',selection:{ordinal:10},provenance:{sender:{kind:'human'},notification:{kind:'future-notice'}},items:typedText('Human body survives invalid optional notification')},
-  {node_id:'received-invalid-notification',kind:'user',selection:{ordinal:11},provenance:{sender:{kind:'model',thread_id:'full-notification-source',label:'Claimed <source>'},notification:{kind:'shell_ended',state:'exited',execution_id:null}},items:typedText('Received body survives invalid optional notification')},
+  {node_id:'notification-absent',kind:'notification',selection:{ordinal:descriptors.length+0},items:typedText('PRIVATE-ABSENT-BODY')},
+  {node_id:'notification-unknown',kind:'notification',selection:{ordinal:descriptors.length+1},provenance:{notification:{kind:'future-notice'}},items:typedText('PRIVATE-UNKNOWN-BODY')},
+  {node_id:'notification-invalid',kind:'notification',selection:{ordinal:descriptors.length+2},provenance:{notification:{kind:'shell_ended',execution_id:'invalid-exec',state:'running'}},items:typedText('PRIVATE-INVALID-BODY')},
+  {node_id:'human-invalid-notification',kind:'user',selection:{ordinal:descriptors.length+3},provenance:{sender:{kind:'human'},notification:{kind:'future-notice'}},items:typedText('Human body survives invalid optional notification')},
+  {node_id:'received-invalid-notification',kind:'user',selection:{ordinal:descriptors.length+4},provenance:{sender:{kind:'model',thread_id:'full-notification-source',label:'Claimed <source>'},notification:{kind:'shell_ended',state:'exited',execution_id:null}},items:typedText('Received body survives invalid optional notification')},
  ];
  const f=await fixtureModel({lang:'en',capabilities:['history.window'],ownerResponds:()=>true,configure(db){
   db.threads={t:summary('t')};db.details.t=details('t');
@@ -82,11 +88,12 @@ it('shows the seven issued notices in the current language without translating s
  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({top:0,bottom:40,height:40}) as DOMRect);
  const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1200);
  const content=(index:number)=>host.querySelector(`[data-node="notification-${index}"] .work-element-row__content`);
+ const statusAt=(index:number)=>content(index+6)?.closest('.work-element-row')?.querySelector('.work-element-row__state');
  const notificationSummary=f.model.t.value('work.summary.notification',{n:labels.length});
  const summaryForNotices=()=>[...host.querySelectorAll<HTMLElement>('details[data-work-group] > summary[data-work-heading]')]
   .find(summary=>summary.getAttribute('aria-label')?.includes(notificationSummary));
  const heading=domPublication(host,()=>!!summaryForNotices());
- const painted=domPublication(host,()=>labels.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open));
+ const painted=domPublication(host,()=>labels.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open) && outcomes.every((outcome,index)=>statusAt(index)?.textContent===outcome.en));
  try{
   act(()=>render(<App context={context}/>,host));
   await heading.promise;
@@ -100,13 +107,19 @@ it('shows the seven issued notices in the current language without translating s
    expect(row.querySelector('.work-element-row__content')?.textContent).toBe(label);
    expect(row.querySelector('.work-element-row__line')?.getAttribute('aria-label')).toContain(label);
    expect(row.querySelector('.msg, .message-markdown, textarea, button, details')).toBeNull();
-   if(index!==6)expect(row.getAttribute('data-state-value')).toBeNull();
+   if(index<6)expect(row.getAttribute('data-state-value')).toBeNull();
   }
-  const shell=host.querySelector('[data-node="notification-6"] .work-element-row')!;
-  expect(shell.getAttribute('data-state-source')).toBe('wire');expect(shell.getAttribute('data-state-value')).toBe('exited');expect(shell.getAttribute('data-exit-code')).toBe('7');
-  expect(shell.querySelector('.work-element-row__state')?.textContent).toBe('exited');
+  for (const [index, outcome] of outcomes.entries()) {
+   const status=statusAt(index)!;
+   const row=status.closest('.work-element-row')!;
+   expect(row.getAttribute('data-state-source')).toBe('wire');
+   expect(row.getAttribute('data-state-value')).toBe(outcome.state);
+   expect(row.getAttribute('data-exit-code')).toBe(outcome.code === undefined ? null : String(outcome.code));
+   expect(status.querySelector('[data-status]')?.getAttribute('data-status')).toBe(outcome.mark);
+   expect(status.closest('.work-element-row__line')?.getAttribute('aria-label')).toContain(outcome.en);
+  }
   // No execution output authority or fake execution-detail fetch is added.
-  expect(host.querySelector('[data-execution-id="exact-notification-exec"]')).toBeNull();
+  expect(host.querySelector('[data-execution-id^="exact-notification-exec-"]')).toBeNull();
   for(const suffix of ['absent','unknown','invalid']){
    expect(host.querySelector(`.conversation-row[data-node="notification-${suffix}"]`)).toBeNull();
   }
@@ -116,7 +129,7 @@ it('shows the seven issued notices in the current language without translating s
   const received=host.querySelector('[data-node="received-invalid-notification"]')!;
   expect(received.querySelector('.message-markdown')?.textContent).toContain('Received body survives invalid optional notification');
   expect(received.querySelector('.message-sender a')?.getAttribute('href')).toContain('full-notification-source');expect(received.textContent).toContain('Claimed <source>');expect(received.querySelector('source')).toBeNull();
-  const translated=domPublication(host,()=>japanese.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open));
+  const translated=domPublication(host,()=>japanese.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open) && outcomes.every((outcome,index)=>statusAt(index)?.textContent===outcome.ja));
   try {
    act(()=>{f.model.lang.value='ja';});
    await translated.promise;

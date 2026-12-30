@@ -34,6 +34,12 @@ The component alone is not a qualified runtime consumer or proof of perceived ce
 
 Execution status uses only the issuer's optional typed executionStatus, passed directly to the existing StatusMark primitive. Running uses the shared arc; completed, failed, and stopped keep their distinct shell marks and palette at every viewport. The raw machine state and exit code remain unchanged; wire/client reasons without an issued executionStatus stay plain text. No status is inferred from labels, unknown states or a parent group's members. The parent summary is independently owned and unchanged.
 
+A shell-end notice carries the same issued status as its command (#722). An
+exited notice without an exit code stays plain text. With a typed status the
+notice uses ExecutionLine's wide status lane, leaving timing and placement
+empty. At narrow History widths it keeps its mark at the inline end of the
+same line as the notice label. The row and leading icon do not move.
+
 Styles are colocated in `system/components/WorkElementRow/style.css`.
 
 Styles: style.css in this directory
