@@ -29,10 +29,10 @@ export function formatWorkElementDisplay(source: WorkElementDisplay, t: Translat
   return {
     source, context: source.contentLabel.context, iconRole,
     visibleContext: source.contentLabel.context.filter(entry => entry.name === "description" || entry.name === "time").map(entry => entry.value),
-    typeAccessibleLabel: source.typeAccessibleLabel,
-    contentLabel: source.replyRecoveryThreadId !== undefined
-      ? replyRecoveryTitle?.trim() ? t("work.replyRecoveryWaitNamed", { title: replyRecoveryTitle }) : t("work.replyRecoveryWait")
-      : source.agentBackgroundEnded ? t("work.settingsChangedBackgroundEnded") : source.contentLabel.text,
+    typeAccessibleLabel: t(source.typeLabel),
+    contentLabel: source.replyRecoveryThreadId !== undefined && replyRecoveryTitle?.trim()
+      ? t("work.replyRecoveryWaitNamed", { title: replyRecoveryTitle })
+      : source.contentLabel.parts.map(part => typeof part === "string" ? part : t(part.key)).join("; "),
     state: source.state === null ? null : source.state.value,
     executionStatus: source.state?.executionStatus,
     stateSourceLabel: source.state?.source === "client" ? "CLIENT" : null,

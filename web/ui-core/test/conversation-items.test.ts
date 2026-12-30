@@ -312,7 +312,7 @@ describe("delegated tool rows", () => {
       call("a3", "c3", "Read", { argument_excerpt: "/synthetic/src/history/items.rs" }), result("r3", "c3"),
     ]);
     expect(rows).toHaveLength(3);
-    expect(rows.map(row => workElementDisplay(row)?.contentLabel.text)).toEqual(["Find detail policy uses", "git log --oneline -3", "/synthetic/src/history/items.rs"]);
+    expect(rows.map(row => workElementDisplay(row)?.contentLabel.parts[0])).toEqual(["Find detail policy uses", "git log --oneline -3", "/synthetic/src/history/items.rs"]);
     for (const row of rows) {
       expect(workElementDisplay(row)?.state).toEqual({ source: "wire", value: "completed", executionStatus: "completed" });
       expect(workElementDisplay(row)?.detailPolicy).toBe("actual-safe-typed");
@@ -328,7 +328,7 @@ describe("delegated tool rows", () => {
   it("is not completed and has no detail while its result is not saved", () => {
     const [row] = project([call("a1", "c1", "Bash", { argument_excerpt: "sleep 100" })]);
     const shown = workElementDisplay(row!);
-    expect(shown?.contentLabel.text).toBe("sleep 100");
+    expect(shown?.contentLabel.parts[0]).toBe("sleep 100");
     expect(shown?.state).toBeNull();
     expect(shown?.detailPolicy).toBe("unavailable");
     expect(delegatedToolStep(row!)).toMatchObject({ status: undefined, command: "sleep 100" });

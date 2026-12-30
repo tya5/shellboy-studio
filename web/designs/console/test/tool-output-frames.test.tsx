@@ -355,7 +355,7 @@ it("acquires a new output lease when the mounted binding changes under the same 
   const step = { executionId:id, command:"printf output", commandTruncated:false, state:"exited", status:"completed" as const,
     exitCode:0, startedAt:undefined, endedAt:undefined, durationMs:undefined, cwd:undefined };
   const View = () => <StepView model={model} binding={model.binding.value} step={step} openPolicy="open"
-    display={{ iconRole:"work.tool", typeAccessibleLabel:"Shell", contentLabel:{text:"Shell",context:[]}, state:null, detailPolicy:"existing-shell-output" }} />;
+    display={{ iconRole:"work.tool", typeLabel:"work.typeTool", contentLabel:{parts:["Shell"],context:[]}, state:null, detailPolicy:"existing-shell-output" }} />;
   const request = () => t.request("shell.read", call => (call.args as { execution_id?: string }).execution_id === id);
   const history = (thread: string) => signalArrival(() => {
     const binding = model.binding.value;

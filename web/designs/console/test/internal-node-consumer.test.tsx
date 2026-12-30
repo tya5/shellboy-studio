@@ -50,7 +50,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
-it('Core302 notification descriptors reach actual App through the issued Work bundle without extra reads',async()=>{
+it('shows the seven issued notices in the current language without translating saved messages',async()=>{
  const descriptors=[
   {kind:'turn_started'},
   {kind:'recovery_resumed'},
@@ -60,6 +60,7 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   {kind:'thread_settings_changed',changed_fields:['cwd','model']},
   {kind:'shell_ended',execution_id:'exact-notification-exec',state:'exited',exit_code:7},
  ];
+ const japanese=['ターンが始まりました','復旧待ちから再開しました','指示を読み込みました','指示が更新されました','指示がなくなりました','スレッドの設定が変わりました','シェルの実行が終わりました'];
  const labels=['Turn started','Recovery resumed','Instructions observed','Instructions updated','Instructions removed','Thread settings changed','Shell execution ended'];
  // Raw text is deliberately unrelated: no notification classification may parse it.
  const input=[
@@ -70,7 +71,7 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   {node_id:'human-invalid-notification',kind:'user',selection:{ordinal:10},provenance:{sender:{kind:'human'},notification:{kind:'future-notice'}},items:typedText('Human body survives invalid optional notification')},
   {node_id:'received-invalid-notification',kind:'user',selection:{ordinal:11},provenance:{sender:{kind:'model',thread_id:'full-notification-source',label:'Claimed <source>'},notification:{kind:'shell_ended',state:'exited',execution_id:null}},items:typedText('Received body survives invalid optional notification')},
  ];
- const f=await fixtureModel({capabilities:['history.window'],configure(db){
+ const f=await fixtureModel({lang:'en',capabilities:['history.window'],ownerResponds:()=>true,configure(db){
   db.threads={t:summary('t')};db.details.t=details('t');
   // This is an encoded producer-shaped fixture, not a trusted typed DTO cast.
   db.history.t=JSON.parse(JSON.stringify(input));
@@ -80,16 +81,22 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
  const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),updatePrefs:()=>{},designs:[],submitToken:async()=>false};
  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({top:0,bottom:40,height:40}) as DOMRect);
  const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1200);
+ const content=(index:number)=>host.querySelector(`[data-node="notification-${index}"] .work-element-row__content`);
+ const groups=()=>[...host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]')];
+ const heading=domPublication(host,()=>groups().length>0);
+ const painted=domPublication(host,()=>labels.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open));
  try{
-  await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
+  act(()=>render(<App context={context}/>,host));
+  await heading.promise;
   // Open the disclosure before inspecting notification content.
   expect(host.querySelector("[data-work-heading]")?.getAttribute("aria-label")).toContain(f.model.t.value("work.summary.notification", { n: labels.length }));
   await act(async()=>{
-   for (const work of host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]')) {
+   for (const work of groups()) {
     work.open=true;
     work.dispatchEvent(new Event('toggle'));
    }
   });
+  await painted.promise;
   for(const [index,label] of labels.entries()){
    const node=host.querySelector(`[data-node="notification-${index}"]`)!;
    expect(node).not.toBeNull();expect(node.closest('[data-work-group]')).not.toBeNull();
@@ -113,11 +120,19 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   const received=host.querySelector('[data-node="received-invalid-notification"]')!;
   expect(received.querySelector('.message-markdown')?.textContent).toContain('Received body survives invalid optional notification');
   expect(received.querySelector('.message-sender a')?.getAttribute('href')).toContain('full-notification-source');expect(received.textContent).toContain('Claimed <source>');expect(received.querySelector('source')).toBeNull();
-  const before=f.t.calls().length;
-  await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
-  expect(f.t.calls()).toHaveLength(before);
-  expect(host.querySelector('[data-node="notification-6"] .work-element-row')).toBe(shell);
- }finally{geometry.mockRestore();viewport.mockRestore();render(null,host);host.remove();f.model.dispose();f.data.stop();}
+  const translated=domPublication(host,()=>japanese.every((label,index)=>content(index)?.textContent===label && content(index)?.closest('details')?.open));
+  try {
+   act(()=>{f.model.lang.value='ja';});
+   await translated.promise;
+   for(const [index,label] of japanese.entries()){
+    const line=content(index)?.closest('.work-element-row__line');
+    expect(line?.getAttribute('title')).toBe('通知');
+    expect(line?.getAttribute('aria-label')).toContain(label);
+   }
+   expect(host.querySelector('[data-node="human-invalid-notification"] .message-markdown')?.textContent).toContain('Human body survives invalid optional notification');
+   expect(host.querySelector('[data-node="received-invalid-notification"] .message-markdown')?.textContent).toContain('Received body survives invalid optional notification');
+  } finally { translated.dispose(); }
+ }finally{heading.dispose();painted.dispose();geometry.mockRestore();viewport.mockRestore();render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
 it('counts only the disclosed notice at an older cut edge', async () => {

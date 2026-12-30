@@ -1,12 +1,17 @@
+import type { MessageKey } from "./i18n";
 import { statusOfShell, type ShellStatusKey } from "./status";
 import { CANONICAL_CASES, workDisplayMetadata, type NormalizedSavedItem, type WorkDisplayMetadata, type CanonicalCase, type ProjectedSavedItem } from "./conversation-items";
 export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]>;
+type WorkLabelKey = Extract<MessageKey, `work.${string}`>;
+// Strings are verbatim owner content; keys name Studio-issued wording.
+type WorkLabelPart = string | { readonly key: WorkLabelKey };
+const word = (key: WorkLabelKey): WorkLabelPart => Object.freeze({ key });
+
 export interface WorkElementDisplay {
   readonly iconRole: WorkTypeIconRole;
-  readonly agentBackgroundEnded?: true;
   readonly replyRecoveryThreadId?: string;
-  readonly typeAccessibleLabel: string;
-  readonly contentLabel: { readonly text: string; readonly context: readonly { readonly name: string; readonly value: string }[] };
+  readonly typeLabel: WorkLabelKey;
+  readonly contentLabel: { readonly parts: readonly WorkLabelPart[]; readonly context: readonly { readonly name: string; readonly value: string }[] };
   readonly state: { readonly source: "wire" | "client"; readonly value: string; readonly executionStatus?: ShellStatusKey; readonly exitCode?: number | null } | null;
   readonly detailPolicy: "none" | "unavailable" | "actual-safe-typed" | "existing-shell-output";
 }
@@ -48,14 +53,13 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
   const context: { name: string; value: string }[] = [];
   if (facts.nodeKind) context.push({ name: "kind", value: facts.nodeKind });
   if (facts.createdAt) context.push({ name: "created_at", value: facts.createdAt });
-  let text: string, label: string;
-  let agentBackgroundEnded: true | undefined;
+  let parts: WorkLabelPart[], label: WorkLabelKey;
   let replyRecoveryThreadId: string | undefined;
   const iconRole: WorkTypeIconRole = c.iconRole;
   let state: WorkElementDisplay["state"] = facts.publicState ? { source: "wire", value: facts.publicState } : null, detail: WorkElementDisplay["detailPolicy"] = "unavailable";
   switch (c.displayPolicy) {
     case "associated-tool": {
-      label = "Tool";
+      label = "work.typeTool";
       const descriptor = facts.descriptor;
       const name = descriptor?.name_state === "available" ? descriptor.name : undefined;
       if (descriptor) {
@@ -65,7 +69,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       if (facts.detailAvailability) context.push({ name: "detail_availability", value: facts.detailAvailability });
       const shells = executionId === undefined ? facts.shells : facts.shells.filter(shell => shell.execution_id === executionId);
       if (shells.length) {
-        text = shells.map(shell => shell.description?.trim() ? shell.description : shell.command_excerpt?.trim() ? shell.command_excerpt : name ?? "Execution content was not provided").join("; ");
+        parts = shells.map(shell => shell.description?.trim() ? shell.description : shell.command_excerpt?.trim() ? shell.command_excerpt : name ?? word("work.executionContentMissing"));
         const first = shells[0]!;
         // An exit code the history link does not carry is unknown, not a failure.
         const executionStatus = first.state === "exited" && first.exit_code === undefined ? undefined : statusOfShell(first.state, first.exit_code);
@@ -78,40 +82,39 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
         // A delegated agent's tool (Studio #571): the same text order as a shell row, from the
         // call's own facts. It completed when its saved result exists; no exit code was given.
         const shown = facts.toolDisplay;
-        text = shown?.description?.trim() ? shown.description : shown?.argument_excerpt?.trim() ? shown.argument_excerpt : name ?? "Execution content was not provided";
+        parts = [shown?.description?.trim() ? shown.description : shown?.argument_excerpt?.trim() ? shown.argument_excerpt : name ?? word("work.executionContentMissing")];
         if (facts.savedResult) {
           state = { source: "wire", value: "completed", executionStatus: "completed" };
           detail = "actual-safe-typed";
         }
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       } else {
-        text = name ?? (source.kind === "tool" && source.compressed ? "Compressed; execution content was not provided" : "Execution content was not provided");
+        parts = [name ?? (source.kind === "tool" && source.compressed ? word("work.compressedExecutionContentMissing") : word("work.executionContentMissing"))];
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       }
       break;
     }
-    case "reasoning-unavailable": label = "Reasoning"; text = "Reasoning content is not publicly available"; break;
+    case "reasoning-unavailable": label = "work.reasoning"; parts = [word("work.reasoningContentUnavailable")]; break;
     case "notification-context": {
-      label = "Notification";
+      label = "work.notification";
       const notification = facts.notification;
       if (!notification) return;
       switch (notification.kind) {
-        case "turn_started": text = "Turn started"; break;
-        case "recovery_resumed": text = "Recovery resumed"; break;
+        case "turn_started": parts = [word("work.turnStarted")]; break;
+        case "recovery_resumed": parts = [word("work.recoveryResumed")]; break;
         case "reply_recovery_wait":
           replyRecoveryThreadId = notification.thread_id;
-          text = "The asked Thread stopped and waits for recovery";
+          parts = [word("work.replyRecoveryWait")];
           break;
         case "instructions_observed":
-          text = { first_seen: "Instructions observed", updated: "Instructions updated", removed: "Instructions removed" }[notification.observation];
+          parts = [{ first_seen: word("work.instructionsObserved"), updated: word("work.instructionsUpdated"), removed: word("work.instructionsRemoved") }[notification.observation]];
           break;
         case "thread_settings_changed":
-          text = "Thread settings changed";
-          agentBackgroundEnded = notification.agent_background_ended;
+          parts = [word(notification.agent_background_ended ? "work.settingsChangedBackgroundEnded" : "work.threadSettingsChanged")];
           for (const field of notification.changed_fields) context.push({ name: "changed_field", value: field });
           break;
         case "shell_ended":
-          text = "Shell execution ended";
+          parts = [word("work.shellEnded")];
           context.push({ name: "execution_id", value: notification.execution_id });
           state = { source: "wire", value: notification.state,
             ...(notification.exit_code !== undefined ? { exitCode: notification.exit_code } : {}) };
@@ -119,15 +122,15 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       }
       break;
     }
-    case "problem-context": label = "Response state"; text = "Response-state details were not provided"; break;
+    case "problem-context": label = "work.typeResponseState"; parts = [word("work.responseStateMissing")]; break;
     case "wire-problem": {
-      label = "Unavailable item";
+      label = "work.typeUnavailable";
       const reason = source.kind === "unavailable" ? source.reason : undefined;
-      text = "Display content is unavailable";
+      parts = [word("work.displayContentUnavailable")];
       if (reason) { state = { source: "wire", value: reason }; context.push({ name: "reason", value: reason }); }
       break;
     }
-    case "unknown-problem": label = "Unsupported item"; text = facts.nodeKind ? "Item details are not supported" : "The item kind was not provided"; break;
+    case "unknown-problem": label = "work.typeUnsupported"; parts = [word(facts.nodeKind ? "work.itemDetailsUnsupported" : "work.itemKindMissing")]; break;
   }
-  return Object.freeze({ iconRole, ...agentBackgroundEnded && { agentBackgroundEnded }, ...replyRecoveryThreadId && { replyRecoveryThreadId }, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
+  return Object.freeze({ iconRole, ...replyRecoveryThreadId && { replyRecoveryThreadId }, typeLabel: label, contentLabel: Object.freeze({ parts: Object.freeze(parts), context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
 }
