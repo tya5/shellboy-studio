@@ -42,5 +42,5 @@
   .execution-line:not([data-mark-leading]):not(:has(> .work-element-row__state:not(:empty), > .execution-line__time:not(:empty))) > .execution-line__facts{grid-column:2 / -1}
 }
 
-.work-element-row[data-tool-bubble]:not([open]):has(> summary:hover){background:var(--raised)}
+.work-element-row[data-tool-bubble]:has(> summary:hover){background:var(--raised)}
 .work-element-row[data-tool-bubble] .execution-line > .work-element-row__state{display:flex;align-items:center}
