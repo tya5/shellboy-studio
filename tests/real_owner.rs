@@ -725,7 +725,10 @@ impl WindowsMarkerWatch {
                     _ => break Err(std::io::Error::last_os_error()),
                 }
             };
-            let _ = send.send(read());
+            let result = read();
+            // Release the directory handle before the test can begin cleanup.
+            drop(self);
+            let _ = send.send(result);
         });
         Ok(receive)
     }
