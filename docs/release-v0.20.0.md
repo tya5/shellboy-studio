@@ -26,6 +26,7 @@ Changes since Studio v0.19.0.
 - Attach files and add image notes when connected to a local Core, even if you started Core separately. To read a shortened tool command, hover or focus the row; open it for the full command, including on touch screens.
 - When you open a tool row from an agent such as Claude Code, it stays open when the next call arrives.
 - Studio’s notification rows follow the display language, so system notices appear in Japanese when you use Studio in Japanese.
+- When the outcome is known, an ended command’s notice shows “Completed,” “Failed,” or “Stopped” with the same status mark as the command row.
 
 ### Recovery and answers
 
@@ -65,6 +66,7 @@ Studio v0.19.0 からの変更点です。
 - 自分で起動したローカルの Core に接続している場合も、ファイルを添付したり、画像にメモを付けたりできます。省略されたツールのコマンドは、行にポインターを置くかフォーカスすると読めます。タッチ操作でも、行を開けばコマンド全体を確認できます。
 - Claude Code などのエージェントのツール行を開くと、次の呼び出しが届いても、その行は開いたままです。
 - Studio の通知行は画面の言語に合わせて表示されるので、日本語設定ではシステムの通知も日本語で読めます。
+- コマンドの実行結果がわかっている場合、終了通知にはコマンドの行と同じマークと「完了」「異常終了」「中断済み」のいずれかが表示されます。
 
 ### 復旧と回答
 
