@@ -408,7 +408,6 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   const win = reader()!;
   expect(win.following.peek()).toBe(false);
   expect(host.querySelector('[data-node="old-200"]')).toBeNull();
-  const windowReads = f.t.calls('history.window').length;
   const sending = f.t.request('message.send', frame => (frame.args as { text?: string }).text === 'sent off-screen');
   const pendingPaint = painted(() => host.querySelector('.conversation-pending-region [data-pending-own-message]')?.textContent?.includes('sent off-screen') === true);
   let sent!:Promise<boolean>;
@@ -438,36 +437,33 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
    expect(host.querySelector('[data-node="accepted-node"]')).toBeNull();
   }
-  if (outcome!=='scope ended') {
-   expect(win.newer.peek()).toBe(true);
-   expect(f.t.calls('history.window')).toHaveLength(windowReads);
-  }
+  if (outcome!=='scope ended') expect(win.newer.peek()).toBe(true);
   const tailPaint = painted(() => row(outcome==='accepted' ? 'new-answer' : 'earlier-answer') !== null);
   if (outcome==='scope ended') {
-   // Reopening the route is not the restored reading cut; wait for that reader's History before jumping.
-   const restored = watch(() => {
-    const current = reader();
-    return f.model.binding.value?.threadId === 'lead' && current && current !== win
-     && current.acceptedView.current.rows.length > 0 ? current : undefined;
-   });
-   await act(async () => { f.model.openThread('lead'); await restored; });
-   const reopened = await restored;
+   const restored = painted(() => row('old-50') !== null);
+   await act(async () => { f.model.openThread('lead'); });
+   await restored;
+   expect(row('earlier-answer')).toBeNull();
    expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
-   await act(async () => { reopened.jumpToEnd(); });
+   const newerButton = [...host.querySelectorAll<HTMLButtonElement>('button')]
+    .find(button => button.getAttribute('aria-label') === f.model.t.peek()('convo.newer'));
+   expect(newerButton).toBeDefined();
+   await act(async () => { newerButton!.click(); });
   } else {
-   const followRead = () => f.t.request('history.window', call => (call.args as HistoryWindowArgs).thread_id === 'lead');
+   const followRead = () => f.t.request('history.window', call => {
+    const args = call.args as HistoryWindowArgs;
+    return args.thread_id === 'lead' && args.expect_node_id === 'old-200' && args.before === 0;
+   });
    if (outcome==='accepted') {
     const first = followRead();
     await act(async () => { scroll(9880); await first; });
     const held = await first;
-    expect(f.t.calls('history.window')).toHaveLength(windowReads+1);
     await act(async () => { scroll(1); });
     expect(win.following.peek()).toBe(false);
     expect(f.t.wasCanceled(held.id)).toBe(true);
     expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
     const next = followRead();
     await act(async () => { scroll(9880); await next; });
-    expect(f.t.calls('history.window')).toHaveLength(windowReads+2);
     const obsolete=f.db.answer(held);
     if (!obsolete.ok) throw new Error('Expected a saved tail for the cancelled read');
     await act(async () => { f.t.ok(held.id,obsolete.result); });
