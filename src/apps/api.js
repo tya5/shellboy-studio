@@ -65,7 +65,11 @@
   window.addEventListener("pagehide", stopScreen);
   function onScreenChange(fn) {
     if (typeof fn !== "function") throw new TypeError("Expected a screen listener");
-    const receive = (screen) => { if (screenListeners.has(receive)) fn(screen); };
+    const receive = (screen) => {
+      if (!screenListeners.has(receive)) return;
+      try { fn(screen); }
+      catch (error) { fail("script", error instanceof Error ? error.message : error); }
+    };
     screenListeners.add(receive);
     if (window.parent === window) queueMicrotask(() => receive({ state: "none" }));
     else if (!screenPort) {

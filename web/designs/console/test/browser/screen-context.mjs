@@ -16,11 +16,26 @@ const app = subscribe => `<!doctype html><meta charset=utf-8><link rel=styleshee
 <body style="padding:8px 12px"><h1 class=sb-group-label>On screen</h1><strong id=title></strong><p id=status></p>
 <script>
 const send = (packet) => parent.postMessage({screenWitness:packet}, '*');
-${subscribe ? `shellboy.screen.onChange(screen => {
+${subscribe ? `const documentId = location.pathname;
+const subscribe = () => shellboy.screen.onChange(screen => {
   title.textContent = screen.title || screen.state;
   const count = screen.awaiting;
   status.textContent = [screen.status, screen.attention === 'awaiting' && count ? 'Awaiting you: ' + count.count + (count.exact ? '' : '+') : null].filter(Boolean).join(' / ');
-  send({page:'demo', screen});
+  send({page:'demo', document:documentId, screen});
+});
+let stop = subscribe();
+addEventListener('message', event => {
+  if (event.source !== parent || !event.data?.sampleScreen) return;
+  // A new subscription reads the live projection, not a value cached before the DOM cut.
+  stop();
+  if (event.data.throwing) {
+    const cancel = shellboy.screen.onChange(() => { cancel(); throw new Error('Subscriber failed'); });
+  }
+  const sample = shellboy.screen.onChange(screen => {
+    sample();
+    send({page:'demo', document:documentId, sample:true, screen});
+  });
+  stop = subscribe();
 });` : `addEventListener('message', event => { if (event.data?.type === 'screen') send({page:'quiet', screen:event.data}); }); send({page:'quiet'});`}
 </script>`;
 const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
@@ -30,79 +45,103 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
       const send = (type, body) => { res.setHeader('Content-Type', type); res.end(body); };
       if (req.url === '/_shellboy/api.js') return send('text/javascript', api);
       if (req.url === '/_shellboy/ui.css') return send('text/css', css);
-      if (/^\/a\/[ab]{32}\/index\.html$/.test(req.url)) return send('text/html', app(req.url.startsWith('/a/a')));
+      if (/^\/a\/[a-f0-9]{32}\/index\.html$/.test(req.url)) return send('text/html', app(!req.url.startsWith('/a/' + 'b'.repeat(32))));
       if (req.url !== '/witness') return next();
       send('text/html', await s.transformIndexHtml(req.url, '<!doctype html><meta charset=utf-8><div id=app></div><script type=module src=/screen-witness.tsx></script>'));
     }); } }] });
 let browser;
 try {
   await server.listen();
-  browser = launchChrome(chrome, profile, event => { if (event.method === 'Runtime.exceptionThrown') console.error(event.params.exceptionDetails); }, AbortSignal.timeout(100_000));
+  browser = launchChrome(chrome, profile, event => { if (event.method === 'Runtime.exceptionThrown') console.error(event.params.exceptionDetails); }, AbortSignal.timeout(25_000));
   const { sessionId } = await browser.attachStartupPage();
   const call = (method, params = {}) => browser.call(method, params, sessionId);
   const evaluate = async expression => {
-    const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }).catch(error => { throw new Error(`Browser publication: ${expression}`, { cause: error }); });
     if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails));
     return result.result.value;
   };
-  const until = async expression => {
-    const found = await evaluate(`new Promise(resolve => { const end = performance.now() + 6000; const find = () => (${expression}) ? resolve(true) : performance.now() >= end ? resolve(false) : requestAnimationFrame(find); find(); })`);
-    assert(found, `${expression}: ${JSON.stringify(await evaluate('({events:globalThis.witness?.events, frames:[...document.querySelectorAll("iframe")].map(f=>f.src), text:document.body.innerText.slice(0,800)})'))}`);
-  };
-  const latestScreen = `witness.events.filter(event => event.page === 'demo').at(-1)?.screen`;
-  const latest = () => evaluate(latestScreen);
+  const predicate = (state, id, extra = 'true') => `event => event.page === 'demo' && !event.sample && event.screen?.state === ${JSON.stringify(state)} && event.screen.thread_id === ${id === undefined ? 'undefined' : JSON.stringify(id)} && (${extra})`;
+  const screenAfter = (action, state, id, extra) => evaluate(`(() => {
+    const published = witness.visible(${predicate(state, id, extra)}, witness.events.length);
+    ${action}; return published;
+  })()`);
+  const dom = expression => evaluate(`witness.dom(() => ${expression}).then(() => true)`);
   await call('Runtime.enable');
   await call('Page.enable');
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: `window.witnessReady = new Promise(resolve => window.addEventListener('screen-witness-ready', () => resolve(true), { once: true }));` });
   await call('Emulation.setDeviceMetricsOverride', { width: 1700, height: 850, deviceScaleFactor: 1, mobile: false });
   await call('Page.navigate', { url: `${server.resolvedUrls.local[0]}witness` });
-  await until(`globalThis.witness?.events.some(event => event.screen?.state === 'opening')`);
-  assert.deepEqual(await latest(), { state: 'opening', thread_id: 'lead' });
-  await evaluate(`Promise.all([witness.visible('ready','lead'), witness.admit('lead')])`);
-  assert.deepEqual((await latest()).awaiting, { count: 0, exact: true });
-  await until(`[...document.querySelectorAll('[role=tab]')].some(tab => tab.textContent.includes('Review query path'))`);
-  await evaluate(`(() => { const next = witness.visible('opening','broken'); [...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes('Review query path')).click(); return next; })()`);
-  await evaluate(`Promise.all([witness.visible('ready','broken'), witness.admit('broken')])`);
-  assert.equal('awaiting' in await latest(), false);
-  await evaluate(`witness.change()`);
-  await until(`(${latestScreen})?.awaiting?.count === 2`);
-  assert.deepEqual(await latest(), { state: 'ready', thread_id: 'broken', title: 'Review query path', status: 'running', attention: 'awaiting', awaiting: { count: 2, exact: false } });
-  assert(await evaluate(`witness.events.some(event => event.page === 'quiet') && !witness.events.some(event => event.page === 'quiet' && event.screen)`));
+  await evaluate('window.witnessReady');
+  const opening = await evaluate(`witness.visible(${predicate('opening', 'lead')})`);
+  assert.deepEqual(opening.screen, { state: 'opening', thread_id: 'lead' });
+  const first = await screenAfter(`witness.admit('lead')`, 'ready', 'lead');
+  assert.deepEqual(first.screen.awaiting, { count: 0, exact: true });
+  const tab = `[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes('Review query path'))`;
+  await dom(tab);
+  await screenAfter(`${tab}.click()`, 'opening', 'broken');
+  const unknown = await screenAfter(`witness.admit('broken')`, 'ready', 'broken');
+  assert.equal('awaiting' in unknown.screen, false);
+  const changed = await screenAfter('witness.change()', 'ready', 'broken', 'event.screen.awaiting?.count === 2');
+  assert.deepEqual(changed.screen, { state: 'ready', thread_id: 'broken', title: 'Review query path', status: 'running', attention: 'awaiting', awaiting: { count: 2, exact: false } });
+  await evaluate(`witness.visible(event => event.page === 'quiet')`);
+  assert(await evaluate(`!witness.events.some(event => event.page === 'quiet' && event.screen)`));
   await evaluate('document.fonts.ready.then(() => true)');
   const shot = await call('Page.captureScreenshot', { format: 'png' });
   mkdirSync(dirname(output), { recursive: true });
   writeFileSync(output, Buffer.from(shot.data, 'base64'));
+
   const right = `document.querySelector('a[href="#/conversation/lead"]')?.closest('[data-thread-row]')?.querySelector('button[aria-haspopup=menu]')`;
   const menuItem = `[...document.querySelectorAll('[role=menuitem]')].find(row => row.textContent.trim() === 'Open to the right')`;
-  await until(right);
+  const paneCount = count => `document.querySelectorAll('[data-conversation-thread]').length === ${count}`;
+  await dom(right);
   await evaluate(`${right}.click()`);
-  await until(menuItem);
+  await dom(menuItem);
   await evaluate(`${menuItem}.click()`);
-  await until(`document.querySelectorAll('[data-conversation-thread]').length === 2 && (${latestScreen})?.thread_id === 'lead'`);
-  await evaluate(`document.querySelector('[data-conversation-thread="broken"]').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}))`);
-  await until(`(${latestScreen})?.thread_id === 'broken'`);
-  const beforeFold = await evaluate(`witness.events.filter(event => event.page === 'demo').length`);
+  await dom(paneCount(2));
+  assert.equal((await evaluate('witness.sample()')).screen.thread_id, 'lead');
+  const focused = await screenAfter(`document.querySelector('[data-conversation-thread="broken"]').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}))`, 'ready', 'broken');
+  const beforeFold = await evaluate('witness.events.length');
   await call('Emulation.setDeviceMetricsOverride', { width: 970, height: 640, deviceScaleFactor: 1, mobile: false });
-  await until(`document.querySelectorAll('[data-conversation-thread]').length === 1`);
+  await dom(paneCount(1));
+  assert.deepEqual((await evaluate('witness.sample()')).screen, focused.screen);
   await call('Emulation.setDeviceMetricsOverride', { width: 1700, height: 850, deviceScaleFactor: 1, mobile: false });
-  await until(`document.querySelectorAll('[data-conversation-thread]').length === 2`);
-  assert.equal(await evaluate(`witness.events.filter(event => event.page === 'demo').length`), beforeFold);
-  await evaluate(`(() => { const next = witness.visible('none'); witness.enroll(); return next; })()`);
-  assert.deepEqual(await latest(), { state: 'none' });
-  await evaluate(`witness.local()`);
-  await until(`(${latestScreen})?.thread_id === 'broken'`);
-  await evaluate(`witness.drop()`);
-  await until(`(${latestScreen})?.state === 'unavailable' || !document.querySelector('iframe[title="On screen"]')`);
-  await evaluate(`witness.reconnect()`);
-  await until(`!!document.querySelector('iframe[title="On screen"]')`);
-  await evaluate(`witness.admit('broken')`);
-  await until(`(${latestScreen})?.state === 'ready'`);
-  const old = await evaluate(`witness.holdRefresh()`);
-  await evaluate(`witness.successor(); witness.oldReply(${old})`);
-  await until(`(${latestScreen})?.title === 'Replacement review'`);
-  assert(await evaluate(`!witness.events.some(event => event.screen?.title === 'Old owner must not appear')`));
-  await evaluate(`witness.deleteCurrent()`);
-  await until(`(${latestScreen})?.state === 'unavailable'`);
-  assert.deepEqual(await latest(), { state: 'unavailable', thread_id: 'broken' });
+  await dom(paneCount(2));
+  assert.deepEqual((await evaluate('witness.sample()')).screen, focused.screen);
+  const duringFold = await evaluate(`witness.events.slice(${beforeFold}).filter(event => event.page === 'demo' && event.screen).map(event => event.screen)`);
+  for (const screen of duringFold) assert.deepEqual(screen, focused.screen);
+  assert.deepEqual((await screenAfter('witness.enroll()', 'none')).screen, { state: 'none' });
+  const local = await screenAfter('witness.local()', 'ready', 'broken');
+  await screenAfter('witness.drop()', 'unavailable', 'broken');
+  const reconnected = await screenAfter('witness.reconnect()', 'ready', 'broken', `event.document !== ${JSON.stringify(local.document)}`);
+  assert.deepEqual((await screenAfter('witness.deleteCurrent()', 'unavailable', 'broken')).screen, { state: 'unavailable', thread_id: 'broken' });
   assert(await evaluate(`!!document.querySelector('[data-conversation-thread="broken"]')`));
-  console.log('Screen context: opening, tab switch, exact zero, unknown, live lower bound, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement with late reply, and retained deleted tab passed.');
+  const heldLink = `[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes('Wait for the nightly build'))`;
+  await dom(heldLink);
+  const [, old] = await evaluate(`(() => {
+    const opening = witness.visible(${predicate('opening', 'hold')}, witness.events.length);
+    const read = witness.holdRead('hold');
+    ${heldLink}.click();
+    return Promise.all([opening, read]);
+  })()`);
+  await evaluate(`window.admission = witness.holdRead('hold'); witness.successor()`);
+  const next = await evaluate(`witness.visible(event => event.page === 'demo' && event.document > ${JSON.stringify(reconnected.document)})`);
+  const successorTab = `[...document.querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes('Replacement review'))`;
+  await dom(successorTab);
+  await evaluate(`${successorTab}.click()`);
+  const newFrame = await evaluate(`witness.visible(${predicate('opening', 'hold', `event.document === ${JSON.stringify(next.document)}`)})`);
+  const newRead = await evaluate('window.admission');
+  assert.notEqual(newRead, old);
+  await evaluate(`witness.answer(${old}, 'hold', 'Old owner')`);
+  const held = await evaluate('witness.sample()');
+  assert.equal(held.document, newFrame.document);
+  assert.deepEqual(held.screen, { state: 'opening', thread_id: 'hold' });
+  assert(await evaluate(`!witness.events.some(event => event.document === ${JSON.stringify(newFrame.document)} && event.screen?.state === 'ready' && event.screen.thread_id === 'hold')`));
+  const ready = await screenAfter(`witness.answer(${newRead}, 'hold', 'New owner')`, 'ready', 'hold');
+  assert.equal(ready.document, newFrame.document);
+  assert.equal(ready.screen.title, 'Replacement review');
+  assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
+  await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
+  const [survivor] = await evaluate(`Promise.all([witness.sample(true), witness.visible(event => event.error === 'Subscriber failed', witness.events.length)])`);
+  assert.deepEqual(survivor.screen, { state: 'none' });
+  console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, own page, and throwing subscriber passed.');
 } finally { if (browser) await browser.close(); await server.close(); }
