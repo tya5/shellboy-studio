@@ -74,5 +74,7 @@ outcome does not replace the History message or add a notice.
 Placed inspector Apps follow the layout Region, never a pane key or a Thread
 binding (#717). Selection can replace the built-in pages or hide the inspector
 without detaching its App. Do not move an existing iframe or keep a second copy.
-The existing compact sheet wrapper and its modal/focus behavior are unchanged;
-sheet open/close and dock/sheet changes are not session guarantees.
+At compact widths the existing WorkSheet owns modal visibility and focus;
+its closed dialog retains the placement without moving the iframe (#718).
+Crossing the dock/sheet breakpoint may end the session. Outputs image previews
+reach the selected pane’s existing image viewer; they do not own another one.

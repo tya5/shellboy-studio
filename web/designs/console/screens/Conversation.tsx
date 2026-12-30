@@ -41,6 +41,7 @@ import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, ConversationInspectorFrame, ConversationShellStop, type ConversationPanel } from "./ConversationSurfaceView";
 import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
+import type { PanelPlacement } from "./app-frame-state";
 import type { ClaimPanelFailure } from "./ConversationSurfaceView";
 import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import type { WidthBounds } from "../system/layout";
@@ -1371,7 +1372,7 @@ function inspectorTabs(layout: ConsoleLayout["rightSidebar"], t: AppModel["t"]["
   return layout.flatMap(node => typeof node === "string" ? [parts[node]] : "container" in node ? inspectorTabs(node.children, t, publication) : []);
 }
 
-function RightPanel({ model, binding, opening, exposed, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding?: ConversationBinding; opening: boolean; exposed: boolean; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+function RightPanel({ model, binding, opening, exposed, layout, layoutContext, panelCollapsed = false, phone, openImage, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding?: ConversationBinding; opening: boolean; exposed: boolean; openImage?: OpenImageViewer; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const context = binding?.context;
   const t = model.t.value;
   const selected = model.panelTab.value;
@@ -1408,9 +1409,9 @@ function RightPanel({ model, binding, opening, exposed, layout, layoutContext, p
     appsAvailable={!!layoutContext} renderApp={spec => layoutContext && layoutApp(layoutContext, spec)}
     onSelect={select} onCloseDetail={() => model.closePanelDetail()} forYouHeading={forYouHeading}
     renderList={(id, visible) => !context ? opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null : Object.hasOwn(conversationInspectorLayout, id) ?
-      <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
-        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /> : null}
-    renderDetail={(tab, detail, close) => binding && <PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
+      <ImageViewerHost.Provider value={openImage}><PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
+        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /></ImageViewerHost.Provider> : null}
+    renderDetail={(tab, detail, close) => binding && <ImageViewerHost.Provider value={openImage}><PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} /></ImageViewerHost.Provider>} />;
 }
 
 type InspectorRuntimeValue = {
@@ -1857,7 +1858,7 @@ export function Conversation({ enrolled, owners, ...props }: ConversationProps &
 
 function ConversationColumns(props: ConversationProps) {
   const { model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false,
-    panelView: suppliedPanel, rightPanel, onPanelWidth, previewPanelWidth, onRenameThread, onExpandDockedPanel } = props;
+    panelView: suppliedPanel, panelPlacement, rightPanel, onPanelWidth, previewPanelWidth, onRenameThread, onExpandDockedPanel } = props;
   const t = model.t.value;
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const layout = useContext(SectionLayoutContext);
@@ -1890,8 +1891,17 @@ function ConversationColumns(props: ConversationProps) {
   const selectedBinding = selectedSurface.kind === "admitted" && !selectedSurface.error ? selectedSurface.binding : undefined;
   const panelView: ConversationPanel = suppliedPanel ?? { kind: selectedBinding ? "docked" : "absent" };
   const phonePanel = panelView.kind === "sheet-open";
-  const inspectorMounted = useRef(false);
-  if (panelView.kind !== "absent") inspectorMounted.current = true;
+  const hasApp = (nodes: ConsoleLayout["rightSidebar"]): boolean => nodes.some(node => typeof node !== "string"
+    && ("name" in node || hasApp(node.children)));
+  const inspectorPlaced = panelView.kind !== "absent" || !!layoutContext && hasApp(inspectorLayout);
+  const paneViewers = useRef(new Map<ConversationBinding, OpenImageViewer>());
+  const registerViewer = useCallback((binding: ConversationBinding, open: OpenImageViewer) => {
+    paneViewers.current.set(binding, open);
+    return () => { if (paneViewers.current.get(binding) === open) paneViewers.current.delete(binding); };
+  }, []);
+  const openInspectorImage: OpenImageViewer | undefined = selectedBinding ? (images, index, opener) => {
+    paneViewers.current.get(selectedBinding)?.(images, index, opener);
+  } : undefined;
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const owner = ownerScope(model.data);
   const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
@@ -1933,7 +1943,7 @@ function ConversationColumns(props: ConversationProps) {
     const paneSurface = active ? selectedSurface : model.conversationSurface(thread);
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
-    return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
+    return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding} registerViewer={registerViewer}>
       <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={thread} group={group}
         geometry={group && positioned ? position(group) : undefined} revealHistory={active ? revealHistory : undefined}
         openThreadPanel={openThreadPanel} openWorkPanel={openWorkPanel} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
@@ -1959,13 +1969,13 @@ function ConversationColumns(props: ConversationProps) {
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
     }) : [host()]}
-    {inspectorMounted.current && <ConversationInspectorFrame t={t} inspector={panelView.kind === "docked" ? setDock : undefined} panelView={panelView}
+    {inspectorPlaced && <ConversationInspectorFrame t={t} placement={panelPlacement} inspector={panelView.kind === "docked" ? setDock : undefined} panelView={panelView}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth} sheetLabel={sheetLabel}
       focusSheetClose={!!(selectedBinding && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       panel={<MountedConversation.Provider value={selectedBinding}><PanelFailure.Provider value={phonePanel ? panelView.claimFailure : undefined}>
-        <RightPanel model={model} binding={panelView.kind === "absent" ? undefined : selectedBinding} opening={selectedSurface.kind === "pending"} exposed={panelView.kind !== "absent"}
+        <RightPanel model={model} binding={panelView.kind === "absent" ? undefined : selectedBinding} opening={selectedSurface.kind === "pending"} exposed={panelView.kind === "docked" || phonePanel}
           layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-          jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined}
+          jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} openImage={openInspectorImage}
           destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />
       </PanelFailure.Provider></MountedConversation.Provider>} />}
   </div><ConversationTabDragPaint state={paint} />
@@ -1974,8 +1984,17 @@ function ConversationColumns(props: ConversationProps) {
   </OpenPhonePanelIfHidden.Provider></RequestShellStop.Provider>;
 }
 
-export function ConversationHost({ model, binding, children }: { model: AppModel; binding?: ConversationBinding; children: ComponentChildren }) {
-  return <MountedConversation.Provider value={binding}><ConversationAppLinks model={model}><ConversationFileFeedback model={model}><ConversationImageViewer model={model} binding={binding}>{children}</ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks></MountedConversation.Provider>;
+type OpenImageViewer = NonNullable<import("preact").ContextType<typeof ImageViewerHost>>;
+type RegisterImageViewer = (binding: ConversationBinding, open: OpenImageViewer) => () => void;
+
+function ConversationViewerRegistration({ binding, register }: { binding?: ConversationBinding; register?: RegisterImageViewer }) {
+  const open = useContext(ImageViewerHost);
+  useLayoutEffect(() => binding && open && register ? register(binding, open) : undefined, [binding, open, register]);
+  return null;
+}
+
+export function ConversationHost({ model, binding, registerViewer, children }: { model: AppModel; binding?: ConversationBinding; registerViewer?: RegisterImageViewer; children: ComponentChildren }) {
+  return <MountedConversation.Provider value={binding}><ConversationAppLinks model={model}><ConversationFileFeedback model={model}><ConversationImageViewer model={model} binding={binding}><ConversationViewerRegistration binding={binding} register={registerViewer} />{children}</ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks></MountedConversation.Provider>;
 }
 
 type SliceState = "pending" | "accepted" | "empty" | "unavailable" | "sign_in_needed";
@@ -2021,7 +2040,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
 
 type ConversationProps = { model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
   layoutContext?: DesignContext; onExpandDockedPanel?: () => void; panelCollapsed?: boolean; rightPanel?: WidthBounds;
-  onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; onRenameThread?: () => void };
+  onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; panelPlacement?: PanelPlacement; onRenameThread?: () => void };
 
 function ConversationContent({ model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
   model: AppModel; surface: ConversationProps["surface"]; ownerLabel?: string; hostThread?: string; group?: ProjectedPane; geometry?: JSX.CSSProperties;

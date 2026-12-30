@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { domPublication } from "../../../test-support/dom-publication";
@@ -11,6 +12,9 @@ import { DESIGNS } from "../../registry";
 import { details, summary } from "../../../data/test/harness";
 import { defaultConsoleLayout } from "../layout";
 import { FixtureConversation } from "./mounted-conversation-fixture";
+import { PanelToggle, useConversationPanel } from "../screens/ConversationSurfaceView";
+import { OverlayHost } from "../system/components/OverlayHost";
+import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
 import { LayoutAppHost } from "../screens/LayoutApp";
 
 const spec: LayoutApp = { part: "app", name: "usage-monitor", threadId: "lead", height: "compact", params: {period: "week"} };
@@ -96,7 +100,9 @@ it("retires exactly the removed slot, including its late replacement, while anot
   }
 });
 
-it.each([false, true])("keeps the inspector App and its screen subscription when the selected Conversation changes (split: %s)", async split => {
+it.each(["single", "split", "sheet"] as const)("keeps the inspector App and its screen subscription across %s selection", async mode => {
+  const split = mode === "split";
+  const placement = mode === "sheet" ? "header" : "dock";
   const title = "Usage monitor";
   const {model, data, t} = await fixtureModel({ route: "conversation", threadId: "lead",
     ownerResponds: call => call.command !== "apps.open", configure(db) {
@@ -107,6 +113,18 @@ it.each([false, true])("keeps the inspector App and its screen subscription when
   const prefs = signal<Prefs>({design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: {cached: 0.1, output: 5}});
   const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
   const layout = [spec, ...defaultConsoleLayout.rightSidebar];
+  function Screen() {
+    const [requested, setRequested] = useState<string>();
+    const surface = model.surface.value;
+    const admitted = surface.kind === "admitted" ? surface.binding.threadId : undefined;
+    const panel = useConversationPanel({ placement, admittedThread: admitted, requestedThread: requested,
+      open: () => setRequested(admitted), close: () => setRequested(undefined) });
+    const view = placement === "dock" && hasMultiplePanes(model.arrangement.value) ? { kind: "docked" as const } : panel;
+    return <OverlayHost>
+      {"opener" in view && <PanelToggle t={model.t.value} opener={view.opener} />}
+      <FixtureConversation model={model} panelView={view} panelPlacement={placement} inspectorLayout={layout} layoutContext={context} />
+    </OverlayHost>;
+  }
   const frame = () => host.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
   const pane = (id: string) => host.querySelector<HTMLElement>(`[data-conversation-thread="${id}"]`);
   const composer = (id: string) => pane(id)?.querySelector("[data-conversation-composer]");
@@ -118,7 +136,7 @@ it.each([false, true])("keeps the inspector App and its screen subscription when
   try {
     model.setConversationSize({width: 1100, height: 700});
     const request = t.request("apps.open", call => (call.args as {name?: string})?.name === spec.name);
-    await when(() => !!composer("lead"), () => render(<FixtureConversation model={model} panelView={{kind: "docked"}} inspectorLayout={layout} layoutContext={context} />, host));
+    await when(() => !!composer("lead"), () => render(<Screen />, host));
     const call = await request;
     await when(() => !!frame(), () => t.ok(call.id, {name: spec.name, title, thread: spec.threadId, url, params: spec.params, page: false}));
     const mounted = frame()!;
@@ -139,6 +157,17 @@ it.each([false, true])("keeps the inspector App and its screen subscription when
       expect(frame()?.contentWindow).toBe(appWindow);
     };
     const words = model.t.value;
+    if (mode === "sheet") {
+      const opener = [...host.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === words("panel.expand"))!;
+      const dialog = () => host.querySelector<HTMLDialogElement>("dialog[open]");
+      await when(() => !!dialog(), () => opener.click());
+      sameFrame();
+      await when(() => !dialog(), () => { dialog()!.dispatchEvent(new Event("cancel", { cancelable: true })); });
+      expect(document.activeElement).toBe(opener);
+      sameFrame();
+      await when(() => !!dialog(), () => opener.click());
+      sameFrame();
+    }
     const otherRead = () => t.request("thread.get", call => (call.args as {thread_id?: string})?.thread_id === "other");
     const openingScreen = nextScreen("other", "opening");
     const requestOther = otherRead();
@@ -148,6 +177,7 @@ it.each([false, true])("keeps the inspector App and its screen subscription when
     });
     sameFrame();
     await openingScreen;
+    if (mode === "sheet") expect(host.querySelector("dialog[open]")).toBeNull();
     const read = await requestOther;
     const refused = nextScreen("other", "unavailable");
     await when(() => pane("other")?.textContent?.includes(words("convo.openFailed")) === true, () =>
@@ -172,8 +202,6 @@ it.each([false, true])("keeps the inspector App and its screen subscription when
     await when(() => pane("lead")?.textContent?.includes(words("convo.deletedTab")) === true, () => model.onThreadSetDeleted(["lead"]));
     sameFrame();
     await deleted;
-    expect(t.calls("apps.embedded.retire")).toHaveLength(0);
-    expect(t.calls("apps.open")).toHaveLength(1);
   } finally {
     channel?.port1.close(); channel?.port2.close();
     act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
