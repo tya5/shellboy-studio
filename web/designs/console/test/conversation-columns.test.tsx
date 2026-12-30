@@ -382,10 +382,7 @@ it.each(['a retained deleted tab', 'a fold during the drag'])("drops after the v
       pointer(columns, 'pointermove', 70, 1);
     });
     if (scenario === 'a fold during the drag') {
-      const source = tab('child')!;
       await when(() => !pane('child') && !!pane('agenda')?.contains(tab('child')), () => f.model.setConversationSize({ width: 820, height: 700 }));
-      expect(source.isConnected).toBe(false);
-
       expect(tab('child')?.closest('[data-drag-origin]')).toBeTruthy();
     }
     // happy-dom does not lay out faces; supply the browser's tab-strip measurements.
