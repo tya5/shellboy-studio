@@ -2503,13 +2503,13 @@ describe('selected Thread Stop and Retry agree across the menu, the status row a
   });
 });
 
-it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s at its visible destination after reconnect", async command => {
+it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s in the footer after reconnect", async command => {
  const modelStop = command === "turn.interrupt";
  const capabilities = ["history.window"];
  const f = await setup(capabilities, { configure(db) {
   db.threads.lead = summary("lead", { state: "running", activity: "awaiting_model" });
   db.details.lead = { ...db.details.lead!, turn_id: "turn-1" };
- } }, modelStop ? "dock" : "header");
+ } });
  const t = f.model.t.peek();
  const button = (root: ParentNode, label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(item => buttonAccessibleName(item) === label);
  const match = (call: CallFrame) => modelStop
@@ -2519,15 +2519,15 @@ it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s at i
   const outcome = domPublication(f.host, visible);
   try { act(action); await outcome.promise; } finally { outcome.dispose(); }
  };
- const sheet = () => f.host.querySelector("dialog.work-sheet[open]");
  const connected = () => f.host.querySelector(`#${CONNECTION_STATUS_ID}`)?.textContent === t("conn.connected");
  try {
   let stop = () => button(f.host, t("composer.stop"));
   if (!modelStop) {
-   const opener = f.host.querySelector<HTMLButtonElement>("[data-conversation-header] .shell-toggle-panel");
-   await observe(() => !!sheet()?.querySelector('[data-panel-tab="work"]'), () => opener!.click());
-   const running = () => button(sheet()!, t("activity.runningActions"));
-   await observe(() => !!running(), () => sheet()!.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
+   const work = () => f.host.querySelector('#panel-page-work:not([hidden])');
+   const running = () => { const page = work(); return page && button(page, t("activity.runningActions")); };
+   const workTab = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="work"]');
+   await observePublication(f.host, () => !!workTab());
+   await observe(() => !!running(), () => workTab()!.click());
    const entry = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === t("action.stopEverythingConfirm"));
    await observe(() => !!entry(), () => running()!.click());
    stop = () => button(f.host.querySelector('[role="alertdialog"]') ?? f.host, t("action.stopEverything"));
@@ -2539,8 +2539,7 @@ it.each(["turn.interrupt", "run.stop"] as const)("reports an unconfirmed %s at i
   act(() => stop()!.click());
   const unanswered = await pending;
   await observe(() => !connected(), () => f.t.drop());
-  const notice = () => modelStop ? f.host.querySelector('footer.status [data-band-notice="error"]')
-   : sheet()?.querySelector('[data-sheet-outcome="refused"] .notice');
+  const notice = () => f.host.querySelector('footer.status [data-band-notice="error"]');
   const unconfirmed = t(modelStop ? "refusal.interruptUnconfirmed" : "refusal.runStopUnconfirmed");
   await observe(() => connected() && notice()?.textContent?.includes(unconfirmed) === true, () => {
    f.t.open();

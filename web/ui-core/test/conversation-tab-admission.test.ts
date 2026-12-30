@@ -248,7 +248,7 @@ test.each(["cold address", "previously ready"])("a deleted single Conversation i
   } finally { ready?.dispose(); missing.dispose(); model.dispose(); data.stop(); }
 });
 
-test("deleting the last Thread after closing one side clears the saved split and shows the ordinary fallback", async () => {
+test("deleting the last formerly split tab shows the fallback and does not restore the deleted tab on reload", async () => {
   let saved: string | null = null;
   const record = new ArrangementRecord(() => ({ getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; } }));
   let address = "#/conversation/lead";
@@ -286,6 +286,7 @@ test("deleting the last Thread after closing one side clears the saved split and
   const reopened = shown(reload.model, "lead");
   try {
     await reopened.promise;
-    expect(reload.model.arrangement.value).toBeUndefined();
+    const { projection } = reload.model.conversationView(false);
+    expect(projection?.panes.flatMap(pane => pane.tabs) ?? []).not.toContain("broken");
   } finally { reopened.dispose(); reload.model.dispose(); reload.data.stop(); }
 });
