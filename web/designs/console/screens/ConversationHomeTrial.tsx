@@ -14,7 +14,7 @@ import { panelFocusReturn } from "./SidePanelBinding";
 
 type Trial = NonNullable<NonNullable<AppModel["homeTrial"]>["shown"]["value"]>;
 
-export function ConversationHomeTrial({ model, trial }: { model: AppModel; trial: Trial }) {
+export function ConversationHomeTrial({ model, trial, openSheet }: { model: AppModel; trial: Trial; openSheet(): void }) {
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { button.current?.focus({ preventScroll: true }); }, [trial]);
   const controller = model.homeTrial!;
@@ -24,7 +24,9 @@ export function ConversationHomeTrial({ model, trial }: { model: AppModel; trial
   const t = model.t.value;
   return <HomeProjection model={model} directory={trial.directory} profile={profile} thread={trial.binding.threadId}
     openSchedule={(id, opener) => {
-      if (controller.shown.peek() === trial && model.binding.peek() === trial.binding) model.openInPanel({ kind: "schedule", id }, opener, true);
+      if (controller.shown.peek() !== trial || model.binding.peek() !== trial.binding) return;
+      model.openInPanel({ kind: "schedule", id }, opener, true);
+      openSheet();
     }} actions={<ActionRow align="end"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
       {selection && <HomeWriteButton model={model} kind="keep" run={revision ? origin => {
         const record = { version: 1 as const, slug, digest, source, ...(profile.sources.includes("schedule") ? { schedule_thread_id: trial.binding.threadId } : {}) };

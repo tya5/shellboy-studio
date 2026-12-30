@@ -2125,7 +2125,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial}} : undefined}
-      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} />}
+      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

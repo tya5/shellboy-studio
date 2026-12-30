@@ -22,7 +22,7 @@ export function HomeRecovery({ model }: { model: AppModel }) {
     <HomeReset model={model} /></ActionRow>}>{t("home.readFailed")}</Notice>;
 }
 
-export function KeptHome({ model }: { model: AppModel }) {
+export function KeptHome({ model, openSheet }: { model: AppModel; openSheet(thread: string): void }) {
   const choice = model.homeSelection?.choice.value;
   const directory = model.data.dataDir.value;
   const t = model.t.value;
@@ -32,7 +32,9 @@ export function KeptHome({ model }: { model: AppModel }) {
     openSchedule={(id, opener) => {
       if (!thread || model.route.peek().view !== "home") return;
       model.openThread(thread);
-      if (model.route.peek().view === "conversation" && model.route.peek().threadId === thread) model.openInPanel({ kind: "schedule", id }, opener, true);
+      if (model.route.peek().view !== "conversation" || model.route.peek().threadId !== thread) return;
+      model.openInPanel({ kind: "schedule", id }, opener, true);
+      openSheet(thread);
     }} />;
 }
 
