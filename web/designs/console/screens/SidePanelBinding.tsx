@@ -26,13 +26,14 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, forYouHeading, opening, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
+  onSelect, onCloseDetail, forYouHeading, opening, exposed = true, renderList, renderDetail, layout, contentKey, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
-  opening?: boolean; panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
+  opening?: boolean; exposed?: boolean; panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
   forYouHeading?: RefObject<HTMLHeadingElement>;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void;
   layout?: ConsoleLayout["rightSidebar"];
+  contentKey?: string;
   layoutTab?: string;
   onLayoutTab?: (id: string) => void;
   appsAvailable?: boolean;
@@ -80,7 +81,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   const nodes = layout ?? [{ container: "tabs", children: tabs.map(item => item.id === "work" ? "activity" as const : item.id as "decisions" | "outputs" | "thread") }];
   const tabItem = (part: "activity" | "decisions" | "outputs" | "thread") => tabs.find(item => item.id === partId(part))!;
   const stock = nodes.length === 1 && typeof nodes[0] !== "string" && "container" in nodes[0]! && nodes[0].container === "tabs" && nodes[0].children.every(child => typeof child === "string");
-  const body = <Region nodes={nodes} label={t("panel.title")} describe={tabItem} exposed={!panelCollapsed}
+  const body = <Region nodes={nodes} label={t("panel.title")} describe={tabItem} exposed={exposed && !panelCollapsed}
     appAvailable={appsAvailable} app={spec => renderApp?.(spec)}
     owner={{ placement: phone ? "sheet" : "dock", collapsed: panelCollapsed,
       onSheetActiveLabel: stock ? onSheetActiveLabel : undefined,
@@ -94,7 +95,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
     }} render={(part, visible) => {
       const item = tabItem(part);
       const { drilledIn } = panelPage(item.id, selected, detail, !visible);
-      return <InspectorLeaf visible={visible} drilledIn={drilledIn}
+      return <InspectorLeaf key={contentKey} visible={visible} drilledIn={drilledIn}
         list={exposed => <SectionPages tabLabel={item.label}>{renderList(item.id, exposed)}</SectionPages>} detail={drilledIn && detail ? renderDetail(item, detail, closeDetail) : null} />;
     }} />;
   return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" aria-busy={opening || undefined} data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>

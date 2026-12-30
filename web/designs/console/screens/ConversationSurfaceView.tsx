@@ -83,14 +83,14 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
 export function ConversationSurfaceView({ t, language, root, thread, paneId, geometry, activate, inspector, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer,
-  panel, panelView, panelCollapsed, panelBounds, resizePanel, previewPanel, sheetLabel, focusSheetClose,
+  panel, panelView, externalInspector, panelCollapsed, panelBounds, resizePanel, previewPanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; language: string; root?: Ref<HTMLDivElement>; thread?: string; paneId?: string; geometry?: JSX.CSSProperties; activate?(): void; inspector?: Ref<HTMLDivElement>; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
   createThread?(): void; history?: HistorySource; historyFallback?: "loading" | "unsupported"; status?: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
-  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed?: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined; previewPanel?: (width: number | undefined) => void;
+  panel?: ComponentChildren; panelView: ConversationPanel; externalInspector?: boolean; panelCollapsed?: boolean; panelBounds?: WidthBounds | undefined; resizePanel?: ((width: number) => void) | undefined; previewPanel?: (width: number | undefined) => void;
   sheetLabel?: string | undefined; focusSheetClose?: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop?(): void; returnShellFocus?(): HTMLElement | null; confirmShellStop?(executionId: string): void;
 }) {
@@ -113,15 +113,6 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, geo
       </div>
   </>;
   const pressedTab = useRef<HTMLElement | null>(null);
-  const side = <div ref={inspector} class="conversation-inspector" data-conversation-panel={panelView.kind}>
-    {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
-      width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
-      disabled={panelCollapsed} onPreview={previewPanel ?? (() => {})} onWidth={resizePanel} /> : null}
-    {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
-    {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
-      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
-      getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
-    </div>;
   return <>
     <div ref={root} id={paneId} class="convo" data-conversation-thread={thread} data-conversation-panel={panelView.kind} style={geometry}
       onPointerDownCapture={activate && (event => {
@@ -133,14 +124,35 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, geo
       {tabStrip}
       {thread || tabPanel ? <DocumentTabPanel {...tabPanel}>{body}</DocumentTabPanel> : body}
     </div>
-    {panelView.kind !== "absent" ? side : null}
-    {shellStop && closeShellStop && returnShellFocus && confirmShellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
+    {!externalInspector && panelView.kind !== "absent" ? <ConversationInspectorFrame t={t} inspector={inspector} panel={panel} panelView={panelView}
+      panelBounds={panelBounds} panelCollapsed={panelCollapsed} resizePanel={resizePanel} previewPanel={previewPanel} sheetLabel={sheetLabel} focusSheetClose={focusSheetClose} /> : null}
+    <ConversationShellStop t={t} language={language} shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={returnShellFocus} confirmShellStop={confirmShellStop} />
+  </>;
+}
+
+type SurfaceProps = ComponentProps<typeof ConversationSurfaceView>;
+
+export function ConversationInspectorFrame({ t, inspector, panel, panelView, panelBounds, panelCollapsed, resizePanel, previewPanel, sheetLabel, focusSheetClose }: Pick<SurfaceProps,
+  "t" | "inspector" | "panel" | "panelView" | "panelBounds" | "panelCollapsed" | "resizePanel" | "previewPanel" | "sheetLabel" | "focusSheetClose">) {
+  return <div hidden={panelView.kind === "absent"} ref={inspector} class="conversation-inspector" data-conversation-panel={panelView.kind}>
+    {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
+      width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
+      disabled={panelCollapsed} onPreview={previewPanel ?? (() => {})} onWidth={resizePanel} /> : null}
+    {panelView.kind !== "sheet-open" ? panel : null}
+    {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
+      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
+      getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
+    </div>;
+}
+
+export function ConversationShellStop({ t, language, shellStop, closeShellStop, returnShellFocus, confirmShellStop }: Pick<SurfaceProps,
+  "t" | "language" | "shellStop" | "closeShellStop" | "returnShellFocus" | "confirmShellStop">) {
+  return shellStop && closeShellStop && returnShellFocus && confirmShellStop ? <WorkSheet t={t} open role="alertdialog" dismissOnOutside={false} title={t("sheet.title.stopShell")}
       close={{ placement: "compact-footer", focus: "initial", cancel: { label: t("core.cancel") } }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}
       confirmation={{ label: t("sheet.title.stopShell"), visible: true, activate: () => confirmShellStop(shellStop.executionId) }}>
       <SheetParts t={t} language={language} title={t("sheet.title.stopShell")} effect={t("sheet.shell.effect")} effectId="shell-stop-description"
         facts={[{ family: "property", id: "command", label: t("sheet.command"), value: { kind: "command", command: shellStop.command } }]} />
-    </WorkSheet> : null}
-  </>;
+    </WorkSheet> : null;
 }
 
 export type ConversationHistoryInput = { kind: "unsupported" } | { kind: "loading" } | { kind: "window"; content: ComponentChildren };
