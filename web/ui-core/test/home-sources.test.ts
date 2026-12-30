@@ -95,29 +95,30 @@ it("keeps the saved schedule live after Conversation parks, then releases its wa
 
 it.each(["inspector only", "inspector closes first", "conversation parks first"] as const)("resync reads only definitions after the last ordinary holder leaves: %s", async order => {
   const f = await rig(["schedule"]);
+  f.holdLeadDetail();
   const context = f.data.threadContext("lead");
-  const conversation = order !== "inspector only" ? f.data.openThread(context, () => 0) : undefined;
-  if (conversation?.ok === false) throw new Error("Could not open the fixture conversation");
   const answer = f.t.onOwnerCall;
   f.t.onOwnerCall = call => {
-    if (["schedule.list", "service.list"].includes(call.command)) queueMicrotask(() => f.t.ok(call.id, { thread_id: "lead", items: [] }));
+    // Refused reads do not seed the cache, so each round exposes its demand on the wire.
+    if (["thread.get", "schedule.list", "service.list"].includes(call.command)
+      && (call.args as { thread_id?: string }).thread_id === "lead") queueMicrotask(() => f.t.ownerError(call.id, "not_applied"));
     else answer?.(call);
   };
+  const conversation = order !== "inspector only" ? f.data.openThread(context, () => 0) : undefined;
+  if (conversation?.ok === false) throw new Error("Could not open the fixture conversation");
   f.show();
   const inspector = f.data.observeThread(context);
   if (!inspector.ok) throw new Error("Could not open the fixture inspector");
-  const detail = signalArrival(() => inspector.value.detail.value.value);
+  const detail = signalArrival(() => inspector.value.detail.value.error);
   const threadReads = (before: number) => f.t.calls().slice(before).filter(call =>
     (call.args as { thread_id?: string }).thread_id === "lead").map(call => call.command);
   try {
     await detail.promise;
-    await f.data.resyncAll();
     const handle = conversation?.value;
     if (order === "conversation parks first") { handle?.pause(); handle?.pause(); }
     else inspector.value.close();
     if (handle) {
       const before = f.t.calls().length;
-      f.t.push({ t: "resync" });
       await f.data.resyncAll();
       expect(threadReads(before)).toContain("thread.get");
       if (order === "conversation parks first") inspector.value.close();
@@ -125,7 +126,6 @@ it.each(["inspector only", "inspector closes first", "conversation parks first"]
       handle.close();
     }
     const before = f.t.calls().length;
-    f.t.push({ t: "resync" });
     await f.data.resyncAll();
     const reads = threadReads(before);
     expect(reads).toEqual(expect.arrayContaining(["schedule.list", "service.list"]));
