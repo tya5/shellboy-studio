@@ -10,8 +10,9 @@ bridge does not serve a catalogue and never reads a proposal at startup.
 
 - `GET /home-files/{slug}` returns the exact bytes as `application/octet-stream`,
   with `nosniff`, `Cache-Control: no-store` and a quoted lowercase hex SHA-256
-  `ETag`. The client compares the digest from the saved offer and admits the
-  profile before presenting it.
+  `ETag` computed by the bridge from the bytes in that response. The client
+  compares the quoted ETag with the digest in the saved offer (no browser
+  hashing), then admits the profile before presenting it.
 - `GET /home-selection` returns `{ "kind": "standard" | "kept" | "broken",
   "revision": "…" }`; `kept` includes `record`. `standard` uses revision
   `standard` (no file). Existing bounded regular files use the lowercase hex

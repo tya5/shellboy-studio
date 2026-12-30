@@ -144,7 +144,7 @@ export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copi
     const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined);
     return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink), offer };
   }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages, !!offerAction]);
-  return <>{rendered.children}{rendered.offer && offerAction?.(rendered.offer)}</>;
+  return <>{rendered.children}{rendered.offer && offerAction ? <div class="message-home-offer">{offerAction(rendered.offer)}</div> : null}</>;
 });
 
 export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer, offerAction }: { offerAction?: OfferAction; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create }) {

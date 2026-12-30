@@ -14,11 +14,11 @@ function fixture() {
   let respond!: (result: HomeRead<HomeCandidate>) => void;
   const fetch = vi.fn<HomeClient["tryOffer"]>().mockImplementation(() => new Promise(resolve => { respond = resolve; }));
   const host = signal<{ binding?: ConversationBinding; directory?: string; instance?: string; connected: boolean }>(owner);
-  const push = vi.fn();
-  const back = vi.fn(() => false);
+  const push = vi.fn(() => "trial-entry");
+  const back = vi.fn<(marker: string) => boolean>(() => false);
   const restore = vi.fn();
   const trial = new HomeTrial({ tryOffer: fetch, read: vi.fn(), write: vi.fn() }, { push, back }, () => host.value);
-  return { trial, host, push, back, restore, begin: (key = "one") => trial.try(binding, key, offer, () => true, restore), respond: () => respond };
+  return { trial, host, push, back, restore, begin: (key = "one") => trial.try(binding, key, offer, restore), respond: () => respond };
 }
 
 it("only publishes the latest explicit Try and never replays a marker", async () => {
@@ -30,7 +30,7 @@ it("only publishes the latest explicit Try and never replays a marker", async ()
     expect(f.trial.shown.value).toBeUndefined();
     released(read); await current;
     const marker = f.trial.shown.value!.marker;
-    expect(f.push).toHaveBeenCalledWith(marker);
+    expect(marker).toBe("trial-entry");
     f.trial.location(undefined);
     expect(f.restore).toHaveBeenCalledOnce();
     f.trial.location(marker);
@@ -56,8 +56,9 @@ it("retains a shown trial over same-instance loss but retires it on replacement"
     const reading = f.begin(); f.respond()(read); await reading;
     f.host.value = { ...owner, connected: false, instance: undefined };
     expect(f.trial.shown.value?.candidate.profile.title).toBe("Morning");
+    const exit = new Promise<string>(resolve => f.back.mockImplementationOnce((marker: string) => { resolve(marker); return true; }));
     f.host.value = { ...owner, instance: "two" };
+    expect(await exit).toBe("trial-entry");
     expect(f.trial.shown.value).toBeUndefined();
-    expect(f.back).not.toHaveBeenCalled();
   } finally { f.trial.close(); }
 });

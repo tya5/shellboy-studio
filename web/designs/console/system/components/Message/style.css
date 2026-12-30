@@ -6,7 +6,7 @@
 .message-notice{margin-block-start:var(--space-8)}
 .message-markdown{min-width:0;overflow-wrap:anywhere}
 .message-markdown>:first-child{margin-top:var(--space-2)}
-.message-markdown>:last-child{margin-bottom:0}
+.message-markdown>:last-child,.message-markdown>:has(+.message-home-offer){margin-bottom:0}
 .message-markdown p{margin:var(--space-8) 0}
 .message-markdown ul{margin:var(--space-8) 0}
 .message-markdown ol{margin:var(--space-8) 0}
