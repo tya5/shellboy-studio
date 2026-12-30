@@ -14,6 +14,9 @@ to this installed agent guide for the layout, sandbox, APIs and limits. An app i
 backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
 `shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
 
+A layout App can subscribe with `shellboy.screen.onChange` to follow the local
+Conversation beside it. Use the existing Thread API for any additional details.
+
 Test app logic and the backend service locally. Ask the person to open Apps in Studio, open
 the app, and report any displayed errors. Do not claim that browser or device
 checks were performed unless they were actually performed.

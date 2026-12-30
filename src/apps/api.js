@@ -54,9 +54,42 @@
     });
   }
 
+  const screenListeners = new Set();
+  let screenPort;
+  let latestScreen;
+  const stopScreen = () => {
+    screenPort?.postMessage("close");
+    screenPort?.close();
+    screenPort = latestScreen = undefined;
+  };
+  window.addEventListener("pagehide", stopScreen);
+  function onScreenChange(fn) {
+    if (typeof fn !== "function") throw new TypeError("Expected a screen listener");
+    const receive = (screen) => { if (screenListeners.has(receive)) fn(screen); };
+    screenListeners.add(receive);
+    if (window.parent === window) queueMicrotask(() => receive({ state: "none" }));
+    else if (!screenPort) {
+      const { port1, port2 } = new MessageChannel();
+      screenPort = port1;
+      port1.onmessage = ({ data }) => {
+        if (screenPort !== port1) return;
+        if (data.awaiting) Object.freeze(data.awaiting);
+        latestScreen = Object.freeze(data);
+        try { for (const listener of [...screenListeners]) listener(latestScreen); }
+        finally { if (screenPort === port1) port1.postMessage("ack"); }
+      };
+      window.parent.postMessage({ shellboy: true, type: "screen" }, "*", [port2]);
+    } else if (latestScreen) queueMicrotask(() => receive(latestScreen));
+    return () => {
+      screenListeners.delete(receive);
+      if (!screenListeners.size) stopScreen();
+    };
+  }
+
   const shellboy = {
     app: undefined,
     ready: undefined,
+    screen: { onChange: onScreenChange },
     file: { read: (path, cursor) => call("file.read", { path, cursor }) },
     data: {
       read: (path) => call("data.read", { path }),

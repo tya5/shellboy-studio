@@ -67,6 +67,7 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 | `shellboy.thread.get(thread?)` | A Thread details object: `thread_id`, `title`, `cwd`, `connection`, `model`, `agents_path`, `shells_count`; optional fields include `run_id`, `turn_id`, `parent_thread_id`, `effort` and `archived_at` |
 | `shellboy.thread.messages({thread, limit, cursor, since})` | `{items, limit, filters, next_cursor?}`, oldest first, as `shellboy history list` returns them |
 | `shellboy.threads.list({query, limit, cursor, archived})` | `{items, limit, filters, next_cursor?}`; each item has `thread_id`, `title`, `cwd`, `state`, `activity`, `updated_at` and `excerpt`; `parent_thread_id` and `archived_at` may be omitted |
+| `shellboy.screen.onChange(fn)` | Calls `fn(screen)` with the present screen and later changes. Returns an unsubscribe function. Only Apps placed in layout slots can follow a local Conversation; an App on its own page returns `none`. |
 | `shellboy.thread.onChange(fn, {thread})` | Calls `fn()` when that Thread may have changed; re-read then. Returns a function that stops it. `{list: true}` also watches the Thread list |
 | `shellboy.call(serviceName, path, body?)` | Resolves `serviceName` only among services owned by this app's Thread through Core (there is no cross-Thread service target), then makes one `POST path` with `body` as JSON and the service token. Returns `{status, body}`, where `body` is parsed JSON for a JSON answer, else text. Rejects with `no_backend` (unknown service), `backend_down`, `backend_refused`, `backend_timeout` (25 s), `backend_failed`, `too_large` (over 8 MiB either way) or `invalid_path`. Other HTTP statuses are the service's answer and arrive as results. No retry: the page decides |
 
@@ -78,6 +79,35 @@ shell. List results are paginated; follow `next_cursor` only when needed.
 `threads.list` item, not guaranteed on `thread.get`.
 
 The bound Thread is the artifact's owner Thread. An archived one still works. Deleting the Thread deletes the artifact record, so the app no longer opens.
+
+### Following the screen
+
+A placed App learns which local Conversation is on screen and the status Studio
+shows for it. This does not change the App's owning Thread or grant a new data
+operation. To read more, pass the reported `thread_id` to the existing Thread API.
+
+```html
+<p id="conversation"></p>
+<script>
+const stop = shellboy.screen.onChange(screen => {
+  const row = document.querySelector("#conversation");
+  if (screen.state !== "ready") {
+    row.textContent = screen.state === "opening" ? "Opening conversation..." : "No conversation available";
+    return;
+  }
+  const awaiting = screen.awaiting;
+  const questions = awaiting ? `${awaiting.count}${awaiting.exact ? "" : "+"}` : undefined;
+  row.textContent = [screen.title, screen.attention ?? screen.status, questions].filter(value => value !== undefined).join(" / ");
+});
+window.addEventListener("pagehide", stop, { once: true });
+</script>
+```
+
+`ready` includes `thread_id` and `title`. `status`, `attention` and `awaiting`
+are present only when Studio knows them; an exact zero is different from an
+omitted count. `opening` includes the ID if known. `unavailable` includes the
+ID of the selected but unavailable Conversation. `none` carries no ID, including
+on enrolled Conversations. This is the latest screen, not a history of changes.
 
 ## Services
 

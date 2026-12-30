@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Cancel } from "../../../data/src";
 import { type DesignContext } from "../../../ui-core/src";
 import type { LayoutApp } from "../../../ui-core/src/layout";
 import { CompactApp } from "../system/components";
 import { AppFrame } from "../system/components/AppFrame";
+import { SectionLayoutContext } from "../system/components/SectionNav";
 import { Notice } from "../system/components/Notice";
 import { useFrameMessages } from "./app-frame-relay";
 import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
@@ -12,6 +13,7 @@ type Mounted = { owner: object; spec: LayoutApp; title: string; url: string; ses
 
 export function LayoutAppHost({ context, spec }: { context: DesignContext; spec: LayoutApp }) {
   const { model } = context;
+  const narrow = !!useContext(SectionLayoutContext)?.narrow;
   const t = model.t.value;
   const owner = ownerScope(model.data);
   const instance = scopeInfo(owner)?.instance_id;
@@ -53,6 +55,7 @@ export function LayoutAppHost({ context, spec }: { context: DesignContext; spec:
     if (!target || !mounted || !instance) return;
     yield {
       frame: target, params: mounted.params,
+      screen: () => model.appScreen(narrow),
       current: () => !cancel.cancelled && frame.current === target && owner === peekOwnerScope(model.data),
       call: async (op, args) => {
         const out = await model.data.operations.callLayoutApp(thread, spec.name, mounted.session, op, args, {
