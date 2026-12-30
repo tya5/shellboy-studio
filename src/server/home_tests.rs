@@ -311,7 +311,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
         Value::Null,
     )
     .await;
-    assert_eq!(result(desktop).await, (StatusCode::OK, current));
+    assert_eq!(result(desktop).await, (StatusCode::OK, current.clone()));
     let mut unavailable = keep(
         "stale-phone",
         revision,
