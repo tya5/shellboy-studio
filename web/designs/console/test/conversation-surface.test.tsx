@@ -16,7 +16,7 @@ import { render as drawMounted } from "../../../test/mounted-render";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationHeldView, ConversationStatusView } from "../screens/ConversationStatusView";
-import { ConversationHistoryView, ConversationSurfaceView, PanelToggle, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
+import { ConversationHistoryView, ConversationInspectorFrame, ConversationSurfaceView, PanelToggle, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
 import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
@@ -40,8 +40,7 @@ beforeEach(() => { host = document.body.appendChild(document.createElement("div"
 afterEach(() => { render(null, host); host.remove(); });
 const noop = () => {};
 const noFocus = () => null;
-const baseSurface = { t, language: "en", createThread: noop, panelCollapsed: false, panelView: { kind: "absent" } as const, focusSheetClose: false,
-  closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
+const baseSurface = { t, createThread: noop, panelView: { kind: "absent" } as const };
 
 it.each(["header", "band"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
   function AdmittedConversation() {
@@ -51,7 +50,7 @@ it.each(["header", "band"] as const)("qualifies the %s sheet to the admitted Thr
     return <>
       <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[]} phonePanelToggle={
         "opener" in panel && panel.opener.slot === "header" ? <PanelToggle t={t} opener={panel.opener} /> : undefined} />
-      <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel}
+      <ConversationInspectorFrame t={t} placement={placement} panelView={panel}
         panel={<div>Accepted panel content</div>} />
       <footer class="status"><ShellToggleSlot>{"opener" in panel && panel.opener.slot === "band" ? <PanelToggle t={t} opener={panel.opener} /> : null}</ShellToggleSlot></footer>
     </>;
@@ -100,7 +99,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     return <>
       <ThreadHeader model={headerModel} actions={actions} fallback={() => null} settings={false} onSettings={noop}
         onList={noop} listButtonRef={noop} listFailure={undefined} onDelete={unexpected} onEditTags={unexpected} onMove={unexpected} />
-      <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
+      <ConversationInspectorFrame t={t} placement={placement} panelView={panel} panelCollapsed={collapsed}
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "work", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "thread", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
           {tab === "thread" && !collapsed && <>

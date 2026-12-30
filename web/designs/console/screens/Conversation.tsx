@@ -2034,13 +2034,13 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
   const state = nodes.length ? "accepted" : unavailable ?? (publication?.confirmedEmpty ? "empty" : "pending");
   const scope = JSON.stringify([route.endpoint, route.threadId]);
   const failure = publication?.error && session && unavailable !== "sign_in_needed" ? { message: unavailable ? undefined : refusalWords(model.t.value, "read", publication.error), retry: () => session.history.reread() } : undefined;
-  return <ConversationSurfaceView t={model.t.value} language={model.lang.value} admitted panelView={{ kind: "absent" }}
+  return <ConversationSurfaceView t={model.t.value} admitted panelView={{ kind: "absent" }}
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
 type ConversationProps = { model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
   layoutContext?: DesignContext; onExpandDockedPanel?: () => void; panelCollapsed?: boolean; rightPanel?: WidthBounds;
-  onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; panelPlacement?: PanelPlacement; onRenameThread?: () => void };
+  onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; panelPlacement: PanelPlacement; onRenameThread?: () => void };
 
 function ConversationContent({ model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
   model: AppModel; surface: ConversationProps["surface"]; ownerLabel?: string; hostThread?: string; group?: ProjectedPane; geometry?: JSX.CSSProperties;
@@ -2089,7 +2089,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
   return <ConversationComposerFocus.Provider value={focusComposer}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry}
+    <ConversationSurfaceView t={t} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry}
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
@@ -2102,6 +2102,6 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
-      panelView={panelView} externalInspector />
+      panelView={panelView} />
   </ConversationComposerFocus.Provider>;
 }

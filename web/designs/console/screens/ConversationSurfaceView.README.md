@@ -2,7 +2,9 @@
 
 Use `ConversationSurfaceView` as the screen-local Conversation layout. Supply
 one status row for the surface, outside the scrolling History slot. Supply
-History, the held row, Composer and panel content for the admitted Thread only.
+History, the held row and Composer for the admitted Thread only. Compose the
+inspector frame and shell-stop dialog outside the body view. The inspector
+frame receives its dock or sheet placement from the App frame projection.
 The surface mounts the status row under the same admission as the held row and
 Composer; a switch to another open Thread keeps the same row in place.
 The status and held rows ([ConversationRow](../system/components/ConversationRow/README.md)) are the only rows

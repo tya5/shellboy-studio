@@ -284,7 +284,6 @@
 @container app (width < 1180px){
   .shell{--conversation-panel-mode:compact}
 }
-.conversation-inspector[data-conversation-panel="sheet-closed"] > .details{display:none}
 .work-sheet{flex-direction:column;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(100%,var(--size-work-sheet-width));max-height:80dvh;padding:var(--space-16)}
 .work-sheet[open]{display:flex}
 .work-sheet:not([open]){display:none}
