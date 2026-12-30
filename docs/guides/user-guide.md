@@ -135,6 +135,13 @@ column are visual only: they cannot be dragged or focused. Narrowing stacks the 
 reducing height folds lower panes into the last visible strip. They return when
 there is room. Choose **Return to one column** in the header menu to keep all
 tabs in one strip.
+On desktop, drag a tab with a mouse or pen to a gap in a strip, onto another
+Conversation to add it at the end, or to the right or lower edge to split
+when there is room. Press Escape to cancel. In **Open Conversation tabs**,
+a tab's row menu offers **Move left**, **Move right**, and **Move to the next
+pane** where available. These commands follow the visible strips, including
+folded tabs. On touch, use the menu rather than dragging.
+
 When you return to a conversation, with or without tabs, it opens where you
 were reading, or at the nearest message that is still there. If neither can
 be found, it opens at the newest message.
@@ -488,6 +495,9 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
 既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。スマートフォン幅ではタブ列だけが非表示になります。
 スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。複数の列が重なった列では、ペイン間の境界線は目印のみで、ドラッグやフォーカスはできません。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
+
+デスクトップでは、マウスやペンでタブを帯の隙間にドラッグして移動できます。別の会話の本文にドロップすると末尾に入り、空きがあれば右端や下端でペインを分割できます。Esc で取り消せます。開いているタブの一覧の行メニューでは、移動先がある場合に **タブを左へ移動**、**タブを右へ移動**、**次のペインへ移動** を選べます。画面に表示されるタブの順序に従います。タッチではメニューを使います。
+
 タブの有無にかかわらず、会話に戻ると前に読んでいた位置が表示されます。その位置のメッセージが残っていない場合は、最も近い位置に残っているメッセージが表示されます。どちらも見つからない場合は、最新のメッセージが表示されます。
 
 タブにフォーカスして左右矢印、Home、End で移動し、Delete で閉じます。

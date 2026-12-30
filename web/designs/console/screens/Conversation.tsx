@@ -4,6 +4,7 @@ import { LoadingRows } from "../system/components/LoadingRows";
 import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
 import type { JSX } from "preact";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
+import { ConversationTabDragPaint, useConversationTabDrag } from "./conversation-tab-drag";
 import { focusConversationTab } from "./conversation-arrangement-menu";
 import { recoveryMessage, contextFacts } from "../../../ui-core/src/usage";
 import { MountedConversation, ConversationComposerFocus } from "./conversation-host";
@@ -1867,6 +1868,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const { model, surface, panelView } = props;
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
+  const dragPaint = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const directory = model.data.ownerDataDir.value;
@@ -1918,14 +1920,14 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
       cut={projected} onPreview={beforeSize => setPreview(beforeSize === undefined ? undefined : { line, beforeSize })}
       onWidth={beforeSize => model.conversationTabAct({ kind: "resize", size: projected!.size, line, beforeSize })} />;
   };
-  return <div class="conversation-columns" data-positioned={positioned || undefined} ref={slot}>
+  return <><div class="conversation-columns" data-positioned={positioned || undefined} ref={slot}>
     {shown ? shown.panes.flatMap((group, i) => {
       const next = shown.panes[i + 1];
       const side = next?.column === group.column ? "row" : "column";
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
     }) : host()}
-  </div>;
+  </div><ConversationTabDragPaint paint={dragPaint} /></>;
 }
 
 export function ConversationHost({ model, binding, children }: { model: AppModel; binding?: ConversationBinding; children: ComponentChildren }) {

@@ -1105,6 +1105,15 @@ when an already-answered ask first appears and its reply is in another Thread.
 Studio does not probe unmarked rows. That cold-load case needs a release with
 [Core #522](https://github.com/tya5/shellboy/issues/522).
 
+### Local Conversation Tab Moves (Studio #698)
+
+The page commits a move against a target Thread tab and a side. The visible
+projection supplies the gap neighbours, including across folded panes. The
+next-pane menu action follows projected strip order and wraps. Preview is
+paint only; release rechecks the live arrangement, owner and targets. Edge
+drops use the existing split admission. The arrangement commit selects the
+moved Thread and retains its binding and draft; it sends no move command to Core.
+
 ### Sender Identity And Current Titles (#285, ADR-A285)
 
 Studio displays existing owner NodeProvenance.sender facts; it does not parse

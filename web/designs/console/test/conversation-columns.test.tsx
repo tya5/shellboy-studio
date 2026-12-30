@@ -274,3 +274,65 @@ it("draws a passive line when Right-only panes stack at 801 px and keeps the foc
     expect(writes).toEqual(["push #/conversation/child"]);
   } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
 });
+
+it("moves tabs through the open-tabs menu and cancels an active pen drag without selecting its origin", async () => {
+  const writes: string[] = [];
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true,
+    onNavigate: (hash, _, mode) => writes.push(`${mode} ${hash}`), configure(db) {
+      for (const [id, title] of [["lead", "Attendance"], ["child", "Lunch"], ["agenda", "Agenda"]] as const) {
+        db.threads[id] = summary(id, { title });
+        db.details[id] = details(id, { title });
+      }
+    } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: true, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => false };
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const outcome = domPublication(root, predicate);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const find = (selector: string) => root.querySelector<HTMLElement>(selector);
+  const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  const title = f.model.t.peek();
+  const item = (label: string) => Array.from(root.querySelectorAll<HTMLElement>('[role=menuitem]')).find(el => el.textContent?.trim() === label);
+  const pane = (id: string) => find(`[data-conversation-thread="${id}"]`);
+  const tab = (id: string) => find(`[data-conversation-tab="${id}"]`);
+  const order = (id: string) => [...(pane(id)?.querySelectorAll('[role=tab]') ?? [])].map(el => el.textContent).join(',');
+  const trigger = (id: string) => find(`a[href="#/conversation/${id}"]`)?.closest('[data-thread-row]')?.querySelector<HTMLElement>('button[aria-haspopup=menu]');
+  async function place(id: string, label: string) {
+    await when(() => !!item(label), () => click(trigger(id)!));
+    await when(() => !!pane(id), () => click(item(label)!));
+  }
+  async function move(from: string, name: string, label: string, visible: () => boolean) {
+    const rowMenu = () => [...root.querySelectorAll<HTMLElement>('.document-tab-list-row')].find(row => row.querySelector('.document-tab-option-label')?.textContent === name)?.querySelector<HTMLElement>('button[aria-haspopup=menu]');
+    await when(() => !!rowMenu(), () => click(pane(from)!.querySelector<HTMLElement>('.document-tab-list')!));
+    await when(() => !!item(label), () => click(rowMenu()!));
+    await when(visible, () => { item(label)!.focus(); item(label)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  }
+  try {
+    f.model.setConversationSize({ width: 1263, height: 850 });
+    await when(() => !!pane('lead') && !!trigger('child') && !!trigger('agenda'), () => render(<App context={context} />, root));
+    await place('child', title('convo.openInTab'));
+    await place('agenda', title('convo.openRight'));
+    await move('child', 'Lunch', title('convo.moveTabLeft'), () => order('child') === 'Lunch,Attendance');
+    await move('child', 'Lunch', title('convo.moveTabNext'), () => order('child') === 'Agenda,Lunch');
+    expect(tab('child')?.getAttribute('aria-selected')).toBe('true');
+    const columns = find('.conversation-columns')!;
+    const capture = columns.setPointerCapture;
+    const hit = document.elementFromPoint;
+    columns.setPointerCapture = () => {};
+    document.elementFromPoint = () => null;
+    const staleClick = () => click(tab('agenda')!);
+    const pointer = (kind: string, x: number, buttons: number) => tab('agenda')!.dispatchEvent(new PointerEvent(kind,
+      { bubbles: true, pointerId: 7, isPrimary: true, pointerType: 'pen', button: 0, buttons, clientX: x, clientY: 64 }));
+    try {
+      for (const cancel of [() => pointer('pointercancel', 50, 0), () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))]) {
+        await when(() => !!find('.conversation-tab-copy'), () => { pointer('pointerdown', 10, 1); pointer('pointermove', 50, 1); });
+        await when(() => !find('.conversation-tab-copy'), () => { cancel(); pointer('pointerup', 50, 0); staleClick(); });
+        expect(order('child')).toBe('Agenda,Lunch');
+        expect(tab('child')?.getAttribute('aria-selected')).toBe('true');
+      }
+    } finally { columns.setPointerCapture = capture; document.elementFromPoint = hit; }
+    expect(writes).toEqual(['push #/conversation/child', 'push #/conversation/agenda', 'push #/conversation/child']);
+  } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
+});
