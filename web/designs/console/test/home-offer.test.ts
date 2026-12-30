@@ -21,13 +21,20 @@ it.each([
   `<div>\n${link}\n</div>`, `![Image](${href})`, `[<b>Label</b>](${href})`,
   `[**Bold**](${href})`, `[First\nsecond](${href})`, `[${"a".repeat(65)}](${href})`,
   `[<https://example.test>](${href})`, `<${href}>`,
+  `[![Remote](https://example.test/p.png)](${href})`,
+  `[![Local](image.png)](${href}&extra=1)`,
   `[Label](${href.replace("morning-2", "morning\\-2")})`,
   `[Label](${href.replace("morning-2", "morning%2D2")})`,
   `[Label](${href}&other=1)`, `[Label](${href}#next)`, `[Label](${href.toUpperCase()})`,
   `[Daily review][offer]\n\n[offer]: ${href}`,
 ])("leaves ineligible Markdown inert: %s", text => {
   const offers: unknown[] = [];
-  const html = render(text, false, offer => offers.push(offer));
+  const html = render(text, true, offer => offers.push(offer));
   expect(offers).toEqual([]);
-  expect(html).not.toMatch(/(?:src|href)="shellboy-home:/i);
+  expect(html).not.toMatch(/<(?:a|img)\b|\bdata-studio-(?:file|local-image|app)=/i);
+});
+
+it("renders only the label text even without an offer callback", () => {
+  expect(render(`[Before ![Photo](https://example.test/p.png) after](${href})`))
+    .toBe("<p>Before Photo after</p>\n");
 });
