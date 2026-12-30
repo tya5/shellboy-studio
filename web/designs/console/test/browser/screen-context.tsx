@@ -1,6 +1,7 @@
 // The real Console and App relay on a replaceable, synthetic owner.
+import { domPublication } from '../../../../test-support/dom-publication';
 import { signal } from '@preact/signals-core';
-import { mount } from '../../index';
+import { mount, mountStandalone } from '../../index';
 import { DESIGNS } from '../../../registry';
 import { loadPrefs, type DesignContext, type Prefs } from '../../../../ui-core/src';
 import { fixtureModel } from '../../../../ui-core/test/fixture';
@@ -14,12 +15,14 @@ import defaultLayout from '../../layout/default.json';
 const app = { part: 'app', name: 'screen-demo', threadId: 'lead', height: 'regular', params: {} };
 const quiet = { ...app, name: 'no-subscription' };
 const record = new ArrangementRecord(() => sessionStorage);
-record.write('/temp/owner-a', oneColumn(['lead', 'broken'], 'lead'));
+record.write('/temp/owner-a', oneColumn(['lead', 'broken', 'hold'], 'lead'));
 const { t, model, db } = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en', arrangementRecord: record,
   ownerResponds: call => !call.command.startsWith('apps.') && call.command !== 'thread.get', configure(db) {
     db.threads.lead = summary('lead', { title: 'Search history', activity: 'idle', awaiting_named_count: 0, awaiting_named_count_exact: true });
     db.threads.broken = summary('broken', { title: 'Review query path', activity: 'running' });
   } });
+let page = 0;
+let standalone = false;
 const answerOwner = t.onOwnerCall!;
 t.onOwnerCall = call => {
   const args = call.args as { name?: string; embedded_thread?: string };
@@ -27,10 +30,11 @@ t.onOwnerCall = call => {
 
   if (call.command === 'apps.open') {
     const demo = args.name === app.name;
-    const key = demo ? 'a' : 'b';
-    return queueMicrotask(() => t.ok(call.id, { name: args.name, thread: args.embedded_thread, title: demo ? 'On screen' : 'Quiet app',
-      url: `/a/${key.repeat(32)}/index.html`, params: {}, page: false }));
+    const key = demo ? (++page).toString(16).padStart(32, '0') : 'b'.repeat(32);
+    return queueMicrotask(() => t.ok(call.id, { name: args.name, thread: args.embedded_thread ?? 'lead', title: args.embedded_thread ? (demo ? 'On screen' : 'Quiet app') : 'Own page',
+      url: `/a/${key}/index.html`, params: {}, page: !args.embedded_thread }));
   }
+  if (standalone && call.command === 'thread.get') return queueMicrotask(() => t.ok(call.id, details('lead')));
   if (call.command === 'apps.call') return queueMicrotask(() => t.ok(call.id, { ok: true, result: {} }));
   if (call.command.startsWith('apps.')) return queueMicrotask(() => t.ok(call.id, {}));
   answerOwner(call);
@@ -47,25 +51,45 @@ const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }
 const updatePrefs: DesignContext['updatePrefs'] = change => { prefs.value = { ...prefs.value, ...change(prefs.value) }; };
 const layoutFiles = createLayoutFiles(undefined, layoutFile => updatePrefs(() => ({ layoutFile })), admitConsoleLayout);
 
-const events: { page: string; screen?: { state: string; thread_id?: string } }[] = [];
+const events: { page: string; document?: string; sample?: boolean; error?: string; screen?: { state: string; thread_id?: string; awaiting?: { count: number } } }[] = [];
 window.addEventListener('message', event => {
-  if (event.origin !== 'null' || !event.data?.screenWitness) return;
-  events.push(event.data.screenWitness);
+  if (event.origin !== 'null') return;
+  const packet = event.data?.screenWitness ?? (event.data?.shellboy && event.data.type === 'error' ? { page: 'demo', error: event.data.message } : undefined);
+  if (!packet) return;
+  events.push(packet);
   window.dispatchEvent(new Event('app-screen-witness'));
 });
-function visible(state: string, id?: string) {
-  return new Promise<void>(resolve => {
-    const since = events.length;
+type Packet = (typeof events)[number];
+function visible(match: (event: Packet) => boolean, after = 0): Promise<Packet> {
+  return new Promise(resolve => {
     const accept = () => {
-      if (!events.slice(since).some(event => event.screen?.state === state && event.screen.thread_id === id)) return;
+      const found = events.slice(after).find(match);
+      if (!found) return;
       window.removeEventListener('app-screen-witness', accept);
-      resolve();
+      resolve(found);
     };
     window.addEventListener('app-screen-witness', accept);
+    accept();
   });
 }
+const frame = () => document.querySelector<HTMLIFrameElement>('iframe[title="On screen"]');
 const witness = {
   events, visible,
+  ownPage() {
+    standalone = true;
+    unmount();
+    mountStandalone(host, context, { name: app.name, query: '' });
+  },
+  dom(match: () => boolean) {
+    const publication = domPublication(document.body, match);
+    return publication.promise.finally(publication.dispose);
+  },
+  sample(throwing = false) {
+    const next = visible(event => event.sample === true, events.length);
+    const target = frame() ?? document.querySelector<HTMLIFrameElement>('iframe[title="Own page"]');
+    target!.contentWindow!.postMessage({ sampleScreen: true, throwing }, '*');
+    return next;
+  },
   async admit(id: string) {
     const match = (call: { args?: unknown }) => (call.args as { thread_id?: string }).thread_id === id;
     const read = t.calls('thread.get').filter(match).at(-1) ?? await t.request('thread.get', match);
@@ -78,23 +102,25 @@ const witness = {
   enroll() { model.applyRoute({ view: 'enrolled', threadId: 'lead' }); },
   local() { model.applyRoute({ view: 'conversation', threadId: 'broken' }); },
   drop() { t.drop(); },
-  reconnect(instance = 'i1') {
+  reconnect(instance = 'i1', directory = '/temp/owner-a') {
     if (!t.isOpen) t.open();
-    t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', data_dir: '/temp/owner-a',
+    t.push({ t: 'hello', enrolled_owner: null, bridge_version: 'test', data_dir: directory,
       owner: { state: 'connected', info: { instance_id: instance, protocol_version: 5, capabilities: ['history.window'] } } });
   },
   deleteCurrent() { model.onThreadSetDeleted(['broken']); },
-  async holdRefresh() {
-    const read = t.request('thread.get', call => (call.args as { thread_id?: string }).thread_id === 'broken');
-    t.push({ t: 'changed', thread_ids: ['broken'], list: false, config_changed: false });
-    return (await read).id;
+  holdRead(thread: string) {
+    return t.request('thread.get', call => (call.args as { thread_id?: string }).thread_id === thread).then(call => call.id);
   },
-  oldReply(id: number) { t.ok(id, details('broken', { title: 'Old owner must not appear' })); },
+  answer(id: number, thread: string, title: string) { t.ok(id, details(thread, { title })); },
   successor() {
-    db.threads.broken = summary('broken', { title: 'Replacement review', activity: 'idle' });
-    witness.reconnect('i2');
+    record.write('/temp/owner-b', oneColumn(['lead', 'hold'], 'hold'));
+    db.threads.hold = summary('hold', { title: 'Replacement review', activity: 'idle' });
+    witness.reconnect('i2', '/temp/owner-b');
   },
 };
 Object.assign(window, { witness });
-mount(document.querySelector('#app')!, { model, designs: DESIGNS, prefs, updatePrefs, layoutFiles, submitToken: async () => false });
+window.dispatchEvent(new Event('screen-witness-ready'));
+const host = document.querySelector('#app')! as HTMLElement;
+const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs, layoutFiles, submitToken: async () => false };
+const unmount = mount(host, context);
 await layoutFiles.select('witness', revision);
