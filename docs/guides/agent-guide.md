@@ -127,8 +127,8 @@ paths into a link or claim a remote read succeeded.
 
 ## Protocol compatibility
 
-Each Studio release names the Core and Services it pairs with in its
-[release notes](https://github.com/tya5/shellboy-studio/releases). There is no
+For separate installations, match both Core and Services to the pair in the
+[Studio release notes](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/release-v0.20.0.md#english). There is no
 protocol downgrade or ownership alias. Never restart Core while it is running work or change its data to resolve a
 version mismatch without explicit approval.
 
