@@ -278,10 +278,16 @@ export function periodBucket(period: Pick<Period, "days"> & { kind: "days" | "ro
   return period.kind === "rolling" || period.days === 1 ? "hour" : "day";
 }
 
+/** Browser calendar day at the same fixed offset used by Analytics periods. */
+export function calendarDayBounds(nowMs: number, offsetMinutes: number) {
+  const offsetMs = offsetMinutes * 60_000;
+  const start = Math.floor((nowMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
+  return { start, end: start + DAY_MS };
+}
+
 /** From the start of the first calendar day to now, in the reader's offset. Always within the owner's 31 days. */
 export function periodOf(days: PeriodDays, nowMs: number, offsetMinutes: number): Period {
-  const offsetMs = offsetMinutes * 60_000;
-  const startOfToday = Math.floor((nowMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
+  const { start: startOfToday } = calendarDayBounds(nowMs, offsetMinutes);
   const start = startOfToday - (days - 1) * DAY_MS;
   const dayKeys: string[] = [];
   for (let i = 0; i < days; i++) dayKeys.push(dayKey(start + i * DAY_MS, offsetMinutes));

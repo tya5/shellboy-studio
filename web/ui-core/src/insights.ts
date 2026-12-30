@@ -58,7 +58,7 @@ export interface WalkState {
   retryBlocked?: boolean;
   cutComplete?: boolean;
   bounds?: BucketBounds;
-  summary?: TokenParts;
+  conversationTotal?: TokenParts;
 }
 
 export function coverageComplete(c: WalkCoverage): boolean {
@@ -67,7 +67,7 @@ export function coverageComplete(c: WalkCoverage): boolean {
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
 
-type UsageCut = Pick<WalkState, "groups" | "coverage" | "capped" | "readAt" | "suffix" | "bounds" | "summary">;
+type UsageCut = Pick<WalkState, "groups" | "coverage" | "capped" | "readAt" | "suffix" | "bounds" | "conversationTotal">;
 type ObserveUsageTransport = (notify: (event: PageTransport) => void) => () => void;
 
 /** Each reply accepts groups, coverage and continuation together. The budget is walk intent, not read state. */
@@ -226,7 +226,7 @@ export class UsageWalk {
     batch(() => {
       // Page one replaces the cut; the old buckets are useful only as a display summary until then.
       if (!event || event === "returned") this.life.dispatch({ type: "revise", revise: cut => ({ ...cut,
-        summary: cut.summary ?? totalGroups([...cut.groups.values()])?.conversation, groups: emptyWalk.groups,
+        groups: emptyWalk.groups,
       }) });
       this.period = bounds;
       this.pageOne = true;
@@ -282,7 +282,7 @@ export class UsageWalk {
       if (skipped) coverage.scopeIncomplete = true;
       const capped = groups.size >= MAX_GROUPS && next !== undefined;
       return { kind: "accepted", value: { groups, coverage, capped, readAt: next === undefined ? p.until : undefined,
-        ...(this.visibleBounds && { bounds: p }) },
+        ...(this.visibleBounds && { bounds: p, conversationTotal: totalGroups([...groups.values()])?.conversation }) },
         cursor: capped ? undefined : next, complete: next === undefined, depth: coverage.windows, leases: [], replace: "all",
         commit: () => {
           this.pageOne = false;

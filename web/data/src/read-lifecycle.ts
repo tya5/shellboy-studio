@@ -70,7 +70,8 @@ type Event<C, S = unknown> =
   | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean; drop?: boolean }
   /**
    * `returned`: a new read generation of the same instance without a seen disconnect, which retires an open read and asks
-   * it again once (after a seen disconnect, a ready from lost asks as before). `restartOnReturn` asks even when idle.
+   * it again once (after a seen disconnect, a ready from lost asks as before). By default an idle return asks nothing.
+   * `restartOnReturn` asks even when idle.
    * `replaced`: a new instance
    * of the same data directory, whose cut `keep` keeps, unconfirmed (Studio issue 590); `moved`: another data directory,
    * whose cut goes before anything is asked (Studio #668). A ready with none of them while ready changes nothing.
