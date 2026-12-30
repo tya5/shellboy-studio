@@ -22,3 +22,5 @@ The title row declares its leading extent to the shell when footer App slots are
 The optional metadata toolbar reserves a stable trailing lane; declare the optional `metadata` structure independent of its `value`. Without metadata or toolbar controls there is no second row.
 
 Provide metadata by lane kind: count uses CountFact and status uses status text. A declared empty metadata lane keeps the same geometry as a populated one.
+
+Set `alignTitle="center"` for a phone title row that sits between touch targets, such as a Home trial. It aligns the title vertically without changing desktop layout or the toolbar.
