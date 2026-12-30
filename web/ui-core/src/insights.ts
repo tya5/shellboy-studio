@@ -57,7 +57,7 @@ export interface WalkState {
   cutComplete?: boolean;
 }
 
-function coverageComplete(c: WalkCoverage): boolean {
+export function coverageComplete(c: WalkCoverage): boolean {
   return !c.scopeIncomplete && !c.excludedTime && !c.unknownTimeCompactions && !c.malformedCompactions;
 }
 
@@ -236,13 +236,15 @@ export class UsageWalk {
       }
       const previous = cursor === undefined ? undefined : cut?.value;
       const groups = new Map(previous?.groups);
+      let skipped = false;
       for (const item of page.items) {
         const g = readGroup(item);
-        if (!g) continue;
+        if (!g) { skipped = true; continue; }
         const had = groups.get(g.key);
         groups.set(g.key, had ? mergeGroups(had, g) : g);
       }
       const coverage = addCoverage(previous?.coverage ?? EMPTY_COVERAGE, page);
+      if (skipped) coverage.scopeIncomplete = true;
       const capped = groups.size >= MAX_GROUPS && next !== undefined;
       return { kind: "accepted", value: { groups, coverage, capped, readAt: next === undefined ? p.until : undefined },
         cursor: capped ? undefined : next, complete: next === undefined, depth: coverage.windows, leases: [], replace: "all",

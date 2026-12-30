@@ -22,6 +22,7 @@ const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
   "ui-core/src/config.ts": [2, "the snapshot publishes its lifecycle's read activity as the editor's own read flag; model picker status is `pending` only while that read runs and no cut confirmed by the current instance serves the owner, never during a hint re-read. Writes decide from the confirmed cut and Core refuses a stale hash (#532, Studio issue 676)"],
   "ui-core/src/headings.ts": [3, "read scheduling, not display"],
+  "ui-core/src/home-sources.ts": [6, "Inbox first load and owning Retry; Thread/schedule requalification blocks opening without changing rows, and request activity only blocks Retry"],
   "ui-core/src/insights.ts": [7, "read scheduling; bucket ranking marked stale only for other bounds or a failure; storage cleanup decides from the last accepted read through qualifiedResource (#532)"],
   "ui-core/src/large-threads-consult.ts": [1, "own `stale`: the list changed since a manual cut, no read in flight"],
   "ui-core/src/large-threads.ts": [11, "own `stale`: the list changed since a manual cut, no read in flight"],
