@@ -2,7 +2,8 @@ import { batch, computed, signal, untracked, type ReadonlySignal, type Signal } 
 
 import { Cancel, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type MessageHeldBy, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
-import { materializeHistoryPresentation, type ConversationRow } from "./conversation";
+import { delegatedToolStep, materializeHistoryPresentation, type ConversationRow } from "./conversation";
+import { projectHistoryWindowItems } from "./conversation-items";
 import { captureConversationInput, createConversationIdentity } from "./conversation-input";
 import type { DesignScheduler } from "./design";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
@@ -255,8 +256,17 @@ export class ConversationBinding {
     const previous = this.shellScan;
     if (previous?.reader === w && previous.rows === rows) return;
     this.shellScan = { reader: w, rows };
-    if (this.toolStepChoices.peek().size || this.openToolGroups.peek().size)
-      this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, new Set(w.heldSteps().flatMap(item => (item.executions ?? []).map(step => step.execution_id))));
+    if (!this.toolStepChoices.peek().size && !this.openToolGroups.peek().size) return;
+    const held = w.heldItems();
+    const steps = new Set(held.flatMap(item => (item.executions ?? []).map(step => step.execution_id)));
+    if (this.toolStepChoices.peek().size) {
+      const { projection } = projectHistoryWindowItems({ nodes: held, revision: w.acceptedView.current.revision ?? 0 });
+      for (const item of projection.items) {
+        const step = delegatedToolStep(item);
+        if (step) steps.add(step.executionId);
+      }
+    }
+    this.retainToolState(materializeHistoryPresentation(w.rangeItems()).rows, steps);
   }
 
   /** Expansion choices live no longer than the history they describe. */

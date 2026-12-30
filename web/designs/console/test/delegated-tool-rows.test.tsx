@@ -93,7 +93,7 @@ async function openCall(display?: ReturnType<typeof outline>, hold = false) {
   const copyButton = () => [...row.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === model.t.peek()("output.copyCommand"));
   const copy = copyButton();
   const close = () => { render(null, host); host.remove(); model.dispose(); vi.unstubAllGlobals(); };
-  return { model, t, row, copy, copyButton, clipboard, close, held };
+  return { db: fixture.db, host, model, t, row, copy, copyButton, clipboard, close, held };
 }
 
 it("shows and copies the full command from the saved call for an 80-character excerpt", async () => {
@@ -137,5 +137,17 @@ it("keeps the command slot pending in place until the read settles, then fills i
     expect(slot.querySelector("code")?.textContent).toBe(full);
     expect(copyButton()).toBeDefined();
     expect(row.textContent).not.toContain(tr("output.commandExcerpt"));
+  } finally { close(); }
+});
+
+it("keeps an open delegated command visible when another call arrives", async () => {
+  const { db, host, t, row, close } = await openCall(outline({ text: full, truncated: false }));
+  try {
+    expect(row.querySelector(".shell-step-command code")?.textContent).toBe(full);
+    db.history.lead!.push(call("a2", "c2", "Bash", { argument_excerpt: "pwd" }) as never);
+    db.historyRevisions.lead = 2;
+    await show(host, () => host.querySelector('[data-tool-call-id="c2"]') ?? undefined,
+      () => t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }));
+    expect(host.querySelector('[data-tool-call-id="c1"] details[open] .shell-step-command code')?.textContent).toBe(full);
   } finally { close(); }
 });

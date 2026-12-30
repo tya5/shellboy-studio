@@ -39,6 +39,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
   const lane = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState(false);
+  const order = JSON.stringify(tabs.map(tab => tab.id));
   const closeTab = (id: string) => { setList(false); close(id); };
   useLayoutEffect(() => {
     const list = lane.current;
@@ -52,7 +53,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
     observer.observe(list);
     for (const face of list.children) observer.observe(face);
     return () => observer.disconnect();
-  }, [selected, tabs]);
+  }, [selected, order]);
   return <div class="document-tabs" data-current-strip={currentStrip}>
     <div class="document-tab-lane" ref={lane} role="tablist" aria-current={currentStrip || undefined} data-document-tab-lane aria-label={label} onKeyDown={event => {
       if (modifiedKey(event) ||

@@ -247,11 +247,14 @@ export class ConversationWindow {
     const buckets = this.buckets;
     return projectResidentViewport(this.total, this.lastAnchor?.ordinal, buckets.keys(), index => buckets.bucket(index));
   }
+  /** Saved items in the bounded reader, including outside the rendered run. */
+  heldItems(): HistoryItem[] {
+    return [...this.buckets.keys()].sort((a, b) => a - b)
+      .flatMap(index => (this.buckets.bucket(index)?.items ?? []).filter(item => !!item));
+  }
   /** Held items with shell executions, wherever they are (for finding a selected step). */
   heldSteps(): HistoryItem[] {
-    const out: HistoryItem[] = [];
-    for (const b of this.buckets.values()) for (const it of b.ref.peek()?.items ?? []) if (it && (it.executions?.length ?? 0) > 0) out.push(it);
-    return out;
+    return this.heldItems().filter(item => (item.executions?.length ?? 0) > 0);
   }
   isLoaded(i: number): boolean {
     return this.itemAt(i) !== undefined;

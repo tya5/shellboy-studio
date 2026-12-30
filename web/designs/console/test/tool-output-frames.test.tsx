@@ -526,3 +526,26 @@ it("discards old tooltip words when the description changes during the command r
   expect(r.bubble()).toBeNull();
   expect(r.row.querySelector(".tooltip-bubble")?.textContent).toBe("");
 });
+
+it("reads the open command from the replacement owner without waiting for the old answer", async () => {
+  const r = await bubbleFixture(true, false, false);
+  const requested = r.commandRead();
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  await act(async () => { r.row.click(); });
+  const slot = r.row.parentElement!.querySelector(".shell-step-command")!;
+  expect(slot.textContent).toBe(r.model.t.peek()("details.commandLoading"));
+  const replacement = r.t.request("shell.get", call => call.id !== read.id &&
+    (call.args as { execution_id?: string }).execution_id === "bubble-0");
+  await act(async () => {
+    r.t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id: "i2", protocol_version: 5, operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+  });
+  const reread = await replacement;
+  const published = domPublication(r.host, () => slot.querySelector("code")?.textContent === bubbleCommand);
+  try {
+    await act(async () => { r.answer(reread.id); });
+    await published.promise;
+    await act(async () => { r.t.ok(read.id, { execution_id: "bubble-0", thread_id: "lead", command: "old owner command" }); });
+    expect(slot.querySelector("code")?.textContent).toBe(bubbleCommand);
+  } finally { published.dispose(); }
+});
