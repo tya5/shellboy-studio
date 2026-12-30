@@ -1,7 +1,7 @@
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
-import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
+import { MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
 import type { JSX } from "preact";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ConversationTabDragPaint, useConversationTabDrag } from "./conversation-tab-drag";
@@ -39,7 +39,7 @@ import { useThreadSettingsDestination } from "./thread-settings-destination";
 import { InstructionOverlay, useThreadInstructions } from "./Instructions";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
-import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
+import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, ConversationInspectorFrame, ConversationShellStop, type ConversationPanel } from "./ConversationSurfaceView";
 import type { FeedbackClaim } from "../../../ui-core/src/band-feedback";
 import type { ClaimPanelFailure } from "./ConversationSurfaceView";
 import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
@@ -1372,17 +1372,8 @@ function inspectorTabs(layout: ConsoleLayout["rightSidebar"], t: AppModel["t"]["
   return layout.flatMap(node => typeof node === "string" ? [parts[node]] : "container" in node ? inspectorTabs(node.children, t, publication) : []);
 }
 
-const emptyInspectorDetail = signal<undefined>(undefined);
-function UnboundInspector({ model, layout, collapsed, opening }: { model: AppModel; layout: ConsoleLayout["rightSidebar"]; collapsed: boolean; opening: boolean }) {
-  const t = model.t.value;
-  return <SidePanelBinding root={useRef<HTMLElement>(null)} t={t} tabs={inspectorTabs(layout, t)} selected={model.panelTab.value}
-    tab={model.panelTab} detailInput={emptyInspectorDetail} layout={layout} panelCollapsed={collapsed} opening={opening}
-    onSelect={tab => model.setPanelTab(tab)} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
-    onCloseDetail={() => {}} renderDetail={() => null}
-    renderList={() => opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null} />;
-}
-
-function RightPanel({ model, binding, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding: ConversationBinding; context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+function RightPanel({ model, binding, opening, exposed, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { binding?: ConversationBinding; opening: boolean; exposed: boolean; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): boolean; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+  const context = binding?.context;
   const t = model.t.value;
   const selected = model.panelTab.value;
   const owner = ownerScope(model.data);
@@ -1407,20 +1398,20 @@ function RightPanel({ model, binding, context, layout, layoutContext, panelColla
     observer.observe(panel);
     return () => observer.disconnect();
   }, []);
-  const panelExposed = phone === true || panelVisible;
+  const panelExposed = exposed && (phone === true || panelVisible);
   const shown = panelExposed && !panelCollapsed;
   useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"), publication?.children.demand === true);
   const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
-    shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner, model.connection.value === "connected");
+    !!binding && shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner, model.connection.value === "connected");
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
-    panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
-    layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
+    panelCollapsed={panelCollapsed} exposed={exposed} opening={opening} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
+    layout={layout} contentKey={binding?.threadId} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
     appsAvailable={!!layoutContext} renderApp={spec => layoutContext && layoutApp(layoutContext, spec)}
     onSelect={select} onCloseDetail={() => model.closePanelDetail()} forYouHeading={forYouHeading}
-    renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
+    renderList={(id, visible) => !context ? opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null : Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /> : null}
-    renderDetail={(tab, detail, close) => <PanelDetail binding={binding} key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
+    renderDetail={(tab, detail, close) => binding && <PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} />} />;
 }
 
 type InspectorRuntimeValue = {
@@ -1860,13 +1851,16 @@ export function OrderedHistory({ model, binding, win, t, openThreadSettings, rev
   }} /></>;
 }
 
-export function Conversation({ enrolled, owners, ...props }: Parameters<typeof ConversationContent>[0] & { enrolled?: EnrolledRoute; owners?: OwnerSwitch }) {
+export function Conversation({ enrolled, owners, ...props }: ConversationProps & { enrolled?: EnrolledRoute; owners?: OwnerSwitch }) {
   if (enrolled) return <EnrolledConversationBinding model={props.model} route={enrolled} owners={owners} />;
   return <ConversationColumns {...props} />;
 }
 
-function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
-  const { model, surface, panelView } = props;
+function ConversationColumns(props: ConversationProps) {
+  const { model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false,
+    panelView: suppliedPanel, rightPanel, onPanelWidth, previewPanelWidth, onRenameThread, onExpandDockedPanel } = props;
+  const t = model.t.value;
+  const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
   const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
@@ -1892,6 +1886,43 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const moved = projected && preview && reduceArrangement(arrangement, undefined,
     { kind: "resize", size: projected.size, ...preview });
   const shown = projected && moved && moved !== arrangement ? project(moved, projected.size) : projected;
+  const thread = current?.selected ?? singleThread;
+  const selectedSurface = shown || (surface.kind === "admitted" && surface.binding.threadId !== thread) ? model.conversationSurface(thread) : surface;
+  const selectedBinding = selectedSurface.kind === "admitted" && !selectedSurface.error ? selectedSurface.binding : undefined;
+  const panelView: ConversationPanel = suppliedPanel ?? { kind: selectedBinding ? "docked" : "absent" };
+  const phonePanel = panelView.kind === "sheet-open";
+  const inspectorMounted = useRef(false);
+  if (panelView.kind !== "absent") inspectorMounted.current = true;
+  const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
+  const owner = ownerScope(model.data);
+  const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
+    instance: scopeInfo(owner)?.instance_id ?? undefined, thread: selectedBinding?.threadId,
+    tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
+    setTab: next => model.setPanelTab(next), onExpandDockedPanel,
+  });
+  // The inspector can reveal a queued row only in the currently displayed Thread.
+  const revealHistory = useMemo((): { current: ((node: HTMLElement) => void) | undefined } => ({ current: undefined }), [thread]);
+  const jumpQueued = (id: string) => {
+    if (!thread) return false;
+    const row = slot.current?.querySelector<HTMLElement>(`[data-conversation-thread="${CSS.escape(thread)}"] .scroll [data-canonical-queued="${CSS.escape(id)}"]`);
+    if (!row) return false;
+    if (panelView.kind === "sheet-open") flushSync(panelView.close);
+    row.focus({ preventScroll: true });
+    revealHistory.current?.(row);
+    return true;
+  };
+  const changeSettingOwner = (field: RoutedThreadSetting) => {
+    // The composer is outside the modal phone panel. Release the modal before its search takes focus.
+    if (panelView.kind === "sheet-open") flushSync(panelView.close);
+    if (field === "title") onRenameThread?.();
+    else model.openModelPicker();
+  };
+  const shellStopReturnFocus = useRef<HTMLElement | null>(null);
+  const requestShellStop = (target: ShellStopTarget) => {
+    shellStopReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dispatch({ type: "shell-stop", target });
+  };
+  const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   const positioned = !!shown && shown.panes.length > 1;
   const singleHost = useRef<string>();
   if (!arrangement?.split) singleHost.current = model.selectedId.value;
@@ -1900,12 +1931,13 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const host = (group?: ProjectedPane) => {
     const thread = group?.selected.selected ?? singleThread;
     const active = !group || group.selected.key === current?.key;
-    const paneSurface = group ? model.conversationSurface(thread) : surface;
+    const paneSurface = active ? selectedSurface : model.conversationSurface(thread);
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
-      <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} geometry={group && positioned ? position(group) : undefined} inspector={active ? setDock : undefined}
-        draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
+      <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={thread} group={group}
+        geometry={group && positioned ? position(group) : undefined} revealHistory={active ? revealHistory : undefined}
+        openThreadPanel={openThreadPanel} openWorkPanel={openWorkPanel} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
   const separator = (line: ArrangementLine, displayed: ArrangementLine, group: ProjectedPane) => {
@@ -1921,14 +1953,26 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
       cut={projected} onPreview={beforeSize => setPreview(beforeSize === undefined ? undefined : { line, beforeSize })}
       onWidth={beforeSize => model.conversationTabAct({ kind: "resize", size: projected!.size, line, beforeSize })} />;
   };
-  return <><div class="conversation-columns" data-positioned={positioned || undefined} ref={slot}>
+  return <RequestShellStop.Provider value={requestShellStop}><OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}><div class="conversation-columns" data-positioned={positioned || undefined} ref={slot}>
     {shown ? shown.panes.flatMap((group, i) => {
       const next = shown.panes[i + 1];
       const side = next?.column === group.column ? "row" : "column";
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
-    }) : host()}
-  </div><ConversationTabDragPaint state={paint} /></>;
+    }) : [host()]}
+    {inspectorMounted.current && <ConversationInspectorFrame t={t} inspector={panelView.kind === "docked" ? setDock : undefined} panelView={panelView}
+      panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth} sheetLabel={sheetLabel}
+      focusSheetClose={!!(selectedBinding && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
+      panel={<MountedConversation.Provider value={selectedBinding}><PanelFailure.Provider value={phonePanel ? panelView.claimFailure : undefined}>
+        <RightPanel model={model} binding={panelView.kind === "absent" ? undefined : selectedBinding} opening={selectedSurface.kind === "pending"} exposed={panelView.kind !== "absent"}
+          layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+          jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined}
+          destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />
+      </PanelFailure.Provider></MountedConversation.Provider>} />}
+  </div><ConversationTabDragPaint state={paint} />
+    <ConversationShellStop t={t} language={model.lang.value} shellStop={shellStop} closeShellStop={closeShellStop}
+      returnShellFocus={() => shellStopReturnFocus.current} confirmShellStop={() => { closeShellStop(); shellStop?.confirm?.(); }} />
+  </OpenPhonePanelIfHidden.Provider></RequestShellStop.Provider>;
 }
 
 export function ConversationHost({ model, binding, children }: { model: AppModel; binding?: ConversationBinding; children: ComponentChildren }) {
@@ -1976,21 +2020,26 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector, draggedTab }: { draggedTab?: ReadonlySignal<string | undefined>; geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
-  const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
+type ConversationProps = { model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
+  layoutContext?: DesignContext; onExpandDockedPanel?: () => void; panelCollapsed?: boolean; rightPanel?: WidthBounds;
+  onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; onRenameThread?: () => void };
+
+function ConversationContent({ model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
+  model: AppModel; surface: ConversationProps["surface"]; ownerLabel?: string; hostThread?: string; group?: ProjectedPane; geometry?: JSX.CSSProperties;
+  draggedTab?: ReadonlySignal<string | undefined>; panelView: ConversationPanel;
+  revealHistory?: { current: ((node: HTMLElement) => void) | undefined };
+  openThreadPanel: ReturnType<typeof useThreadSettingsDestination>["openThreadPanel"]; openWorkPanel(): void;
+}) {
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
   const handle = binding?.handle;
   const win = binding?.longReader.value;
   const openError = (surface.kind === "refused" || surface.kind === "admitted") && surface.error;
-  const panelView: ConversationPanel = suppliedPanel ?? { kind: handle ? "docked" : "absent" };
-  const phonePanel = panelView.kind === "sheet-open";
 
   const details = handle?.detail.value.value;
   const context = contextFacts(details, details && model.config.connectionKind(details.connection));
   const root = useRef<HTMLDivElement>(null);
   const focusComposer = () => root.current?.querySelector<HTMLElement>("[data-conversation-composer]") ?? null;
-  const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
   const focusRequested = hostThread !== undefined && model.conversationComposerFocus.value === hostThread;
   const openingTab = useRef<HTMLElement>();
@@ -2013,45 +2062,16 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
     ? { tabs: group.tabs, selected: group.selected.selected } : undefined;
   const panelId = useId();
   const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
-  const shellStopReturnFocus = useRef<HTMLElement | null>(null);
-  const requestShellStop = (target: ShellStopTarget) => {
-    shellStopReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dispatch({ type: "shell-stop", target });
-  };
   useLayoutEffect(() => {
     const frame = root.current?.closest<HTMLElement>(".app");
     return hasComposer && frame ? followVisibleViewport(frame) : undefined;
   }, [hasComposer]);
-  const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
-  const owner = ownerScope(model.data);
-  const { destination, clearDestination, disclosure, openThreadPanel, openWorkPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
-    instance: scopeInfo(owner)?.instance_id ?? undefined, thread: handle?.threadId,
-    tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
-    setTab: next => model.setPanelTab(next), onExpandDockedPanel,
-  });
-  const changeSettingOwner = (field: RoutedThreadSetting) => {
-    // The composer is outside the modal phone panel. Release the modal before its search takes focus.
-    if (panelView.kind === "sheet-open") flushSync(panelView.close);
-    if (field === "title") onRenameThread?.();
-    else model.openModelPicker();
-  };
   const diagnostic = win?.diagnostic.value;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
-  // Only an own send that an older owner placed in History has a row to jump to; other held messages open their detail.
-  const jumpQueued = (id: string) => {
-    const row = root.current?.querySelector<HTMLElement>(`.scroll [data-canonical-queued="${CSS.escape(id)}"]`);
-    if (!row) return false;
-    if (panelView.kind === "sheet-open") flushSync(panelView.close);
-    row.focus({ preventScroll: true });
-    revealHistory.current?.(row);
-    return true;
-  };
-  const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
-  return <ConversationComposerFocus.Provider value={focusComposer}><RequestShellStop.Provider value={requestShellStop}>
-    <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry} inspector={inspector}
+  return <ConversationComposerFocus.Provider value={focusComposer}>
+    <ConversationSurfaceView t={t} language={model.lang.value} root={root} thread={hostThread} paneId={group && `conversation-pane-${group.selected.key}`} geometry={geometry}
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
@@ -2064,12 +2084,6 @@ function ConversationContent({ model, surface, ownerLabel, inspectorLayout = def
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       />}
-      panel={panelView.kind === "absent" ? null : binding ? <PanelFailure.Provider value={panelView.kind === "sheet-open" ? panelView.claimFailure : undefined}><RightPanel key={binding.threadId} model={model} binding={binding} context={binding.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
-        jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} /></PanelFailure.Provider> : panelView.kind === "docked" && hasMultiplePanes(model.arrangement.value) ? <UnboundInspector model={model} layout={inspectorLayout} collapsed={panelCollapsed} opening={surface.kind === "pending"} /> : null}
-      panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth}
-      panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
-      shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
-      confirmShellStop={() => { closeShellStop(); shellStop?.confirm?.(); }} />
-    </OpenPhonePanelIfHidden.Provider>
-  </RequestShellStop.Provider></ConversationComposerFocus.Provider>;
+      panelView={panelView} externalInspector />
+  </ConversationComposerFocus.Provider>;
 }

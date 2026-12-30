@@ -109,3 +109,12 @@ unique. The default file keeps its existing sidebar and inspector controls.
 The shell owns sizing and scrolling: horizontal children share available width
 and stack in authored order on narrow frames; tabs retain keyboard navigation
 and never become stacks. Layouts cannot set sizes or resize handles.
+
+For a placed App, Conversation selection is screen context, not launch identity
+(#717). Left, main and footer places already live outside the Conversation. The
+right sidebar Region lives beside the pane hosts, and only its built-in pages
+are keyed to the selected Thread. Do not use a binding key for a Region or move
+an iframe between panes. An unchanged placement hears `screen.onChange` through
+its existing relay. Leaving the Conversation removes the right-sidebar place;
+the dock/sheet and compact sheet open/close transitions keep their existing
+lifetime rules.

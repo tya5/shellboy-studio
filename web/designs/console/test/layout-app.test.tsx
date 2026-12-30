@@ -8,6 +8,9 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import type { LayoutApp } from "../../../ui-core/src/layout";
 import { DESIGNS } from "../../registry";
+import { details, summary } from "../../../data/test/harness";
+import { defaultConsoleLayout } from "../layout";
+import { FixtureConversation } from "./mounted-conversation-fixture";
 import { LayoutAppHost } from "../screens/LayoutApp";
 
 const spec: LayoutApp = { part: "app", name: "usage-monitor", threadId: "lead", height: "compact", params: {period: "week"} };
@@ -89,6 +92,90 @@ it("retires exactly the removed slot, including its late replacement, while anot
     expect(relayed.args).toMatchObject({op: "app.info", embedded_session: "b".repeat(32)});
     t.ok(relayed.id, {ok: true, result: {}});
   } finally {
+    act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
+  }
+});
+
+it.each([false, true])("keeps the inspector App and its screen subscription when the selected Conversation changes (split: %s)", async split => {
+  const title = "Usage monitor";
+  const {model, data, t} = await fixtureModel({ route: "conversation", threadId: "lead",
+    ownerResponds: call => call.command !== "apps.open", configure(db) {
+      db.threads = { lead: summary("lead", { title: "Attendance" }), other: summary("other", { title: "Lunch order" }) };
+      db.details = { lead: details("lead", { title: "Attendance" }), other: details("other", { title: "Lunch order" }) };
+    } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: {cached: 0.1, output: 5}});
+  const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
+  const layout = [spec, ...defaultConsoleLayout.rightSidebar];
+  const frame = () => host.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+  const pane = (id: string) => host.querySelector<HTMLElement>(`[data-conversation-thread="${id}"]`);
+  const composer = (id: string) => pane(id)?.querySelector("[data-conversation-composer]");
+  const when = async (visible: () => boolean, action?: () => void) => {
+    const publication = domPublication(host, visible);
+    try { if (action) act(action); await publication.promise; } finally { publication.dispose(); }
+  };
+  let channel: MessageChannel | undefined;
+  try {
+    model.setConversationSize({width: 1100, height: 700});
+    const request = t.request("apps.open", call => (call.args as {name?: string})?.name === spec.name);
+    await when(() => !!composer("lead"), () => render(<FixtureConversation model={model} panelView={{kind: "docked"}} inspectorLayout={layout} layoutContext={context} />, host));
+    const call = await request;
+    await when(() => !!frame(), () => t.ok(call.id, {name: spec.name, title, thread: spec.threadId, url, params: spec.params, page: false}));
+    const mounted = frame()!;
+    const appWindow = mounted.contentWindow!;
+    channel = new MessageChannel();
+    const nextScreen = (id: string, state = "ready") => new Promise<void>(resolve => {
+      channel!.port1.onmessage = event => {
+        channel!.port1.postMessage("ack");
+        if (event.data?.state === state && event.data.thread_id === id) resolve();
+      };
+    });
+    const initial = nextScreen("lead");
+    act(() => { window.dispatchEvent(new MessageEvent("message", {origin: "null", source: appWindow,
+      data: {shellboy: true, type: "screen"}, ports: [channel!.port2]})); });
+    await initial;
+    const sameFrame = () => {
+      expect(frame()).toBe(mounted);
+      expect(frame()?.contentWindow).toBe(appWindow);
+    };
+    const words = model.t.value;
+    const otherRead = () => t.request("thread.get", call => (call.args as {thread_id?: string})?.thread_id === "other");
+    const openingScreen = nextScreen("other", "opening");
+    const requestOther = otherRead();
+    await when(() => !!pane("other")?.querySelector(`[aria-label="${words("convo.loading")}"]`), () => {
+      if (split) expect(model.conversationTabAct({kind: "right", id: "other"})).toBe(true);
+      else expect(model.conversationTabAct({kind: "place", id: "other"})).toBe(true);
+    });
+    sameFrame();
+    await openingScreen;
+    const read = await requestOther;
+    const refused = nextScreen("other", "unavailable");
+    await when(() => pane("other")?.textContent?.includes(words("convo.openFailed")) === true, () =>
+      t.ownerError(read.id, "invalid_state", "Cannot open the lunch order"));
+    sameFrame();
+    await refused;
+    const admitted = nextScreen("other");
+    const retry = otherRead();
+    act(() => { [...pane("other")!.querySelectorAll("button")].find(button => button.textContent === words("action.retry"))!.click(); });
+    const retried = await retry;
+    await when(() => !!composer("other"), () => t.ok(retried.id, details("other", { title: "Lunch order" })));
+    sameFrame();
+    await admitted;
+    const focused = nextScreen("lead");
+    await when(() => split ? !!pane("lead")?.querySelector('[data-current-strip="true"]') : !!composer("lead"), () => {
+      if (split) pane("lead")!.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}));
+      else host.querySelector<HTMLButtonElement>('[data-conversation-tab="lead"]')!.click();
+    });
+    sameFrame();
+    await focused;
+    const deleted = nextScreen("lead", "unavailable");
+    await when(() => pane("lead")?.textContent?.includes(words("convo.deletedTab")) === true, () => model.onThreadSetDeleted(["lead"]));
+    sameFrame();
+    await deleted;
+    expect(t.calls("apps.embedded.retire")).toHaveLength(0);
+    expect(t.calls("apps.open")).toHaveLength(1);
+  } finally {
+    channel?.port1.close(); channel?.port2.close();
     act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
   }
 });

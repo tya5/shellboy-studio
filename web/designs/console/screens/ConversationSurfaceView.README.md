@@ -9,7 +9,7 @@ The status and held rows ([ConversationRow](../system/components/ConversationRow
 between History and the composer, in that order. Without admission, the
 surface renders the no-selection action or the open failure. With Conversation tabs, that failure has an in-place
 Retry; without tabs, keep the existing failure and address.
-A confirmed deleted tab shows a deleted message, not Retry or an inspector.
+A confirmed deleted tab shows a deleted message, not Retry or old inspector content.
 
 Use `ConversationHistoryView` for the loading, unsupported, or bound window
 placement. Before the owner handshake, use loading; unsupported requires a
@@ -44,12 +44,12 @@ At desktop width the optional DocumentTabs strip sits above History inside
 the Conversation column; the inspector is outside the one tab panel.
 
 A tab waits for the first accepted Thread detail before publishing History,
-Composer, or inspector. An initial detail refusal retries just that detail.
+Composer, or built-in inspector pages. An initial detail refusal retries just that detail.
 
 When the local Conversation fits multiple columns, its measured content slot supplies
-one keyed surface per visible Thread. Only the current surface supplies the shared
-inspector. Do not mount a second surface for tabs folded into the last column.
-The current slot keeps the docked inspector's width while it loads or cannot
+one keyed surface per visible Thread. The Conversation columns own one inspector
+frame beside those surfaces; the selected surface supplies its built-in content. Do not mount a second surface for tabs folded into the last column.
+The fixed slot keeps the docked inspector's width while it loads or cannot
 admit a Thread in a multi-column arrangement. Opening shows loading rows;
 deletion or refusal keeps usable inspector tabs and an empty body, without
 any Thread actions or previous Thread data.
@@ -64,9 +64,15 @@ unchanged. Keyboard focus and presses on other controls still enter the pane.
 
 The local arrangement lays out projected pane rectangles and dividers as direct
 siblings in column order. Retained Threads keep their host while a column
-stacks or a strip folds. The current pane supplies the inspector and
+stacks or a strip folds. The inspector stays in the same DOM place and
 split opening focuses the new composer or its selected tab while it loads.
 
 A known startup failure uses the existing status text and Work detail (#710).
 The exact cancel target keeps its ordinary refusal slot; an accepted-answer
 outcome does not replace the History message or add a notice.
+
+Placed inspector Apps follow the layout Region, never a pane key or a Thread
+binding (#717). Selection can replace the built-in pages or hide the inspector
+without detaching its App. Do not move an existing iframe or keep a second copy.
+The existing compact sheet wrapper and its modal/focus behavior are unchanged;
+sheet open/close and dock/sheet changes are not session guarantees.
