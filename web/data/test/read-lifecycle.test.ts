@@ -6,7 +6,7 @@ import { acceptCut, expireCursor, isCompleteEmpty } from "../src/read-cut";
 import { transfer } from "../src/read-display";
 import { canStart, stepMode, type Mode, type ModeEvent } from "../src/read-mode";
 import { cancel, settles, start, supersede } from "../src/read-request";
-import { ReadLifecycle, indexAction, initialLifecycle, readActivity, transition, type ReadResult, type Request } from "../src/read-lifecycle";
+import { ReadLifecycle, followTransport, indexAction, initialLifecycle, readActivity, transition, type ReadResult, type Request } from "../src/read-lifecycle";
 
 const lease = () => ({ close: vi.fn(), cool: vi.fn(), warm: vi.fn() });
 
@@ -400,4 +400,32 @@ it("restores loss-only confirmation without a read but keeps a replaced cut unco
   expect(restored.effects).toEqual([]);
   const replacement = transition(lost, { type: "ready", replaced: true, keep: true }).next;
   expect(transition(transition(replacement, loss).next, { type: "ready" }).next.cut?.unconfirmed).toBe(true);
+});
+
+
+it.each(["idle", "open"] as const)("restarts page one on a qualified return with a reader %s", async before => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("reconcile", async () => accepted([1]), { newScope: true });
+  let reply: ((value: ReadResult<Rows>) => void) | undefined;
+  let previous: Promise<Rows | undefined> | undefined;
+  if (before === "open") {
+    await new Promise<void>(started => {
+      previous = life.request("reconcile", () => new Promise(resolve => { reply = resolve; started(); }));
+    });
+  }
+  const read = vi.fn(async () => accepted([2]));
+  const visible = await new Promise<Rows | undefined>(done => life.dispatch(followTransport("returned",
+    { intent: "reconcile", execute: read, done }, { keep: false, restartOnReturn: true })));
+  expect(visible).toEqual([2]);
+  if (reply) { reply(accepted([3])); expect(await previous).toBeUndefined(); }
+  expect(life.state.cut?.value).toEqual([2]);
+});
+
+it("keeps the default idle same-instance return read-free", async () => {
+  const life = new ReadLifecycle<Rows>(() => {});
+  await life.request("reconcile", async () => accepted([1]), { newScope: true });
+  const read = vi.fn(async () => accepted([2]));
+  life.dispatch(followTransport("returned", { intent: "reconcile", execute: read }, { keep: false }));
+  expect(read).not.toHaveBeenCalled();
+  expect(life.state.cut?.value).toEqual([1]);
 });

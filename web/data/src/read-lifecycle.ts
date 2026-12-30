@@ -65,11 +65,12 @@ type Event<C> =
   | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean; drop?: boolean }
   /**
    * `returned`: a new read generation of the same instance without a seen disconnect, which retires an open read and asks
-   * it again once (after a seen disconnect, a ready from lost asks as before); `replaced`: a new instance
+   * it again once (after a seen disconnect, a ready from lost asks as before). `restartOnReturn` asks even when idle.
+   * `replaced`: a new instance
    * of the same data directory, whose cut `keep` keeps, unconfirmed (Studio issue 590); `moved`: another data directory,
    * whose cut goes before anything is asked (Studio #668). A ready with none of them while ready changes nothing.
    */
-  | { type: "ready"; request?: Request<C>; returned?: boolean; replaced?: boolean; moved?: boolean; keep?: boolean }
+  | { type: "ready"; request?: Request<C>; returned?: boolean; restartOnReturn?: boolean; replaced?: boolean; moved?: boolean; keep?: boolean }
   | { type: "cool"; request?: Request<C> }
   | { type: "read-retained"; token: object; request: Request<C> }
   | { type: "warm"; request?: Request<C> }
@@ -104,11 +105,11 @@ export function continuationRefused<C>(state: Pick<Lifecycle<C>, "cut" | "curren
  * for readers that require fresh qualification. `reconfirmOnReturn` allows same-instance identity to restore
  * qualification; readers with per-read authorization must wait for a new accepted cut.
  */
-export function followTransport<C>(event: PageTransport, request: Request<C> | undefined, reader: { keep: boolean; unconfirmOnLoss?: boolean; reconfirmOnReturn?: boolean }): ReadEvent<C> {
+export function followTransport<C>(event: PageTransport, request: Request<C> | undefined, reader: { keep: boolean; unconfirmOnLoss?: boolean; reconfirmOnReturn?: boolean; restartOnReturn?: boolean }): ReadEvent<C> {
   switch (event) {
     case "unavailable": return { type: "cancel", unavailable: true, unconfirm: reader.unconfirmOnLoss, reconfirmOnReturn: reader.reconfirmOnReturn };
     case "available": return { type: "ready", request };
-    case "returned": return { type: "ready", returned: true, request };
+    case "returned": return { type: "ready", returned: true, restartOnReturn: reader.restartOnReturn, request };
     case "owner-replaced": return { type: "ready", replaced: true, keep: reader.keep, request };
     case "owner-moved": return { type: "ready", moved: true, request };
   }
@@ -224,7 +225,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     case "ready":
       if (next.mode.attachment === "retired") break;
       if (next.mode.readiness === "ready" && !event.replaced && !event.moved
-        && !(event.returned && (next.current || next.queued || next.hint || next.wanted))) break;
+        && !(event.returned && (event.restartOnReturn || next.current || next.queued || next.hint || next.wanted))) break;
       // The read in flight belongs to a retired generation: its late reply settles nothing, and the read still wanted is
       // asked once (Studio #668). A return with no read open asks nothing: the accepted cut stays as it was.
       detach();
