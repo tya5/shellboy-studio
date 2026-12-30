@@ -110,21 +110,25 @@ export type WorkElementRowProps = DisplayFacts & (
 
 const toolRestMs = 300;
 
-/** Caller owns CASE selection, safe content, identity, and bounded detail lifetime. */
-export function WorkElementRow(props: WorkElementRowProps) {
+function ToolSummary({ open, command: commandText, label, children }: { open: boolean; command: NonNullable<DisplayFacts["toolBubble"]>["command"]; label: string; children: ComponentChildren }) {
   const { handlers, bubble } = useTooltip({
     restMs: toolRestMs,
-    revision: props.toolBubble ? !!props.open : undefined,
-    measure: props.toolBubble ? anchor => {
+    revision: open,
+    measure: anchor => {
       const title = anchor.querySelector<HTMLElement>("[data-row-title]");
       const command = anchor.querySelector<HTMLElement>("code[data-truncatable]");
       const cutTitle = title && title.scrollWidth > title.clientWidth ? title.textContent || undefined : undefined;
       const content = (code?: string) => cutTitle || code ? { title: cutTitle, code } : undefined;
       if (!command || (!command.hasAttribute("data-command-cut") && command.scrollWidth <= command.clientWidth)) return content();
-      const full = props.toolBubble!.command(command.textContent ?? "");
+      const full = commandText(command.textContent ?? "");
       return full instanceof Promise ? full.then(content) : content(full);
-    } : undefined,
+    },
   });
+  return <summary class="work-element-row__line" aria-label={label} {...handlers}>{children}<TooltipBubble {...bubble} /></summary>;
+}
+
+/** Caller owns CASE selection, safe content, identity, and bounded detail lifetime. */
+export function WorkElementRow(props: WorkElementRowProps) {
   const { display } = props;
   if (display.detailPolicy !== props.detailPolicy) throw new Error("WorkElementRow detail policy mismatch");
   if (!display.contentLabel.trim()) throw new Error("WorkElementRow requires factual contentLabel");
@@ -155,7 +159,9 @@ export function WorkElementRow(props: WorkElementRowProps) {
         // Native toggle also fires after controlled open synchronization.
         if (next !== props.open) props.onToggle(next, event.currentTarget.querySelector<HTMLElement>("summary") ?? undefined);
       }}>
-      <summary class="work-element-row__line" aria-label={accessibleLabel} title={props.toolBubble ? undefined : display.typeAccessibleLabel} {...(props.toolBubble ? handlers : {})}>{line}{props.toolBubble && <TooltipBubble {...bubble} />}</summary>
+      {props.toolBubble
+        ? <ToolSummary open={props.open} command={props.toolBubble.command} label={accessibleLabel}>{line}</ToolSummary>
+        : <summary class="work-element-row__line" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</summary>}
       <div class="work-element-row__detail">{props.children}</div>
     </details>
   );

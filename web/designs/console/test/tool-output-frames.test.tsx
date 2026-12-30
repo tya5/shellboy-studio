@@ -390,8 +390,7 @@ async function bubbleFixture(ownerCut: boolean, titleCut: boolean, commandCut: b
   vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
     return selector === ":popover-open" ? this.hasAttribute("data-open") : selector === ":focus-visible" ? this === document.activeElement : matches.call(this, selector);
   });
-  HTMLElement.prototype.showPopover = function () { this.setAttribute("data-open", ""); };
-  HTMLElement.prototype.hidePopover = function () { this.removeAttribute("data-open"); };
+  cleanup = () => { vi.restoreAllMocks(); vi.useRealTimers(); };
   const r = await fixtureModel({ ownerResponds: call => call.command !== "shell.get", configure(db) {
     db.history.lead = Array.from({ length: count }, (_, i) => ({ node_id: `bubble-${i}`, kind: "assistant_response", items: [{ kind: "tool_call", item_identity: `call-${i}`, execution_ids: [`bubble-${i}`] }], executions: [{ execution_id: `bubble-${i}`, kind: "shell", state: "exited", description: bubbleDescription, command_excerpt: bubbleExcerpt, command_truncated: ownerCut }] }));
   } });
@@ -407,6 +406,11 @@ async function bubbleFixture(ownerCut: boolean, titleCut: boolean, commandCut: b
   for (const row of summaries) for (const [selector, cut] of [["[data-row-title]", titleCut], ["code", commandCut]] as const) {
     const line = row.querySelector(selector)!;
     Object.defineProperties(line, { scrollWidth: { value: cut ? 200 : 100 }, clientWidth: { value: 100 } });
+  }
+  // happy-dom does not implement popovers; shim only the tool bubbles in this mount.
+  for (const tip of host.querySelectorAll<HTMLElement>("[data-tool-bubble] .tooltip-bubble")) {
+    tip.showPopover = () => tip.setAttribute("data-open", "");
+    tip.hidePopover = () => tip.removeAttribute("data-open");
   }
   const row = summaries[0]!;
   const bubble = () => row.parentElement!.querySelector<HTMLElement>(".tooltip-bubble[data-open]");
@@ -489,6 +493,8 @@ it("shares the pending command with a tool opened before the rest read answers",
   const command = domPublication(r.host, () => r.row.parentElement?.querySelector(".shell-step-command code")?.textContent === bubbleCommand);
   await act(async () => { r.answer(read.id); });
   await command.promise;
+  expect(r.t.sent.some(call => call.t === "call" && call.command === "shell.get" && call.id !== read.id &&
+    (call.args as { execution_id?: string }).execution_id === "bubble-0")).toBe(false);
   expect(r.row.querySelector("code")).toBeNull();
   expect(r.bubble()).toBeNull();
 });
