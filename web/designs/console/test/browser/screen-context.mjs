@@ -169,7 +169,7 @@ try {
     const [x, y] = await evaluate(`(() => { const r = (${selector}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     await tap(x, y);
   };
-  const sheet = `document.querySelector('.conversation-inspector dialog[open]')`;
+  const sheet = `document.querySelector('dialog.work-sheet[open]')`;
   const openSheet = async () => {
     await press(button('Expand right panel'));
     await dom(`${sheet}?.querySelector('iframe[title="On screen"]')?.getBoundingClientRect().width`);
