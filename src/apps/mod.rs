@@ -546,7 +546,7 @@ impl<O: Owner> Apps<O> {
             ));
         }
         Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "viewer_session": viewer_session.then_some(&session)}),
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "labels": launch_params::labels(&declarations.params, &params), "viewer_session": viewer_session.then_some(&session)}),
         )
     }
 

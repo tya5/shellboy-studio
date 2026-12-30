@@ -147,7 +147,9 @@ Unnamed legacy pages retain their existing app-wide notifications.
 The section navigator lists All apps and open apps. The desktop column can
 collapse, and narrow layouts open the navigator in a sheet. Reload is in the app
 toolbar. The library card opens the name field; a named app row and its toolbar
-use `App title: name`. Previously opened names
+use `App title: value`, a choice by its label (#730). `apps.open` returns these
+words as `labels`, in the form's order, from the declaration that accepted the
+values. Previously opened names
 appear in the app's card. The UI calls these names, not instances; the existing
 route and API terminology remain unchanged.
 

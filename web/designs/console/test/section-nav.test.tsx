@@ -104,7 +104,7 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
   const m = mount();
   const { model, host } = m;
   try {
-    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, url: "/fixture-app.html",
+    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, labels: [], url: "/fixture-app.html",
       owner: peekOwnerScope(model.data), thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
     const open = { view: "apps", appName: "board", appQuery: "" } as const;
     m.show("apps", true, open);

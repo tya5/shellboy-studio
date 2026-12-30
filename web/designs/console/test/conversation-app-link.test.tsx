@@ -105,7 +105,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       expect(!!candidate()).toBe(mode !== "expired");
       expect(route.value.view).toBe("conversation");
     } else {
-      act(() => settle({ kind: "accepted", tab: { id: 1, owner, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" },
+      act(() => settle({ kind: "accepted", tab: { id: 1, owner, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
         url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
       expect(route.value).toEqual({ view: "apps", appName: chosen.name, appQuery: "view=checks" });
     }

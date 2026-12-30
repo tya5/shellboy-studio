@@ -5,7 +5,7 @@ import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "../system/InlineText";
 import { useThreadRows } from "./thread-rows";
-import { appTabKey } from "../../../ui-core/src/apps";
+import { appTabKey, appTabName } from "../../../ui-core/src/apps";
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
@@ -165,7 +165,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
   const showLibrary = current === undefined || !open;
   const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
     const selected = tab === open;
-    const title = tab.query ? `${tab.title}: ${Object.values(tab.params).join(", ")}` : tab.title;
+    const title = appTabName(tab);
     return {
       key: String(tab.id), role: "nav.apps" as const, label: title, current: selected,
       href: formatRoute({ view: "apps", appName: tab.name, appQuery: tab.query }),

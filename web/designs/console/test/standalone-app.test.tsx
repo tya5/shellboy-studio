@@ -27,7 +27,7 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
     const call = await request;
     expect(host.querySelector("iframe")).toBeNull();
     await act(async () => {
-      t.ok(call.id, { name: "board", title: "Board", url: "/a/fresh/index.html", params });
+      t.ok(call.id, { name: "board", title: "Board", url: "/a/fresh/index.html", params, labels: Object.values(params) });
       await arrival.promise;
     });
     const frame = host.querySelector("iframe")!;
@@ -37,6 +37,7 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
     expect(host.querySelector("a, .apps-toolbar, aside")).toBeNull();
     expect(location.pathname + location.hash).toBe("/standalone/board/#?project=North%20Hall");
     expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/standalone/board/manifest.webmanifest");
+    expect(document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.crossOrigin).toBe("use-credentials");
     act(() => t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id: "successor", protocol_version: 5, capabilities: [] } } }));
     expect(host.querySelector("iframe")).toBeNull();
     expect(host.textContent).toContain(model.t.value("apps.standaloneRetired"));
@@ -55,7 +56,7 @@ it("links to the accepted app identity in a separate ordinary browser tab", asyn
   try {
     const request = t.request("apps.open", packet => (packet.args as { name?: string }).name === "board");
     const opening = model.apps.open("board", "project=North%20Hall");
-    t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", params: { project: "North Hall" } });
+    t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", params: { project: "North Hall" }, labels: ["North Hall"] });
     const opened = await opening;
     if (opened.kind !== "accepted") throw new Error("Expected accepted app");
     act(() => render(<AppTabToolbar model={model} tab={opened.tab} />, host));

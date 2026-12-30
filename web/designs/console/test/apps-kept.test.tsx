@@ -194,7 +194,7 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
 
 it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]])("opens the route's App again for %s, and shows no launch sheet over it", async (_, instance) => {
   const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
-  const opened = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, thread: "lead", params: { note: "Release notes" } });
+  const opened = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, thread: "lead", params: { note: "Release notes" }, labels: ["Release notes"] });
   const frame = () => p.el.querySelector("iframe")?.getAttribute("src");
   await p.shown(() => p.t.calls("apps.open").length === 1);
   await p.answer(p.t.calls("apps.open")[0]!, opened("first"));
@@ -206,6 +206,15 @@ it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]
   expect(p.sheet()).toBeNull();
   // The App the route opens directly needs no spec, so no spec read can be refused over it.
   expect(p.t.calls("apps.launch.spec")).toEqual([]);
+});
+
+it("names an open App by the words of the chosen values, and keeps the value in its address", async () => {
+  const p = await page({ appName: "board", appQuery: "view=board" });
+  await p.shown(() => p.t.calls("apps.open").length === 1);
+  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Key shelf", url: "/a/first/index.html", thread: "lead", params: { view: "board" }, labels: ["Whole board"] });
+  await p.shown(() => p.el.querySelector(".apps-toolbar strong")?.textContent === "Key shelf: Whole board");
+  const link = p.el.querySelector<HTMLAnchorElement>('a[href="#/apps/board?view=board"]');
+  expect(link?.textContent).toContain("Key shelf: Whole board");
 });
 
 it("starts the open detail over for another data directory: its draft goes before the App is asked again", async () => {
@@ -229,7 +238,7 @@ it("leaves an open App alone when the person comes back to it, though its spec c
   const p = await page({ appName: "board" });
   await p.answer(p.detail, { ...spec, params: [] });
   await p.shown(() => p.t.calls("apps.open").length === 1);
-  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Board", url: "/a/first/index.html", thread: "lead", params: {} });
+  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Board", url: "/a/first/index.html", thread: "lead", params: {}, labels: [] });
   await p.shown(() => !!p.el.querySelector("iframe"));
   const frame = p.el.querySelector("iframe"), route = p.model.route.value;
   // From here on, any spec read is refused.

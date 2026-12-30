@@ -961,7 +961,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
     let app_dir = f.apps.join("one");
     std::fs::write(
         app_dir.join("app.json"),
-        r#"{"params":[{"name":"note","label":"Note","kind":"text","required":true}]}"#,
+        r#"{"params":[{"name":"note","label":"Note","kind":"text","required":true},{"name":"mode","label":"Mode","kind":"choice","choices":[{"value":"all","label":"Whole board"}]}]}"#,
     )
     .unwrap();
     let legacy = app_dir.join(".instances.json");
@@ -987,12 +987,20 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(
         9,
         "apps.open",
-        json!({"name":"one","params":{"note":"Exact note"}}),
+        json!({"name":"one","params":{"mode":"all","note":"Exact note"}}),
     ))
     .await
     .unwrap();
     let opened = response(&mut ws, 9).await;
-    assert_eq!(opened["result"]["params"], json!({"note":"Exact note"}));
+    assert_eq!(
+        opened["result"]["params"],
+        json!({"mode":"all","note":"Exact note"})
+    );
+    // The words of the form, in its order.
+    assert_eq!(
+        opened["result"]["labels"],
+        json!(["Exact note", "Whole board"])
+    );
     assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "legacy metadata");
     // The rest of this relay test uses the manifest-free app.
     std::fs::remove_file(app_dir.join("app.json")).unwrap();

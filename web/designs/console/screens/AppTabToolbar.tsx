@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppModel, OpenApp } from "../../../ui-core/src";
+import { appTabName } from "../../../ui-core/src/apps";
 import { standalonePath } from "../../../ui-core/src/app-launch-route";
 import { Button, IconButton } from "../system/components/Button";
 import { PhoneSectionOpener } from "../system/components/SectionNav";
@@ -15,7 +16,7 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
   const trigger = useRef<HTMLButtonElement>(null);
   const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState(false);
-  const text = tab.query ? `${tab.title}: ${Object.values(tab.params).join(", ")}` : tab.title;
+  const text = appTabName(tab);
   useLayoutEffect(() => {
     const row = bar.current!, label = title.current!, buttons = actions.current!;
     const measure = () => {
