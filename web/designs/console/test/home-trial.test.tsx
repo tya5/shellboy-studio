@@ -111,7 +111,7 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     try { act(() => visibleOffer()!.click()); await reopenedAfterRefusal.promise; }
     finally { reopenedAfterRefusal.dispose(); }
     const retry = f.t.request("message.send", call => (call.args as { text: string }).text === "Draft to keep");
-    const resent = f.model.resend(f.model.ownSends.peek().find(row => "text" in row && row.text === "Draft to keep"), f.model.binding.peek());
+    const resent = f.model.resend(f.model.ownSends.peek().filter(row => "text" in row).find(row => row.text === "Draft to keep"), f.model.binding.peek());
     f.t.ownerError((await retry).id, "not_applied", "Still refused");
     await resent;
     expect(button("Back to conversation")).toBeDefined();
