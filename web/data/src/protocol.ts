@@ -615,6 +615,7 @@ export interface SpillToolSources {
 export type NotificationDescriptor =
   | { kind: 'turn_started'; input_operation_id?: string }
   | { kind: 'recovery_resumed' }
+  | { kind: 'reply_recovery_wait'; thread_id: string }
   | { kind: 'instructions_observed'; observation: 'first_seen' | 'updated' | 'removed' }
   | { kind: 'thread_settings_changed'; changed_fields: ('cwd' | 'connection' | 'model' | 'effort')[]; agent_background_ended?: true }
   | { kind: 'shell_ended'; execution_id: string; state: 'exited' | 'failed' | 'stopped'; exit_code?: number };

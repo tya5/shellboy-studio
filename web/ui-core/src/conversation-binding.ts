@@ -80,7 +80,10 @@ export class ConversationBinding {
     reader?.version.value;
     return reader?.rangeItems().flatMap(item => {
       const sender = senderFact(item.provenance?.sender);
-      return sender.kind === "model" ? [sender.threadId] : [];
+      const notice = item.provenance?.notification;
+      const ids = sender.kind === "model" ? [sender.threadId] : [];
+      if (item.kind === "event" && notice?.kind === "reply_recovery_wait") ids.push(notice.thread_id);
+      return ids;
     }) ?? [];
   });
   readonly rowMarks: ReturnType<typeof observeHistoryBranchMarks>["value"];

@@ -4,6 +4,7 @@ export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]>;
 export interface WorkElementDisplay {
   readonly iconRole: WorkTypeIconRole;
   readonly agentBackgroundEnded?: true;
+  readonly replyRecoveryThreadId?: string;
   readonly typeAccessibleLabel: string;
   readonly contentLabel: { readonly text: string; readonly context: readonly { readonly name: string; readonly value: string }[] };
   readonly state: { readonly source: "wire" | "client"; readonly value: string; readonly executionStatus?: ShellStatusKey; readonly exitCode?: number | null } | null;
@@ -49,6 +50,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
   if (facts.createdAt) context.push({ name: "created_at", value: facts.createdAt });
   let text: string, label: string;
   let agentBackgroundEnded: true | undefined;
+  let replyRecoveryThreadId: string | undefined;
   const iconRole: WorkTypeIconRole = c.iconRole;
   let state: WorkElementDisplay["state"] = facts.publicState ? { source: "wire", value: facts.publicState } : null, detail: WorkElementDisplay["detailPolicy"] = "unavailable";
   switch (c.displayPolicy) {
@@ -96,6 +98,10 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       switch (notification.kind) {
         case "turn_started": text = "Turn started"; break;
         case "recovery_resumed": text = "Recovery resumed"; break;
+        case "reply_recovery_wait":
+          replyRecoveryThreadId = notification.thread_id;
+          text = "The asked Thread stopped and waits for recovery";
+          break;
         case "instructions_observed":
           text = { first_seen: "Instructions observed", updated: "Instructions updated", removed: "Instructions removed" }[notification.observation];
           break;
@@ -123,5 +129,5 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
     }
     case "unknown-problem": label = "Unsupported item"; text = facts.nodeKind ? "Item details are not supported" : "The item kind was not provided"; break;
   }
-  return Object.freeze({ iconRole, ...agentBackgroundEnded && { agentBackgroundEnded }, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
+  return Object.freeze({ iconRole, ...agentBackgroundEnded && { agentBackgroundEnded }, ...replyRecoveryThreadId && { replyRecoveryThreadId }, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
 }

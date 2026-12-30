@@ -46,6 +46,10 @@ export function admitNotificationDescriptor(value:unknown):NotificationDescripto
    if(identifiedStart&&!admitInputOperationId(value.input_operation_id))return;
    break;
   case 'recovery_resumed': allowed=['kind'];break;
+  case 'reply_recovery_wait':
+   allowed=['kind','thread_id'];
+   if(typeof value.thread_id!=='string'||!value.thread_id.trim()||bytes.encode(value.thread_id).length>1024)return;
+   break;
   case 'instructions_observed':
    allowed=['kind','observation'];
    if(!['first_seen','updated','removed'].includes(value.observation as string))return;

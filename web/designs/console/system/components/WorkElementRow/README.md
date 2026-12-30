@@ -53,3 +53,8 @@ when the issued fact says the change ended agent background work. Do not infer i
 the changed fields or add a second row.
 
 Conversation tool disclosures use one tooltip on the existing summary: only cut lines contribute, description first and command second. Owner-confirmed cutoffs show `…` even if the excerpt fits. Hovering an open tool row colors only its summary. For a closed row, the highlight reaches the foot: the conversation wrapper paints its own spacing below the last execution without changing measured height or highlighting sibling executions. The status aligns with the title in wide rows; in narrow rows the title still wraps in full, and status aligns with the command and time on the line below. On open the second line is absent; on touch the disclosure is the path to the full command. StepView owns the shared command read for both rest and open; the Inspector list is unchanged.
+
+The saved reply recovery-wait notice (#711) uses one noninteractive notification
+row, the same as Recovery resumed. Its optional title is supplied by Conversation
+from the existing sender-title read. For unavailable titles use the generic label,
+never an ID. Do not use the row to indicate current recovery state or offer Retry.

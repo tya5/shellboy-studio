@@ -189,3 +189,51 @@ it('shows the saved settings effect only on the notification that owns it', asyn
   } finally { rows.dispose(); }
  } finally { heading.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it('shows the saved reply recovery wait using the existing sender title or the plain fallback', async () => {
+ const title = 'お弁当の手配';
+ const input = [
+  { thread_id: 'asked' }, { thread_id: 'missing-asked' }, { thread_id: 'invalid-asked', run_id: 'extra' },
+ ].map((fact, ordinal) => ({
+  node_id: `reply-recovery-${ordinal}`, kind: 'event', selection: { ordinal },
+  provenance: { created_at: '2026-12-30T00:00:00Z', notification: { kind: 'reply_recovery_wait', ...fact } },
+  items: typedText('Untrusted reply recovery body'),
+ }));
+ const askedTitleRead = (call: { command: string; args?: unknown }) =>
+  call.command === 'thread.get' && (call.args as { thread_id: string } | undefined)?.thread_id === 'asked';
+ const f = await fixtureModel({ lang: 'ja', capabilities: ['history.window'], ownerResponds: call => !askedTitleRead(call), configure(db) {
+  db.threads = { t: summary('t') };
+  db.details = { t: details('t') };
+  const base = db.answer.bind(db);
+  db.answer = call => call.command === 'history.window'
+    ? { ok: true, result: { thread_id: 't', revision: 1, total: input.length, items: input } } : base(call);
+ } });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({read:()=>null,write:()=>{}}, [{name:'console',themes:[{name:'light'}]}])), updatePrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const group = () => host.querySelector<HTMLDetailsElement>('[data-work-group]');
+ const row = (i: number) => host.querySelector(`[data-node="reply-recovery-${i}"] .work-element-row`);
+ const content = (i: number) => row(i)?.querySelector('.work-element-row__content')?.textContent;
+ const t = f.model.t.value;
+ const count = t('work.summary.notification', { n: 2 });
+ const heading = domPublication(host, () => group()?.querySelector('summary')?.textContent?.includes(count) === true);
+ const generic = domPublication(host, () => content(0) === t('work.replyRecoveryWait') && content(1) === t('work.replyRecoveryWait'));
+ const named = domPublication(host, () => content(0) === t('work.replyRecoveryWaitNamed', { title }));
+ const asked = f.t.request('thread.get', askedTitleRead);
+ try {
+  act(() => render(<App context={context}/>, host));
+  await heading.promise;
+  act(() => { group()!.open = true; group()!.dispatchEvent(new Event('toggle')); });
+  await generic.promise;
+  const call = await asked;
+  act(() => f.t.ok(call.id, details('asked', { title })));
+  await named.promise;
+  expect(content(1)).toBe(t('work.replyRecoveryWait'));
+  expect(group()?.querySelectorAll('.work-element-row')).toHaveLength(2);
+  expect(row(2)).toBeNull();
+  expect(group()?.querySelector('.step-group-list a, .step-group-list button')).toBeNull();
+  expect(group()?.textContent).not.toContain('Untrusted reply recovery body');
+  const titleReads = f.t.calls('thread.get').map(call => (call.args as { thread_id: string }).thread_id);
+  expect(titleReads.filter(id => id === 'asked' || id === 'missing-asked').sort()).toEqual(['asked', 'missing-asked']);
+  expect(titleReads).not.toContain('invalid-asked');
+ } finally { heading.dispose(); generic.dispose(); named.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
