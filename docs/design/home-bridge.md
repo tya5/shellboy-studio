@@ -1,0 +1,45 @@
+# Home bridge contract (#720)
+
+Home proposals are inert UTF-8 JSON in `studio/homes/<slug>.json`. A slug
+matches `[a-z0-9][a-z0-9-]{0,31}`. A profile is at most 4096 bytes and has
+exactly `version` (integer `1`), `title` (one nonempty, trimmed line of up to
+64 Unicode scalars, without controls or bidi formatting) and `sources` (one to
+three distinct entries from `questions`, `schedule`, `usage`, in that order
+of preference as supplied by the author). Duplicate keys are invalid. The
+bridge does not serve a catalogue and never reads a proposal at startup.
+
+- `GET /home-files/{slug}` returns the exact bytes as `application/octet-stream`,
+  with `nosniff`, `Cache-Control: no-store` and a quoted lowercase hex SHA-256
+  `ETag`. The client compares the digest from the saved offer and admits the
+  profile before presenting it.
+- `GET /home-selection` returns `{ "kind": "standard" | "kept" | "broken",
+  "revision": "…" }`; `kept` includes `record`. `standard` uses revision
+  `standard` (no file). Existing bounded regular files use the lowercase hex
+  SHA-256 of their exact bytes, even if broken. Oversized and nonregular entries
+  use `unreadable` and are not hashed or parsed.
+- `POST /home-selection` takes `{ "kind": "keep", "revision": "…", "record": … }`
+  or `{ "kind": "reset", "revision": "…" }`. On success it returns the new
+  selection in the GET shape. A stale refusal includes `current` in that shape.
+  GET and POST selection responses use `Cache-Control: no-store`.
+- `record` is the entire serialized `studio/home.json` (at most 16 KiB):
+  `{ "version": 1, "slug": "…", "digest": "…", "source": "…" }` with
+  `schedule_thread_id` present only for a schedule source. `source` is the exact
+  UTF-8 file represented as a JSON string; `digest` is lowercase hex SHA-256 of
+  those bytes, not of the JSON string representation. Keep validates the exact
+  record sent; it does not reread the proposal. It verifies the schedule Thread
+  through the local owner's public RPC before writing. A source later becoming
+  unavailable does not invalidate the stored record. Reset never parses the file
+  to delete it, never follows a link, and never removes a directory.
+
+Refusals are JSON `{ "kind": "refused", "reason": "…" }`: `unauthorized`
+(401), `forbidden` (403, including Team writes), `invalid_slug` (400),
+`missing` (404), `too_large` (413), `invalid_format`, `invalid_digest`, and
+`invalid_thread` (422), `stale` (409, includes `current`), `unavailable` and
+`busy` (503). Write admission uses existing Studio authorization/origin checks;
+paired phones use ordinary authentication. No page-context or Referer check.
+
+Keep/Reset compare and commit under one lock shared by bridge processes using
+this data directory. Keep writes a temporary file and renames it over the
+selection; a pre-rename failure leaves the prior choice. A late write affects
+only the next read, not a page's route. After a lost reply, read the current
+choice; never repeat the mutation automatically.
