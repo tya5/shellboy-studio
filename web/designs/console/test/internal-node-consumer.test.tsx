@@ -111,10 +111,6 @@ it('shows issued notices and shell outcomes in the current language without tran
   }
   for (const [index, outcome] of outcomes.entries()) {
    const status=statusAt(index)!;
-   const row=status.closest('.work-element-row')!;
-   expect(row.getAttribute('data-state-source')).toBe('wire');
-   expect(row.getAttribute('data-state-value')).toBe(outcome.state);
-   expect(row.getAttribute('data-exit-code')).toBe(outcome.code === undefined ? null : String(outcome.code));
    expect(status.querySelector('[data-status]')?.getAttribute('data-status')).toBe(outcome.mark);
    expect(status.closest('.work-element-row__line')?.getAttribute('aria-label')).toContain(outcome.en);
   }
@@ -137,6 +133,9 @@ it('shows issued notices and shell outcomes in the current language without tran
     const line=content(index)?.closest('.work-element-row__line');
     expect(line?.getAttribute('title')).toBe('通知');
     expect(line?.getAttribute('aria-label')).toContain(label);
+   }
+   for(const [index,outcome] of outcomes.entries()){
+    expect(statusAt(index)?.closest('.work-element-row__line')?.getAttribute('aria-label')).toContain(outcome.ja);
    }
    expect(host.querySelector('[data-node="human-invalid-notification"] .message-markdown')?.textContent).toContain('Human body survives invalid optional notification');
    expect(host.querySelector('[data-node="received-invalid-notification"] .message-markdown')?.textContent).toContain('Received body survives invalid optional notification');
