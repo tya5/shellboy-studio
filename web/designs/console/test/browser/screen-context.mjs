@@ -142,7 +142,8 @@ try {
   const survivor = await evaluate('witness.sample(true)');
   assert.equal(survivor.document, ready.document);
   assert.deepEqual(survivor.screen, ready.screen);
-  await dom(`document.querySelector('section[aria-label="screen-demo"] [role="status"]')?.textContent === 'This App could not open in the layout.'`);
+  const slot = `document.querySelector('section[aria-label="screen-demo"]')`;
+  await dom(`${slot}?.querySelector('[role="status"]') && !${slot}.querySelector('iframe')`);
 
   assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
   await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
