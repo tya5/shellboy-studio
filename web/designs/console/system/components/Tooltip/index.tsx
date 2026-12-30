@@ -10,7 +10,7 @@ export type TooltipOptions = {
   measure?: (anchor: HTMLElement) => TooltipContent | undefined | Promise<TooltipContent | undefined>;
   restMs?: number;
   /** Identity of the measured words and slots, independent of the measurement function. */
-  revision?: string;
+  revision?: string | object;
   /** The trigger declines its action and the text says why: a tap opens the bubble, as touch has no hover (Studio issue 671). */
   tap?: boolean;
 };

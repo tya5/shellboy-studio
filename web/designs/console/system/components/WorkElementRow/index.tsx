@@ -6,6 +6,7 @@ import type { Translate } from "../../../../../ui-core/src/i18n";
 import { StatusMark } from "../StatusMark";
 import type { ShellStatusKey } from "../../../../../ui-core/src/status";
 import type { ComponentChildren } from "preact";
+import { useMemo } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import type { WorkElementDisplay } from "../../../../../ui-core/src/work-element-display";
 
@@ -92,7 +93,7 @@ type DisplayFacts = {
   display: FormattedWorkElementDisplay;
   anchorKey: string;
   execution?: ExecutionLineProps;
-  toolBubble?: { command: (visible: string) => string | Promise<string | undefined> };
+  toolBubble?: { commandLifetime: object; command: (visible: string) => string | Promise<string | undefined> };
 };
 
 export type WorkElementRowProps = DisplayFacts & (
@@ -112,7 +113,8 @@ export type WorkElementRowProps = DisplayFacts & (
 
 const toolRestMs = 300;
 
-function ToolSummary({ revision, command: commandText, label, children }: { revision: string; command: NonNullable<DisplayFacts["toolBubble"]>["command"]; label: string; children: ComponentChildren }) {
+function ToolSummary({ words, toolBubble: { commandLifetime, command: commandText }, label, children }: { words: string; toolBubble: NonNullable<DisplayFacts["toolBubble"]>; label: string; children: ComponentChildren }) {
+  const revision = useMemo(() => ({ words, commandLifetime }), [words, commandLifetime]);
   const { handlers, bubble } = useTooltip({
     restMs: toolRestMs,
     revision,
@@ -162,7 +164,7 @@ export function WorkElementRow(props: WorkElementRowProps) {
         if (next !== props.open) props.onToggle(next, event.currentTarget.querySelector<HTMLElement>("summary") ?? undefined);
       }}>
       {props.toolBubble
-        ? <ToolSummary revision={JSON.stringify([props.open, execution?.facts.title, execution?.facts.command, execution?.facts.commandExcerptTruncated, execution?.facts.qualifiedHome])} command={props.toolBubble.command} label={accessibleLabel}>{line}</ToolSummary>
+        ? <ToolSummary words={JSON.stringify([props.open, execution?.facts.title, execution?.facts.command, execution?.facts.commandExcerptTruncated, execution?.facts.qualifiedHome])} toolBubble={props.toolBubble} label={accessibleLabel}>{line}</ToolSummary>
         : <summary class="work-element-row__line" aria-label={accessibleLabel} title={display.typeAccessibleLabel}>{line}</summary>}
       <div class="work-element-row__detail">{props.children}</div>
     </details>

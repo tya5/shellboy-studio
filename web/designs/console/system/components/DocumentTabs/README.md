@@ -12,8 +12,8 @@ selected faces `bg`. The selected face covers the strip's lower edge and joins
 the Conversation. One end slot holds the owner-supplied mark; idle and unknown
 leave it blank. Width uses the heavier label in both states, shrinks to the
 112 px minimum, then scrolls. A partial unselected tab at either edge is a
-scroll cue; a change of selection, tab order, or strip geometry reveals the
-whole selected tab. Drag paint alone never moves the strip. Titles,
+scroll cue; only a change of selection or tab order reveals the whole selected
+tab. Drag paint and geometry changes alone never trigger a reveal. Titles,
 marks, close glyphs, and the list chevron share the face center line. The 112–200 px
 width bounds are fixed, independently of theme spacing. Show a Tooltip only for a
 truncated name. Theme `size-document-tab` defaults to 32 px and admits 28–40 px;
