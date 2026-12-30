@@ -706,11 +706,12 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   }, [binding, open, step.executionId, step.savedResult, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
   const threadContext = binding?.context;
+  const epoch = binding?.handle.liveEpochSignal.value;
   // A shell's full command comes from shell.get; a delegated call's from Core's display outline of its saved call.
   const needCommand = step.commandTruncated || !step.command;
   const callNode = step.savedCall?.nodeId, callId = step.savedCall?.callId;
   const owner = useMemo(() => ({ cancel: new Cancel(), read: undefined as Promise<string | undefined> | undefined, command: undefined as string | undefined }),
-    [model, binding, threadContext, step.executionId, callNode, callId]);
+    [model, binding, threadContext, epoch, step.executionId, callNode, callId]);
   const [commandSettled, setCommandSettled] = useState<typeof owner>();
   useLayoutEffect(() => () => owner.cancel.cancel(), [owner]);
   const fullCommand = owner.command;
