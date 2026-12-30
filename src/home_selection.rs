@@ -141,15 +141,14 @@ pub(crate) async fn post<O: Owner>(state: AppState<O>, team: bool, request: Requ
     let Ok(write) = serde_json::from_slice::<Write>(&body) else {
         return refused(Refusal::InvalidFormat);
     };
-    if let Write::Keep { record, .. } = &write
-        && let Err(reason) = verify(&state, record).await
-    {
-        return refused(reason);
-    }
+    let verification = match &write {
+        Write::Keep { record, .. } => verify(&state, record).await,
+        Write::Reset { .. } => Ok(()),
+    };
     let data = state.config.data_dir.clone();
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        commit(&data, write)
+        commit(&data, write, verification)
     })
     .await
     .unwrap_or(Err(Refusal::Unavailable))
@@ -191,7 +190,11 @@ async fn verify<O: Owner>(state: &AppState<O>, record: &Record) -> Result<(), Re
     Ok(())
 }
 
-fn commit(data: &Path, write: Write) -> Result<(bool, Selection), Refusal> {
+fn commit(
+    data: &Path,
+    write: Write,
+    verification: Result<(), Refusal>,
+) -> Result<(bool, Selection), Refusal> {
     let studio = data.join("studio");
     fs::create_dir_all(&studio).map_err(|_| Refusal::Unavailable)?;
     let dir = Directory::studio(data).map_err(|_| Refusal::Unavailable)?;
@@ -213,6 +216,7 @@ fn commit(data: &Path, write: Write) -> Result<(bool, Selection), Refusal> {
     if seen != actual {
         return Ok((false, current));
     }
+    verification?;
     let path = studio.join(FILE);
     let updated = match write {
         Write::Reset { .. } => {
