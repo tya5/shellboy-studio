@@ -40,14 +40,14 @@ it("lists without applying and publishes only a verified explicit selection", as
   fetch.mockResolvedValueOnce(reply(document, "a".repeat(64)));
   await files.select("work", revision);
   expect(files.arrangement.value).toBeUndefined();
-  expect(files.rejection.value).toBe("changed");
+  expect(files.rejection.value).toEqual({reason: "changed"});
 });
 
 it("rejects an invalid saved file on restore and cannot publish a reply after reset", async () => {
   const {files, fetch} = app("work");
   fetch.mockResolvedValueOnce(reply('{"version":2,"regions":{}}'));
   await files.restore();
-  expect(files.rejection.value).toBe("version");
+  expect(files.rejection.value).toEqual({reason: "version"});
   let respond!: (response: Response) => void;
   fetch.mockReturnValueOnce(new Promise(resolve => { respond = resolve; }));
   const selection = files.select("work", revision);

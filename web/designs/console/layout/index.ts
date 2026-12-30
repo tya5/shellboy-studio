@@ -1,58 +1,65 @@
-import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type ConsoleNode, type ConsolePart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
+import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, refusedEntry, type LayoutEntryRejection, type LayoutApp, type LayoutNode, type LayoutPart, type ConsoleNode, type ConsolePart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
 const inspector = ["decisions", "activity", "outputs", "thread"] as const;
 export type InspectorTabPart = typeof inspector[number];
 
-/** A region with exclusive parts requires one renderer admission per part, in input order. */
-function admit<T extends LayoutPart>(nodes: readonly LayoutNode[], supported: readonly T[]): readonly T[] | undefined {
-  if (nodes.length !== supported.length) return;
-  const parts: T[] = [];
-  for (const node of nodes) {
-    const part = "part" in node && supported.find(part => part === node.part);
-    if (!part || parts.includes(part)) return;
-    parts.push(part);
+const freezeApp = (app: LayoutApp): LayoutApp => Object.freeze({ ...app, params: Object.freeze({ ...app.params }) });
+
+/** The header and the footer take no containers: the fixed parts in order, then Apps where the region has them. */
+function admitFlat<T extends LayoutPart>(nodes: readonly LayoutNode[], required: readonly T[], apps: boolean, at: string): readonly (T | LayoutApp)[] | LayoutEntryRejection {
+  const result: (T | LayoutApp)[] = [];
+  for (const [index, node] of nodes.entries()) {
+    const here = `${at}[${index}]`;
+    if ("container" in node) return refusedEntry(here, { kind: "container", container: node.container });
+    const fixed = required[index];
+    if (fixed) {
+      if (node.part !== fixed) return refusedEntry(`${here}.part`, { kind: "value", values: [fixed] });
+      result.push(fixed);
+    } else if (apps && "name" in node) result.push(freezeApp(node));
+    else if (required.some(part => part === node.part)) return refusedEntry(here, { kind: "duplicatePart", part: node.part });
+    else return refusedEntry(`${here}.part`, { kind: "value", values: apps ? ["app"] : required });
   }
-  return Object.freeze(parts);
+  const missing = required[nodes.length];
+  return missing ? refusedEntry(at, { kind: "missingPart", part: missing }) : Object.freeze(result);
 }
 
-function admitApps<T extends LayoutPart>(nodes: readonly LayoutNode[], required: readonly T[]): readonly (T | LayoutApp)[] | undefined {
-  const fixed = admit(nodes.slice(0, required.length), required);
-  const apps = nodes.slice(required.length);
-  if (!fixed || !apps.every((node): node is LayoutApp => "name" in node)) return;
-  return Object.freeze([...fixed, ...apps.map(node => Object.freeze({ ...node, params: Object.freeze({...node.params}) }))]);
-}
-
-function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed: readonly P[], required: readonly P[], sidebar = false): readonly ConsoleNode<P>[] | undefined {
+function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed: readonly P[], required: readonly P[], at: string, sidebar = false): readonly ConsoleNode<P>[] | LayoutEntryRejection {
   const seen = new Set<P>();
   let ownerPicker = false;
-  function visit(input: readonly LayoutNode[], insideTabs = false): readonly ConsoleNode<P>[] | undefined {
+  function visit(input: readonly LayoutNode[], path: string, insideTabs = false): readonly ConsoleNode<P>[] | LayoutEntryRejection {
     const result: ConsoleNode<P>[] = [];
-    for (const node of input) {
+    for (const [index, node] of input.entries()) {
+      const here = `${path}[${index}]`;
       if ("container" in node) {
         const tabs = node.container === "tabs";
-        if (tabs && insideTabs) return;
-        const children = visit(node.children, insideTabs || tabs);
-        if (!children) return;
+        if (tabs && insideTabs) return refusedEntry(`${here}.container`, { kind: "container", container: node.container });
+        const children = visit(node.children, `${here}.children`, insideTabs || tabs);
+        if ("reason" in children) return children;
         if (children.length) result.push(Object.freeze({ container: node.container, children }));
-      } else if ("name" in node) result.push(Object.freeze({ ...node, params: Object.freeze({ ...node.params }) }));
-      else if (sidebar && node.part === "owner-picker" && !ownerPicker) ownerPicker = true;
-      else {
+      } else if ("name" in node) result.push(freezeApp(node));
+      else if (sidebar && node.part === "owner-picker") {
+        if (ownerPicker) return refusedEntry(here, { kind: "duplicatePart", part: node.part });
+        ownerPicker = true;
+      } else {
         const part = allowed.find(part => part === node.part);
-        if (!part || seen.has(part)) return;
+        if (!part) return refusedEntry(`${here}.part`, { kind: "value", values: [...allowed, "app"] });
+        if (seen.has(part)) return refusedEntry(here, { kind: "duplicatePart", part });
         seen.add(part);
         result.push(part);
       }
     }
     return Object.freeze(result);
   }
-  const tree = visit(nodes);
-  if (tree && required.every(part => seen.has(part))) return tree;
+  const tree = visit(nodes, at);
+  if ("reason" in tree) return tree;
+  const missing = required.find(part => !seen.has(part));
+  return missing ? refusedEntry(at, { kind: "missingPart", part: missing }) : tree;
 }
 
-function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"] | undefined {
-  const sidebar = admitTree(nodes, [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part => part !== "owner-picker")], REQUIRED_SIDEBAR_PARTS, true);
-  if (!sidebar) return;
+function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"] | LayoutEntryRejection {
+  const sidebar = admitTree(nodes, [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part => part !== "owner-picker")], REQUIRED_SIDEBAR_PARTS, "regions.leftSidebar", true);
+  if ("reason" in sidebar) return sidebar;
   type Node = ConsoleLayout["leftSidebar"][number];
   const contains = (tree: readonly Node[], part: string): boolean => tree.some(node => node === part || typeof node !== "string" && "container" in node && contains(node.children, part));
   const addRemote = (tree: readonly Node[]): readonly Node[] => Object.freeze(tree.flatMap((node): Node[] => {
@@ -69,23 +76,27 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
   return contains(sidebar, "awaiting") ? placed : addAwaiting(placed);
 }
 
-function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
+function bind({ regions }: StudioLayout): LayoutAdmission {
+  const refused = (rejection: LayoutEntryRejection): LayoutAdmission => ({ ok: false, rejection });
   const leftSidebar = admitSidebar(regions.leftSidebar);
-  const rightSidebar = admitTree(regions.rightSidebar, inspector, inspector);
-  const main = admitTree(regions.main, ["route-content"], ["route-content"]);
-  const header = admit(regions.header, ["route-header"]);
-  const footer = admitApps(regions.footer, ["connection-status"]);
-  if (leftSidebar && rightSidebar && main && header && footer) return Object.freeze({ design: "console", leftSidebar, rightSidebar, main, header, footer });
+  if ("reason" in leftSidebar) return refused(leftSidebar);
+  const rightSidebar = admitTree(regions.rightSidebar, inspector, inspector, "regions.rightSidebar");
+  if ("reason" in rightSidebar) return refused(rightSidebar);
+  const main = admitTree(regions.main, ["route-content"], ["route-content"], "regions.main");
+  if ("reason" in main) return refused(main);
+  const header = admitFlat(regions.header, ["route-header"], false, "regions.header");
+  if ("reason" in header) return refused(header);
+  const footer = admitFlat(regions.footer, ["connection-status"], true, "regions.footer");
+  if ("reason" in footer) return refused(footer);
+  return { ok: true, layout: Object.freeze({ design: "console", leftSidebar, rightSidebar, main, header: header as ConsoleLayout["header"], footer }) };
 }
 
 const checkedDefault = validateLayout(bundled);
-const boundDefault = checkedDefault.ok ? bind(checkedDefault.value) : undefined;
-if (!boundDefault) throw new Error("Invalid bundled Console layout");
-export const defaultConsoleLayout = boundDefault;
+const boundDefault = checkedDefault.ok ? bind(checkedDefault.value) : checkedDefault;
+if (!boundDefault.ok) throw new Error("Invalid bundled Console layout");
+export const defaultConsoleLayout = boundDefault.layout;
 
 export function admitConsoleLayout(source: string): LayoutAdmission {
   const result = parseLayout(source);
-  if (!result.ok) return result;
-  const layout = bind(result.value);
-  return layout ? { ok: true, layout } : { ok: false, reason: "unsupported" };
+  return result.ok ? bind(result.value) : result;
 }

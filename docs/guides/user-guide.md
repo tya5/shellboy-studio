@@ -268,7 +268,8 @@ copy). In global **Settings > Appearance**, find **Layout** and choose the file'
 name; a check marks the layout in use. Writing a file never applies it, and the
 list is read when you open **Appearance**, so reopen it to find new or changed
 files. If an entry shows a reason instead of being selectable, ask the Thread to
-correct it. A rejected file leaves the built-in design in place. Choose
+correct it. A rejected file leaves the built-in design in place, and the notice
+names the entry and field that are wrong: give that line to the Thread. Choose
 **Built-in default** to go back (the notice for a rejected file also offers
 **Use default design**); neither changes your theme.
 
@@ -603,7 +604,7 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 #### レイアウトファイルを使う
 
-スレッドは Core のデータディレクトリ内の `studio/layouts/<name>.json` にバージョン 1 のレイアウトを書けます。レイアウトは Studio の部品（画面の本体とヘッダー、スレッド一覧、判断・アクティビティ・成果物・スレッドの各パネル、接続状態）を決まった領域に配置し、登録済みのアプリを置くこともできます。色や大きさは決めません。パス、部品、上限は[レイアウト作成ガイド](agent-guide.md#write-a-studio-layout)を参照してください（`shellboy-studio guide agent` で同梱版を表示できます）。全体の **設定 > 外観** の **レイアウト** からファイル名を選びます。使用中のレイアウトにはチェックが付きます。ファイルを書いただけでは適用されません。一覧は **外観** を開いたときに読み込まれるので、新規作成や変更後は開き直してください。選べる行の代わりに理由が表示されたら、スレッドに直してもらいます。拒否されたファイルは組み込みのデザインを変えません。元に戻すには **組み込みの既定デザイン** を選びます（拒否の通知にも **既定のデザインを使用** があります）。どちらもテーマは変えません。
+スレッドは Core のデータディレクトリ内の `studio/layouts/<name>.json` にバージョン 1 のレイアウトを書けます。レイアウトは Studio の部品（画面の本体とヘッダー、スレッド一覧、判断・アクティビティ・成果物・スレッドの各パネル、接続状態）を決まった領域に配置し、登録済みのアプリを置くこともできます。色や大きさは決めません。パス、部品、上限は[レイアウト作成ガイド](agent-guide.md#write-a-studio-layout)を参照してください（`shellboy-studio guide agent` で同梱版を表示できます）。全体の **設定 > 外観** の **レイアウト** からファイル名を選びます。使用中のレイアウトにはチェックが付きます。ファイルを書いただけでは適用されません。一覧は **外観** を開いたときに読み込まれるので、新規作成や変更後は開き直してください。選べる行の代わりに理由が表示されたら、スレッドに直してもらいます。拒否されたファイルは組み込みのデザインを変えません。通知には誤っている箇所と項目が示されるので、その行をスレッドに伝えます。元に戻すには **組み込みの既定デザイン** を選びます（拒否の通知にも **既定のデザインを使用** があります）。どちらもテーマは変えません。
 
 #### 指示と Docs ソースを管理する
 

@@ -6,6 +6,8 @@ returned `shellboy docs get` command for this app guide. If the source was set
 up manually, use its registered name. Without the source, read the installed
 `$SHELLBOY_DATA_DIR/studio/docs/app-guide.md` if available. Studio refreshes it at startup and serves the same text at `/_shellboy/guide.md`, beside `/_shellboy/api.js`.
 
+Unless the person asks for something else, a request for "a screen" ends in an app that you have registered and linked in your reply (`[Open the board](shellboy-app:FOLDER)`). Registering records a Thread artifact; it is not a change to the Studio or Shellboy configuration.
+
 An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no required manifest. Studio finds apps with `artifact.list`, and the person opens them from **Outputs > Artifacts** or under **Apps** in the Web UI.
 
 ## The whole app in one picture
@@ -299,7 +301,7 @@ Before saying the app is done, check from your Thread shell:
 - After exercising the service, verify that the exact state file the page reads exists under the app folder's `data/` and contains fresh data. An old copy elsewhere does not count.
 - Compare the page's `shellboy.call` paths and request bodies to the service's handlers, and test those handlers locally without printing tokens.
 
-These checks do not show what the page looks like or prove that it works in the browser. Tell the person what you verified and ask them to open the app under Apps and report missing values or visible errors.
+These checks do not show what the page looks like or prove that it works in the browser. Tell the person what you verified, put the app's link in your reply, and ask them to open it and report missing values or visible errors.
 
 ## Launch parameters
 
