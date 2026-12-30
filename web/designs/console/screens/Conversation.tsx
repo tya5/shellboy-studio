@@ -1,4 +1,4 @@
-import { signal } from "@preact/signals-core";
+import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
 import { hasMultiplePanes, MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
@@ -1868,7 +1868,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const { model, surface, panelView } = props;
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
-  const dragPaint = useConversationTabDrag(slot, model, !layout?.narrow);
+  const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const directory = model.data.ownerDataDir.value;
@@ -1904,7 +1904,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding}>
       <ConversationContent {...props} surface={paneSurface} hostThread={thread} group={group} geometry={group && positioned ? position(group) : undefined} inspector={active ? setDock : undefined}
-        draggedTab={dragPaint?.id} panelView={active ? panelView : { kind: "absent" }} />
+        draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;
   };
   const separator = (line: ArrangementLine, displayed: ArrangementLine, group: ProjectedPane) => {
@@ -1927,7 +1927,7 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
     }) : host()}
-  </div><ConversationTabDragPaint paint={dragPaint} /></>;
+  </div><ConversationTabDragPaint state={paint} /></>;
 }
 
 export function ConversationHost({ model, binding, children }: { model: AppModel; binding?: ConversationBinding; children: ComponentChildren }) {
@@ -1975,7 +1975,7 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector, draggedTab }: { draggedTab?: string; geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false, rightPanel, onPanelWidth, previewPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel, hostThread, group, geometry, inspector, draggedTab }: { draggedTab?: ReadonlySignal<string | undefined>; geometry?: JSX.CSSProperties; previewPanelWidth?: (width: number | undefined) => void; hostThread?: string; group?: ProjectedPane; inspector?: Ref<HTMLDivElement>; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; panelCollapsed?: boolean; rightPanel?: WidthBounds; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;

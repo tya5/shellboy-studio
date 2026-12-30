@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
-import { useLayoutEffect, useState } from "preact/hooks";
-import { effect } from "@preact/signals";
+import { useLayoutEffect } from "preact/hooks";
+import { effect, useComputed, useSignal, type ReadonlySignal } from "@preact/signals";
 import type { AppModel } from "../../../ui-core/src";
 import { documentTabGap, documentTabBody } from "../system/components/DocumentTabs";
 import { focusConversationTab } from "./conversation-arrangement-menu";
@@ -48,7 +48,8 @@ type Paint = Point & { id: string; name: string; drop?: Drop };
 
 /** One desktop gesture owner for all strips; the Page lease remains the only writer. */
 export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: AppModel, enabled: boolean) {
-  const [paint, setPaint] = useState<Paint>();
+  const paint = useSignal<Paint>();
+  const draggedTab = useComputed(() => paint.value?.id);
   useLayoutEffect(() => {
     const node = root.current;
     if (!node || !enabled) return;
@@ -66,7 +67,7 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
       if (!held?.active) return;
       ignoreClick = true;
       if (node.hasPointerCapture(held.pointer)) node.releasePointerCapture(held.pointer);
-      setPaint(undefined);
+      paint.value = undefined;
     };
     win.addEventListener("pointerdown", event => {
       if (drag) { end(); return; }
@@ -92,7 +93,7 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
         node.setPointerCapture(event.pointerId);
       }
       event.preventDefault();
-      setPaint({ ...point, id: held.id, name: held.name, drop: target(node, model, held.lease, held.id, point) });
+      paint.value = { ...point, id: held.id, name: held.name, drop: target(node, model, held.lease, held.id, point) };
     }, listen);
     win.addEventListener("pointerup", event => {
       const held = drag;
@@ -119,11 +120,12 @@ export function useConversationTabDrag(root: RefObject<HTMLDivElement>, model: A
     }, listen);
     win.addEventListener("dragstart", event => { if (drag) event.preventDefault(); }, listen);
     return () => { end(); scope.abort(); };
-  }, [enabled, model, root]);
-  return paint;
+  }, [enabled, model, paint, root]);
+  return { paint, draggedTab };
 }
 
-export function ConversationTabDragPaint({ paint }: { paint: Paint | undefined }) {
+export function ConversationTabDragPaint({ state }: { state: ReadonlySignal<Paint | undefined> }) {
+  const paint = state.value;
   return paint ? <>
     {paint.drop && <div aria-hidden="true" class={paint.drop.line ? "conversation-tab-insertion" : "conversation-tab-drop"} style={paint.drop.box} />}
     <div aria-hidden="true" class="conversation-tab-copy" style={{ left: paint.x, top: paint.y }}>{paint.name}</div>
