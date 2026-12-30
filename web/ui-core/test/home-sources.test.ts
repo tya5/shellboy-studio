@@ -1,5 +1,5 @@
 import { signal } from "@preact/signals-core";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { pendingReply } from "../../data/test/harness";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { homeSources, type HomeSourceView, type VisibleHomeSources } from "../src/home-sources";
@@ -294,4 +294,97 @@ it("does not call unreadable accepted usage empty or invent a token value", asyn
     f.t.ok((await first).id, usagePage([{ model_attempts: {} }]));
     expect(await partial.promise).toMatchObject({ input: { known: undefined }, output: { known: undefined } });
   } finally { partial.dispose(); f.close(); }
+});
+
+describe("a held schedule across a change hint", () => {
+  /** The Thread is held all the time by an ordinary reader that asks for no definitions; Home comes and goes. */
+  async function held() {
+    const f = await rig(["schedule"]);
+    const conversation = f.data.openThread(f.data.threadContext("lead"), () => 0);
+    if (!conversation.ok) throw new Error("Could not open the fixture conversation");
+    const lead = (command: string) => f.t.request(command, c => (c.args as { thread_id?: string }).thread_id === "lead");
+    const shown = (id: string) => f.outcome("schedule", v => v.canOpen && v.rows.length === 1 && v.rows[0]!.id === id);
+    const answer = async (id: string, reads: { schedule: ReturnType<typeof lead>; service: ReturnType<typeof lead> }) => {
+      const rows = shown(id);
+      try {
+        f.t.ok((await reads.schedule).id, { thread_id: "lead", items: [enabled(id, today)] });
+        f.t.ok((await reads.service).id, { thread_id: "lead", items: [] });
+        await rows.promise;
+      } finally { rows.dispose(); }
+    };
+    const ask = () => ({ schedule: lead("schedule.list"), service: lead("service.list") });
+    const change = () => f.t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+    const first = ask();
+    f.show();
+    await answer("old", first);
+    return { ...f, handle: conversation.value, ask, answer, change, leave() { f.visible.value = undefined; },
+      schedules: () => f.t.calls("schedule.list").filter(c => (c.args as { thread_id?: string }).thread_id === "lead").length,
+      close() { conversation.value.close(); f.close(); } };
+  }
+
+  it.each(["before the reply", "before the queued read starts"])("reads it once for the next reader when the last one left %s", async moment => {
+    const f = await held();
+    try {
+      const sent = f.req("schedule.list");
+      f.change();
+      await sent;
+      // A second change queues its read behind the one on the wire.
+      if (moment === "before the queued read starts") f.change();
+      f.leave();
+      // Away for a while: a cancelled read answers at once, so these later round trips find its queue empty.
+      for (const id of ["child", "broken", "hold"]) await f.data.operations.threadGet(f.data.threadContext(id));
+      const before = f.schedules();
+      const next = f.ask();
+      f.show();
+      await f.answer("new", next);
+      expect(f.schedules() - before).toBe(1);
+    } finally { f.close(); }
+  });
+
+  it("loses nothing when one of two definition readers leaves", async () => {
+    const f = await held();
+    const release = f.handle.observeDefinitions();
+    try {
+      const reads = f.ask();
+      f.change();
+      const { id } = await reads.schedule, before = f.schedules();
+      f.leave();
+      f.t.ok(id, { thread_id: "lead", items: [enabled("new", today)] });
+      f.t.ok((await reads.service).id, { thread_id: "lead", items: [] });
+      const rows = f.outcome("schedule", v => v.canOpen && v.rows[0]?.id === "new");
+      try { f.show(); await rows.promise; } finally { rows.dispose(); }
+      expect(f.schedules()).toBe(before);
+    } finally { release(); f.close(); }
+  });
+
+  it("asks nothing on return without a hint", async () => {
+    const f = await held();
+    try {
+      const before = f.schedules();
+      f.leave();
+      f.show();
+      expect(f.home.view.value[0]).toMatchObject({ canOpen: true, rows: [{ id: "old" }] });
+      // A read asked on return would be on the wire before this later one is answered.
+      await f.data.operations.threadGet(f.data.threadContext("lead"));
+      expect(f.schedules()).toBe(before);
+    } finally { f.close(); }
+  });
+
+  it("keeps the shown rows openable through hints until the answer replaces them", async () => {
+    const f = await held();
+    try {
+      const first = f.ask();
+      f.change();
+      const overtaken = await first.schedule;
+      const next = f.ask();
+      f.change();
+      const interim = f.outcome("schedule", v => v.rows[0]?.id === "interim");
+      try {
+        f.t.ok(overtaken.id, { thread_id: "lead", items: [enabled("interim", today)] });
+        expect(await interim.promise).toMatchObject({ canOpen: true });
+      } finally { interim.dispose(); }
+      f.t.ok((await first.service).id, { thread_id: "lead", items: [] });
+      await f.answer("new", next);
+    } finally { f.close(); }
+  });
 });

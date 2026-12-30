@@ -24,6 +24,8 @@ export interface ObservationState {
   definitionRefs: number;
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
+  /** The change hint at which each accepted definition read began: an older one is owed a read, and shows as it is (#720). */
+  definitionHints: Partial<Record<DefinitionKind, number>>;
   detailHint: number;
   /** Retires History cuts in flight: a change that may have moved the selected path (#554). */
   historyHint: number;
@@ -32,7 +34,7 @@ export interface ObservationState {
 
 export function initObservation(): ObservationState {
   return { refs: 0, lifetime: "paused", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
-    definitions: { schedule: empty(true), service: empty(true) }, detailHint: 0, historyHint: 0, historyTick: 0 };
+    definitions: { schedule: empty(true), service: empty(true) }, definitionHints: {}, detailHint: 0, historyHint: 0, historyTick: 0 };
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
@@ -141,13 +143,14 @@ export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt
   if (!canReadDefinitions(s, now) || s.definitionGeneration !== receipt.demand || !sameScope(receipt, now)) return undefined;
   const { kind } = receipt;
   const previous = s.definitions[kind];
-  const rows = out.ok ? { ...accepted(out.value), stale: receipt.hint !== s.detailHint }
+  const rows = out.ok ? { ...accepted(out.value), stale: previous.stale && receipt.hint !== s.detailHint }
     : { ...previous, loading: false, stale: true, error: out.error.kind === "cancelled" ? previous.error : out.error };
-  return { state: { ...s, definitions: { ...s.definitions, [kind]: rows } }, display: out.ok };
+  const definitionHints = out.ok ? { ...s.definitionHints, [kind]: receipt.hint } : s.definitionHints;
+  return { state: { ...s, definitions: { ...s.definitions, [kind]: rows }, definitionHints }, display: out.ok };
 }
 
 export function definitionsNeeded(s: ObservationState): DefinitionKind[] {
-  return DEFINITION_KINDS.filter(kind => !s.definitions[kind].value || s.definitions[kind].stale);
+  return DEFINITION_KINDS.filter(kind => !s.definitions[kind].value || s.definitions[kind].stale || s.definitionHints[kind] !== s.detailHint);
 }
 
 export function threadRefresh(s: ObservationState | undefined, history: boolean, work: boolean) {
