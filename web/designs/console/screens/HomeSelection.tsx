@@ -4,7 +4,7 @@ import { Section } from "../system/section/Section";
 import type { AppModel } from "../../../ui-core/src/model";
 import { Button, ActionRow } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { HomeProjection, HomeWriteButton, homeWriteFeedback } from "./ConversationHomeTrial";
+import { HomeProjection, HomeWriteButton } from "./ConversationHomeTrial";
 import { running } from "../system/connection-status";
 
 function HomeReset({ model }: { model: AppModel }) {
@@ -44,13 +44,13 @@ export function HomeSettings({ model }: { model: AppModel }) {
   const action = selection.action.value;
   const t = model.t.value;
   const offline = model.connection.value !== "connected";
-  const feedback = action?.origin === origin ? homeWriteFeedback(t, action.result, true) : undefined;
+  const feedback = action?.origin === origin && action.feedback ? t(action.feedback) : undefined;
   const state = subjectState({ loaded: !!choice, firstLoading: selection.reading.value, error: selection.failed.value || choice?.kind === "broken" ? true : undefined,
     readiness: offline ? "unavailable" : "ready" });
   return <Section t={t} subject="settings-home" spec={{ title: t("home.startup"), state,
     retry: { run: () => void selection.read(), busy: selection.reading.value, blockedBy: offline ? "connection" : undefined },
     headingAction: choice && choice.kind !== "standard" ? { kind: "action", label: t("home.reset"),
-      block: action && !action.result ? { kind: "running", words: t("common.loading") } : offline ? { kind: "connection" } : undefined,
+      block: action?.busy ? { kind: "running", words: t("common.loading") } : offline ? { kind: "connection" } : undefined,
       run: () => void selection.write({ kind: "reset", revision: choice.revision }, undefined, origin) } : undefined,
     rows: choice ? [{ family: "property", id: "start", label: t("home.firstScreen"),
       value: choice.kind === "broken" ? { kind: "missing" } : { kind: "text", text: choice.kind === "kept" ? choice.profile.title : t("home.standard") },

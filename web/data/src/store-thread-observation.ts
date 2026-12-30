@@ -151,7 +151,7 @@ export function definitionsNeeded(s: ObservationState): DefinitionKind[] {
 }
 
 export function threadRefresh(s: ObservationState | undefined, history: boolean, work: boolean) {
-  if (s?.lifetime === "paused") return s.definitionRefs ? ["thread", ...DEFINITION_KINDS] : [];
+  if (s?.lifetime === "paused") return s.definitionRefs ? DEFINITION_KINDS : [];
   return ["thread", ...(history ? ["history"] : []), ...(work ? ["work"] : []),
     ...(s?.definitionRefs ? DEFINITION_KINDS : [])];
 }

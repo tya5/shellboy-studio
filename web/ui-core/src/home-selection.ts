@@ -1,4 +1,5 @@
 import { batch, signal } from "@preact/signals-core";
+import type { MessageKey } from "./i18n";
 import type { HomeChoice, HomeClient, HomeWrite, HomeWriteResult } from "./home-choice";
 
 export class HomeSelection {
@@ -6,7 +7,7 @@ export class HomeSelection {
   readonly starting = signal(false);
   readonly reading = signal(false);
   readonly failed = signal(false);
-  readonly action = signal<{ write: HomeWrite; origin?: object; result?: HomeWriteResult }>();
+  readonly action = signal<{ kind: HomeWrite["kind"]; origin?: object; busy: boolean; feedback?: MessageKey }>();
   private generation = 0;
   private needsRead = false;
   private pending?: Promise<void>;
@@ -14,7 +15,10 @@ export class HomeSelection {
   constructor(private readonly client: HomeClient) {}
 
   read() {
-    if (this.action.peek() && !this.action.peek()?.result) return Promise.resolve();
+    return this.action.peek()?.busy ? Promise.resolve() : this.readCurrent();
+  }
+
+  private readCurrent() {
     return this.pending ??= this.readChoice().finally(() => { this.pending = undefined; });
   }
 
@@ -32,20 +36,10 @@ export class HomeSelection {
   }
 
   async write(write: HomeWrite, saved?: () => void, origin?: object) {
-    if (this.action.peek() && !this.action.peek()?.result) return;
-    if (this.needsRead) {
-      await this.read();
-      if (this.needsRead || this.action.peek() && !this.action.peek()?.result) return;
-      const current = this.choice.peek();
-      if (current && current.revision !== write.revision) {
-        this.action.value = { write, origin, result: { kind: "refused", reason: "stale", current } };
-        return;
-      }
-    }
-    ++this.generation;
-    this.reading.value = false;
-    this.action.value = { write, origin };
-    let result = await this.client.write(write);
+    if (this.action.peek()?.busy) return;
+    const action = { kind: write.kind, origin };
+    this.action.value = { ...action, busy: true };
+    let result = await this.apply(write);
     if (result.kind === "observed") {
       this.needsRead = result.read.kind === "refused";
       if (write.kind === "keep" && result.read.kind === "read" && result.read.value.kind === "kept") {
@@ -56,10 +50,24 @@ export class HomeSelection {
       }
     }
     batch(() => {
-      this.action.value = { write, origin, result };
+      const feedback = result.kind === "refused" ? result.reason === "stale" ? "home.choiceChanged" : write.kind === "reset" ? "home.resetRefused" : "home.writeRefused"
+        : result.kind === "observed" ? result.read.kind === "read" ? "home.unconfirmed" : "home.readFailed" : undefined;
+      this.action.value = { ...action, busy: false, feedback };
       if (result.kind === "saved") { this.failed.value = false; this.choice.value = result.choice; saved?.(); }
       else if (result.kind === "refused" && result.reason === "stale") { this.failed.value = false; this.choice.value = result.current; }
       else if (result.kind === "observed" && result.read.kind === "read") { this.failed.value = false; this.choice.value = result.read.value; }
     });
+  }
+
+  private async apply(write: HomeWrite): Promise<HomeWriteResult> {
+    if (this.needsRead) {
+      await this.readCurrent();
+      if (this.needsRead) return { kind: "refused", reason: "unavailable" };
+      const current = this.choice.peek();
+      if (current && current.revision !== write.revision) return { kind: "refused", reason: "stale", current };
+    }
+    ++this.generation;
+    this.reading.value = false;
+    return this.client.write(write);
   }
 }
