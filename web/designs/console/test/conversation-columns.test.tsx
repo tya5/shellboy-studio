@@ -336,3 +336,75 @@ it("moves tabs through the open-tabs menu and cancels an active pen drag without
     expect(writes).toEqual(['push #/conversation/child', 'push #/conversation/agenda', 'push #/conversation/child']);
   } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
 });
+
+it.each(['a retained deleted tab', 'a fold during the drag'])("drops after the visible neighbour with %s", async scenario => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, configure(db) {
+    for (const id of ['lead', 'child', 'agenda']) {
+      db.threads[id] = summary(id, { title: id });
+      db.details[id] = details(id, { title: id });
+    }
+  } });
+  const root = document.body.appendChild(document.createElement('div'));
+  const prefs = signal<Prefs>({ design: 'console', theme: 'light', lang: 'en', panelCollapsed: true, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: () => {}, submitToken: async () => false };
+  const find = (selector: string) => root.querySelector<HTMLElement>(selector);
+  const pane = (id: string) => find(`[data-conversation-thread="${id}"]`);
+  const tab = (id: string) => find(`[data-conversation-tab="${id}"]`);
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const outcome = domPublication(root, predicate);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  const place = async (id: string, label: string) => {
+    const trigger = find(`a[href="#/conversation/${id}"]`)!.closest('[data-thread-row]')!.querySelector<HTMLElement>('button[aria-haspopup=menu]')!;
+    const item = () => [...root.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent?.trim() === label);
+    await when(() => !!item(), () => click(trigger));
+    await when(() => !!pane(id), () => click(item()!));
+  };
+  const hit = document.elementFromPoint;
+  const style = globalThis.getComputedStyle;
+  const pointer = (node: EventTarget, type: string, x: number, buttons: number) => node.dispatchEvent(new PointerEvent(type,
+    { bubbles: true, pointerId: 19, pointerType: 'mouse', isPrimary: true, button: 0, buttons, clientX: x, clientY: 60 }));
+  try {
+    f.model.setConversationSize({ width: 1000, height: 700 });
+    await when(() => !!pane('lead') && !!find('a[href="#/conversation/child"]') && !!find('a[href="#/conversation/agenda"]'), () => render(<App context={context} />, root));
+    const t = f.model.t.peek();
+    await place('child', t('convo.openInTab'));
+    await place('agenda', t('convo.openRight'));
+    if (scenario === 'a retained deleted tab') {
+      await when(() => tab('agenda')?.getAttribute('aria-disabled') === 'true', () => f.model.onThreadSetDeleted(['agenda']));
+    }
+    const columns = find('.conversation-columns')!;
+    columns.setPointerCapture = () => {};
+    document.elementFromPoint = () => null;
+    await when(() => !!find('.conversation-tab-copy'), () => {
+      pointer(tab('child')!, 'pointerdown', 50, 1);
+      pointer(columns, 'pointermove', 70, 1);
+    });
+    if (scenario === 'a fold during the drag') {
+      const source = tab('child')!;
+      await when(() => !pane('child') && !!pane('agenda')?.contains(tab('child')), () => f.model.setConversationSize({ width: 820, height: 700 }));
+      expect(source.isConnected).toBe(false);
+
+      expect(tab('child')?.closest('[data-drag-origin]')).toBeTruthy();
+    }
+    // happy-dom does not lay out faces; supply the browser's tab-strip measurements.
+    const target = pane('agenda')!;
+    const lane = target.querySelector<HTMLElement>('[data-document-tab-lane]')!;
+    [...lane.children].forEach((face, i) => { face.getBoundingClientRect = () => new DOMRect(100 + i * 112, 48, 112, 32); });
+    lane.getBoundingClientRect = () => new DOMRect(100, 48, 540, 32);
+    lane.parentElement!.getBoundingClientRect = lane.getBoundingClientRect;
+    globalThis.getComputedStyle = (element, pseudo) => pseudo === '::before' ? { left: '2px', right: '2px', top: '4px' } as CSSStyleDeclaration : style(element, pseudo);
+    document.elementFromPoint = () => lane;
+    const order = () => [...(pane('child')?.querySelectorAll<HTMLElement>('[data-conversation-tab]') ?? [])].map(el => el.dataset.conversationTab).join(',');
+    await when(() => order() === (scenario === 'a fold during the drag' ? 'lead,agenda,child' : 'agenda,child'), () => {
+      pointer(columns, 'pointerup', 100 + lane.children.length * 112 + 10, 0);
+    });
+    expect(tab('child')?.getAttribute('aria-selected')).toBe('true');
+    expect(find('.conversation-tab-copy')).toBeNull();
+  } finally {
+    globalThis.getComputedStyle = style;
+    document.elementFromPoint = hit;
+    act(() => render(null, root)); root.remove(); f.model.dispose();
+  }
+});

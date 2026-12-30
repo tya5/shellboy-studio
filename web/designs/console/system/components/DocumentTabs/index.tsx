@@ -12,11 +12,11 @@ export type DocumentTab = { id: string; name: string; description?: string; mark
 const modifiedKey = (event: JSX.TargetedKeyboardEvent<HTMLElement>) =>
   event.isComposing || event.keyCode === 229 || document.activeElement?.closest("[data-overlay-root], [data-overlay-slot], dialog[open]") != null || event.altKey || event.ctrlKey || event.metaKey;
 
-function Face({ tab, current, panel, identify, select, close, end }: { tab: DocumentTab; current: boolean; panel: string;
+function Face({ tab, current, panel, identify, select, close, end, dragging }: { dragging: boolean; tab: DocumentTab; current: boolean; panel: string;
   identify: (id: string) => string; select(id: string): void; close(id: string): void; end?: ComponentChildren }) {
   const tip = useTooltip({ measure: truncatedText });
   const label = tab.description ? `${tab.name}, ${tab.description}` : tab.name;
-  return <div class="document-tab" data-selected={current} data-document-face>
+  return <div class="document-tab" data-selected={current} data-drag-origin={dragging || undefined}>
     <button type="button" {...tip.handlers} role="tab" data-conversation-tab={tab.id} aria-selected={current} aria-controls={current ? panel : undefined}
       aria-label={label} aria-disabled={tab.deleted || undefined} tabIndex={current ? 0 : -1} id={identify(tab.id)} onKeyDown={event => {
         if (event.key !== "Delete" || modifiedKey(event)) return;
@@ -34,8 +34,8 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
   </div>;
 }
 
-export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries, currentStrip }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string, dismiss: () => void): MenuEntry[]; currentStrip?: boolean }) {
+export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries, currentStrip, draggedTab }: { tabs: readonly DocumentTab[]; selected: string;
+  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string, dismiss: () => void): MenuEntry[]; currentStrip?: boolean; draggedTab?: string }) {
   const lane = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState(false);
@@ -71,7 +71,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
       select(target.id);
       focus(target.id);
     }}>
-      {tabs.map(tab => <Face key={tab.id} tab={tab} current={tab.id === selected} panel={panel} identify={identify} select={select} close={closeTab} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
+      {tabs.map(tab => <Face key={tab.id} tab={tab} dragging={tab.id === draggedTab} current={tab.id === selected} panel={panel} identify={identify} select={select} close={closeTab} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
     </div>
     <IconButton class="document-tab-list" glyph="document.openTabs" buttonRef={anchor} label={label} aria-haspopup="dialog" aria-expanded={list} onClick={() => setList(!list)} />
     <MenuSurface open={list} anchor={anchor.current} onClose={() => setList(false)} className="document-tab-popover" dialogLabel={label} focusOnOpen>

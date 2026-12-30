@@ -41,7 +41,9 @@ The selected title in every other strip stays bold but uses `muted`. This does
 not change the selected face or the strip in a one-column view.
 
 The local Conversation page owns one mouse/pen drag across all visible strips.
-A drag hides the end-slot contents without changing the tab width. A line spans
+The dragged Thread ID marks its face in the current projection, even when
+folding remounts it. A drag hides the end-slot contents without changing the
+tab width. A retained deleted tab may mark a destination. A line spans
 the tab face up to the strip rule; it marks the middle of a gap or half a gap
 past the last face. Touch scrolls the strip instead. The open-tabs row menu
 provides Move left, Move right, and Move to the next pane, alongside the
