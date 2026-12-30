@@ -29,7 +29,7 @@ Changes since Studio v0.19.0.
 ### Recovery and answers
 
 - If an agent cannot start or open its session, Studio shows which step failed and that the prompt was not sent when Core can confirm those facts. Studio also tells you when changing settings ended the agent’s background work. An accepted answer stays in place; send a correction instead of trying to cancel it.
-- Work records when a Thread you asked stopped and is waiting for recovery. The notice records what happened at that time; it is not a live status or a Retry action.
+- Work records when a Thread you asked stopped and is waiting for recovery. The notice records what happened at that time; it is not a live status or a Retry action. If Studio cannot confirm whether a Stop worked, it says so instead of reporting a failure.
 - If access to an enrolled Studio is revoked or replaced, reloading no longer brings back a saved answer from the previous access grant. Text already open in the field stays on screen.
 
 ### Apps and appearance
@@ -67,7 +67,7 @@ Studio v0.19.0 からの変更点です。
 ### 復旧と回答
 
 - エージェントを起動できない場合やセッションを開けない場合は、Core で確認できれば、どの段階で失敗したかと、プロンプトが送信されていないことが表示されます。設定変更でエージェントのバックグラウンド作業が終了した場合もわかります。受理済みの回答は取り消せないので、訂正を送ってください。
-- 依頼先が復旧待ちで止まったことを右パネルの「作業」タブで確認できます。この通知はその時点の記録で、現在の状態ではありません。この通知から再試行はできません。
+- 依頼先が復旧待ちで止まったことを右パネルの「作業」タブで確認できます。この通知はその時点の記録で、現在の状態ではありません。この通知から再試行はできません。 停止できたか確認できないときは、失敗と表示せず、確認できなかったことを伝えます。
 - 登録先の Studio へのアクセス権が取り消されたり、別の権限に切り替わったりした場合は、読み込み直しても以前の権限で保存した回答は復元されません。すでに入力欄に表示されている本文はそのままです。
 
 ### アプリと表示
