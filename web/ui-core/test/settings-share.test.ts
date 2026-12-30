@@ -85,10 +85,10 @@ future_field = "test"
     expect(preview.operations.map(({ change }) => change).map(({ field }) => field)).not.toContain("connections.proxy.api_key_env");
   });
 
-  it("merges supplied leaves into a saved-only connection and never replaces the connections map", async () => {
-    const plan = settingsPreview(await imported('[connections.proxy]\nssl_verify = false'), source);
-    expect(plan.operations.map(({ change }) => change)).toContainEqual({ field: "connections.proxy.ssl_verify", value: false });
-    expect(plan.operations.map(({ change }) => change).some(({ field }) => field === "connections.proxy")).toBe(false);
+  it("previews replacement of a saved-only connection and never replaces the connections map", async () => {
+    const plan = settingsPreview(await imported('[connections.proxy]\nbase_url = "https://other.test/v1"\nssl_verify = false'), source);
+    expect(plan.replaced).toEqual(["proxy"]);
+    expect(plan.operations.map(({ change }) => change)).toEqual([{ field: "connections.proxy", value: { base_url: "https://other.test/v1", ssl_verify: false } }]);
     const emptyMap = settingsPreview(await imported('[connections]'), source);
     expect(emptyMap.operations.map(({ change }) => change)).toHaveLength(0);
   });
