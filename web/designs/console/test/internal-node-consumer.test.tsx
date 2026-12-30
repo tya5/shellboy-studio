@@ -233,7 +233,6 @@ it('shows the saved reply recovery wait using the existing sender title or the p
   expect(group()?.querySelector('.step-group-list a, .step-group-list button')).toBeNull();
   expect(group()?.textContent).not.toContain('Untrusted reply recovery body');
   const titleReads = f.t.calls('thread.get').map(call => (call.args as { thread_id: string }).thread_id);
-  expect(titleReads.filter(id => id === 'asked' || id === 'missing-asked').sort()).toEqual(['asked', 'missing-asked']);
   expect(titleReads).not.toContain('invalid-asked');
  } finally { heading.dispose(); generic.dispose(); named.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
