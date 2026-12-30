@@ -8,7 +8,7 @@ import { details } from "./harness";
 const scope = { owner: { endpoint: "test" }, hint: 0, ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
 const detail = { ok: true, value: details("a") } as const;
 const refusal = { ok: false, error: { kind: "owner", code: "not_found", diagnosticText: "not found" } } as const;
-const opened = () => transitionObservation(initObservation(), "attach");
+const opened = () => transitionObservation(transitionObservation(initObservation(), "attach"), "resume");
 
 describe("Thread observation transitions", () => {
   it("keeps a shared entry until the last handle releases and preserves detail on pause", () => {
