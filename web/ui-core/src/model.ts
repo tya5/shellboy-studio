@@ -1757,7 +1757,7 @@ export class AppModel {
         record = sending;
       }
       if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
-      this.homeTrial?.dispatched(threadId);
+      if (!retry && draftTarget) this.homeTrial?.dispatched(threadId);
     });
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)

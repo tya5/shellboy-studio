@@ -1,4 +1,3 @@
-import type { HomeWriteResult } from "../../../ui-core/src/home-choice";
 import { signal } from "@preact/signals-core";
 import type { ComponentChildren } from "preact";
 import type { HomeProfile } from "../../../ui-core/src/home-profile";
@@ -84,16 +83,10 @@ export function HomeWriteButton({ model, kind, run }: { model: AppModel; kind: "
   const origin = useRef({}).current;
   const action = model.homeSelection?.action.value;
   const t = model.t.value;
-  const result = action?.origin === origin && action.write.kind === kind ? action.result : undefined;
-  const feedback = homeWriteFeedback(t, result, kind === "reset");
-  const state: ControlState | undefined = action && !action.result ? running(t("common.loading"))
+  const feedback = action?.origin === origin && action.feedback ? t(action.feedback) : undefined;
+  const state: ControlState | undefined = action?.busy ? running(t("common.loading"))
     : model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : !run ? { kind: "unavailable", keepsFocus: true } : undefined;
   const invoke = () => run?.(origin);
   return kind === "keep" ? <Button variant="primary" reasonSlot feedback={feedback} state={state} onClick={invoke}>{t("home.keep")}</Button>
     : <Button variant="ghost" reasonSlot feedback={feedback} state={state} onClick={invoke}>{t("home.reset")}</Button>;
-}
-
-export function homeWriteFeedback(t: AppModel["t"]["value"], result?: HomeWriteResult, reset = false) {
-  return result?.kind === "refused" ? t(result.reason === "stale" ? "home.choiceChanged" : reset ? "home.resetRefused" : "home.writeRefused")
-    : result?.kind === "observed" ? t(result.read.kind === "read" ? "home.unconfirmed" : "home.readFailed") : undefined;
 }

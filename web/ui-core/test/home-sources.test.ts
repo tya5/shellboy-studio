@@ -93,24 +93,24 @@ it("keeps the saved schedule live after Conversation parks, then releases its wa
   } finally { fresh.dispose(); detail.dispose(); releaseConversation(); handle.close(); f.close(); }
 });
 
-it("retries a failed Home Thread detail on a parked Conversation", async () => {
+it("opens Home on a parked Thread and retries definitions without asking for detail", async () => {
   const f = await rig(["schedule"]);
-  f.holdLeadDetail();
-  const detail = f.req("thread.get"), schedule = f.req("schedule.list"), service = f.req("service.list");
   const conversation = f.data.openThread(f.data.threadContext("lead"), () => 0);
   if (!conversation.ok) throw new Error("Could not open the fixture conversation");
+  conversation.value.pause();
+  const before = f.t.calls().length;
+  const schedule = f.req("schedule.list"), service = f.req("service.list");
   const failure = f.outcome("schedule", v => !!v.retry);
   const opened = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "new"));
   try {
     f.show();
-    conversation.value.pause();
-    f.t.ownerError((await detail).id, "not_applied");
-    f.t.ok((await schedule).id, { thread_id: "lead", items: [enabled("new", today)] });
+    f.t.ownerError((await schedule).id, "not_applied");
     f.t.ok((await service).id, { thread_id: "lead", items: [] });
-    const retry = f.req("thread.get");
+    const retry = f.req("schedule.list");
     (await failure.promise).retry?.();
-    f.t.ok((await retry).id, f.db.details.lead);
+    f.t.ok((await retry).id, { thread_id: "lead", items: [enabled("new", today)] });
     await opened.promise;
+    expect(f.t.calls().slice(before).some(c => c.command === "thread.get")).toBe(false);
   } finally { failure.dispose(); opened.dispose(); conversation.value.close(); f.close(); }
 });
 
@@ -121,9 +121,8 @@ it("reads only the configured Thread's observed schedule and does not retarget a
   const empty = f.outcome("questions", v => v.state === "empty");
   const used = f.outcome("usage", v => v.state === "ready" && v.input?.known === 40);
   const shown = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "first"));
-  const blocked = f.outcome("schedule", v => !v.canOpen && v.rows.some(r => r.id === "first"));
   const due = f.outcome("schedule", v => v.state === "partial" && !v.rows.length && v.canOpen);
-  const gone = f.outcome("schedule", v => v.state === "unavailable" && !v.canOpen);
+  const gone = f.outcome("schedule", v => v.state === "empty" && !v.rows.length);
   try {
     const badge = await badgeRead;
     f.t.ok(badge.id, { items: [] });
@@ -136,29 +135,27 @@ it("reads only the configured Thread's observed schedule and does not retarget a
     f.t.ok(a.id, { thread_id: "lead", items: [enabled("late", "2026-12-31T00:00:00+09:00"), enabled("first", today), enabled("unknown")] });
     f.t.ok(b.id, { thread_id: "lead", items: [] });
     expect(await shown.promise).toMatchObject({ threadId: "lead", state: "ready", rows: [{ id: "first" }], count: { count: 1, exact: false } });
-    f.holdLeadDetail();
-    const refreshedDetail = f.t.request("thread.get", c => (c.args as { thread_id: string }).thread_id === "lead");
     const refreshedSchedule = f.t.request("schedule.list", c => (c.args as { thread_id: string }).thread_id === "lead");
     const refreshedService = f.t.request("service.list", c => (c.args as { thread_id: string }).thread_id === "lead");
     f.t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
-    expect(await blocked.promise).toMatchObject({ state: "ready", rows: [{ id: "first" }] });
     const reopened = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "refreshed"));
     try {
       f.t.ok((await refreshedSchedule).id, { thread_id: "lead", items: [enabled("refreshed", today), enabled("unknown")] });
       f.t.ok((await refreshedService).id, { thread_id: "lead", items: [] });
-      f.t.ok((await refreshedDetail).id, f.db.details.lead);
       await reopened.promise;
     } finally { reopened.dispose(); }
     await empty.promise;
     await used.promise;
     f.clock.value = clockAt("2026-12-30T12:31:00+09:00");
     await due.promise;
-    const detail = f.t.request("thread.get", c => (c.args as { thread_id: string }).thread_id === "lead");
+    const removed = f.t.request("schedule.list", c => (c.args as { thread_id: string }).thread_id === "lead");
+    const removedService = f.req("service.list");
     f.deleteLead();
     f.t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
-    f.t.ownerError((await detail).id, "thread_not_found");
+    f.t.ok((await removed).id, { thread_id: "lead", items: [] });
+    f.t.ok((await removedService).id, { thread_id: "lead", items: [] });
     expect(await gone.promise).toMatchObject({ threadId: "lead", rows: [] });
-  } finally { empty.dispose(); used.dispose(); shown.dispose(); blocked.dispose(); due.dispose(); gone.dispose(); releaseBadge?.(); f.close(); }
+  } finally { empty.dispose(); used.dispose(); shown.dispose(); due.dispose(); gone.dispose(); releaseBadge?.(); f.close(); }
 });
 
 it("keeps usable usage after a skipped group and a failed continuation; Retry resumes the exact walk", async () => {

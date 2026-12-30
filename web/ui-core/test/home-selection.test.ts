@@ -26,7 +26,7 @@ it("reads before the next Keep after losing both replies and refuses a newly obs
   const saved = vi.fn();
   await owner.write(keep, saved);
   await owner.write(keep, saved);
-  expect(owner.action.value?.result).toEqual({ kind: "refused", reason: "stale", current: kept });
+  expect(owner.action.value?.feedback).toBe("home.choiceChanged");
   expect(owner.choice.value).toEqual(kept);
   expect(write).toHaveBeenCalledTimes(1);
   expect(saved).not.toHaveBeenCalled();
@@ -43,4 +43,22 @@ it("keeps the observed replacement on a stale Reset and only removes it on anoth
   await owner.write({ kind: "reset", revision: kept.revision }, saved);
   expect(owner.choice.value).toEqual(standard);
   expect(saved).toHaveBeenCalledOnce();
+});
+
+
+it("owns the full press while rereading and refuses only its origin if that read fails", async () => {
+  const unavailable = { kind: "refused", reason: "unavailable" } as const;
+  let release!: (v: typeof unavailable) => void;
+  const held = new Promise<typeof unavailable>(resolve => { release = resolve; });
+  const write = vi.fn<HomeClient["write"]>().mockResolvedValueOnce({ kind: "observed", read: unavailable });
+  const owner = new HomeSelection({ write, read: () => held, tryOffer: vi.fn() });
+  await owner.write(keep);
+  const origin = {};
+  const press = owner.write(keep, undefined, origin);
+  expect(owner.action.value).toEqual({ kind: "keep", origin, busy: true });
+  await owner.write(keep, undefined, {});
+  release(unavailable);
+  await press;
+  expect(owner.action.value).toEqual({ kind: "keep", origin, busy: false, feedback: "home.writeRefused" });
+  expect(write).toHaveBeenCalledOnce();
 });

@@ -62,7 +62,7 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const id = thread.value;
     scheduleAttempt.value;
     if (!id) return;
-    const result = untracked(() => data.observeThread(data.threadContext(id)));
+    const result = untracked(() => data.observeThread(data.threadContext(id), true));
     observed.value = result;
     const release = result.ok ? untracked(() => result.value.observeDefinitions()) : undefined;
     return () => {
@@ -104,10 +104,10 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const handle = result?.ok ? result.value : undefined;
     const id = thread.value;
     const detail = handle?.detail.value;
-    const title = detail?.value?.title ?? (id ? data.threadRows.value.get(id)?.title : undefined) ?? undefined;
-    const deleted = missingThread(detail?.error);
+    const title = (id ? data.threadRows.value.get(id)?.title : undefined) ?? detail?.value?.title ?? undefined;
     const resource = handle?.definitions.schedule.value;
-    const error = result?.ok === false ? result.error : detail?.error ?? resource?.error;
+    const error = result?.ok === false ? result.error : resource?.error;
+    const deleted = missingThread(error) || missingThread(detail?.error);
     const rows: ScheduleRow[] = [];
     let partial = false;
     const { now, offsetMinutes } = clock.value;
@@ -123,11 +123,11 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const state = sourceState({ loaded, known: rows.length > 0, complete: !partial, error: deleted ? undefined : error,
       available: !deleted && !!id && ready.value });
     return { kind: "schedule", threadId: id, title, rows, error, state, count: countFromCut({ loaded, complete: !partial }, rows.length),
-      canOpen: !!id && !deleted && ready.value && !!detail?.value && !detail.stale && !!resource?.value && !resource.stale,
-      retryBusy: !!resource?.loading || !!detail?.loading,
+      canOpen: !!id && !deleted && ready.value && !!resource?.value && !resource.stale,
+      retryBusy: !!resource?.loading,
       retry: !deleted && id && readFailed(error) ? () => {
         if (!ready.peek() || observed.peek() !== result || thread.peek() !== id || missingThread(handle?.detail.peek().error)) return;
-        if (handle) handle.retryRead(detail?.error ? "thread" : "schedule");
+        if (handle) handle.retryRead("schedule");
         else scheduleAttempt.value = scheduleAttempt.peek() + 1;
       } : undefined };
   }
