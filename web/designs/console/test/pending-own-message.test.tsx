@@ -442,7 +442,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    expect(win.newer.peek()).toBe(true);
    expect(f.t.calls('history.window')).toHaveLength(windowReads);
   }
-  const tailPaint = painted(() => row(outcome==='accepted' ? 'new-answer' : earlier.node_id) !== null);
+  const tailPaint = painted(() => row(outcome==='accepted' ? 'new-answer' : 'earlier-answer') !== null);
   if (outcome==='scope ended') {
    // Reopening the route is not the restored reading cut; wait for that reader's History before jumping.
    const restored = watch(() => {
