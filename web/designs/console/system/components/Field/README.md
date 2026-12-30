@@ -5,7 +5,7 @@
 - **Why:** The wrapper owns the border and focus outline; the native control keeps its semantics. A visible name and described help or error mean the placeholder is never the label. Design system v2 settles field names on `type-label`.
 - **Source:** [shadcn/ui Field](https://ui.shadcn.com/docs/components/field), [Material 3 Text fields](https://m3.material.io/components/text-fields/overview)
 
-The wrapper owns the only border and background (`inset`, `line-strong`); the input remains transparent and borderless and fills the wrapper. Focus outlines the wrapper, disabled fields are dimmed. The control is `size-control` high (`size-touch` at phone width).
+The wrapper owns the only border and background (`inset`, `line-strong`); the input remains transparent and borderless and fills the wrapper. The placeholder is `muted` on that `inset` ground, from the shared rule in `shared/base.css`; Field adds no placeholder rule of its own. Focus outlines the wrapper, disabled fields are dimmed. The control is `size-control` high (`size-touch` at phone width).
 
 - Without `label`, name the control with `ariaLabel`; the placeholder is only a hint or an example.
 - With `label`, `help` or `error`, the field stacks: the name in `type-label` `fg`, the control, then `help` in `type-caption` `muted` or `error` in `type-caption` `bad`, each `space-4` apart. The name is tied by `for`; help and error by `aria-describedby`. `error` also sets `aria-invalid="true"`, which gives the wrapper the `bad` border and `err-bg` ground.

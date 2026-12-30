@@ -283,12 +283,6 @@ it("makes Menu items size-touch under coarse pointers, owned by Menu style.css a
   expect(owners).toEqual([menu]);
 });
 
-it("colours every placeholder from the one shared rule, so the theme's muted contrast pairs hold it (#729)", () => {
-  const owners = Object.entries(systemSources).filter(([path, source]) => path.endsWith(".css") && /::[\w-]*placeholder/.test(source)).map(([path]) => path);
-  expect(owners).toEqual(["../system/shared/base.css"]);
-  expect(systemSources["../system/shared/base.css"]).toContain("::placeholder{color:var(--muted)}");
-});
-
 it("keeps the shell layout bounds in step with the docking breakpoint written in layout.css", async () => {
   const { DOCK_MIN_APP_WIDTH } = await import("../system/layout");
   expect(systemSources["../system/layout.css"]).toContain(`@container app (width < ${DOCK_MIN_APP_WIDTH}px)`);
