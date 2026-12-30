@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+// What a saved row states of its message relation, on the public Conversation page (Studio issue 727).
+import '@preact/signals';
+import { signal } from '@preact/signals-core';
+import { render } from '../../../test/mounted-render';
+import { act } from 'preact/test-utils';
+import { afterEach, expect, it, vi } from 'vitest';
+import { fixtureModel } from '../../../ui-core/test/fixture';
+import type { Prefs } from '../../../ui-core/src';
+import { DESIGNS } from '../../registry';
+import { App } from '../screens/App';
+
+let host: HTMLElement | undefined, cleanup: (() => void) | undefined;
+afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; cleanup?.(); cleanup = undefined; vi.restoreAllMocks(); });
+
+// happy-dom has no layout: every row is 72 px and in view.
+function layoutConversation() {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('scroll') ? 900 : 0; });
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) { return this.classList.contains('scroll') ? 900 : 0; });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return new DOMRect(0, 0, 400, this.matches('[data-viewport-key], .conversation-height-token') ? 72 : 0);
+  });
+}
+
+const schema = { type: 'object', properties: { food: { type: 'string', title: 'Lunch', oneOf: [{ const: 'pizza', title: 'Pizza' }, { const: 'soba', title: 'Soba' }] } }, required: ['food'] };
+const asker = { kind: 'model', thread_id: 'child' };
+type Row = { id: string; kind: string; text: string; sender: Record<string, unknown>; message: Record<string, unknown> };
+const plainRequest: Row = { id: 'plain', kind: 'user', text: 'Plain request', sender: asker, message: { expect_reply: true } };
+
+async function open(rows: readonly Row[], pending: readonly string[]) {
+  layoutConversation();
+  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: () => true, configure(db) {
+    db.history.lead = rows.map(row => ({ node_id: row.id, kind: row.kind, excerpt: row.text, items: [{ kind: 'text', item_identity: `${row.id}-text`, text: row.text, text_complete: true }], provenance: { sender: row.sender, message: row.message } }));
+    for (const id of pending) db.messages[id] = { message_id: id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' } };
+  } });
+  const page = document.body.appendChild(document.createElement('div'));
+  host = page; cleanup = () => { r.model.dispose(); r.data.stop(); };
+  const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: .1, output: 5 } });
+  await act(async () => { render(<App context={{ model: r.model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => true }} />, page); });
+  const row = (id: string) => page.querySelector(`[data-node="${id}"]`);
+  const caption = (id: string) => row(id)?.querySelector('[data-message-relation]')?.textContent;
+  const t = r.model.t.value;
+  return { row, caption, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
+    stateReads: () => r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id),
+    shows: (check: () => void) => vi.waitFor(async () => { await act(async () => { await Promise.resolve(); }); check(); }) };
+}
+
+it('states a received question with an answer form as the same question without one', async () => {
+  const typed: Row = { id: 'typed', kind: 'user', text: 'Typed request', sender: asker, message: { expect_reply: true, answer_schema: schema } };
+  const page = await open([typed, plainRequest], ['typed', 'plain']);
+  await page.shows(() => {
+    expect(page.caption('typed')).toBe(page.awaiting);
+    expect(page.caption('plain')).toBe(page.awaiting);
+  });
+});
+
+it('states no relation for a question to a person or its answer, and reads no state for them', async () => {
+  // The relations Core returns from tya5/shellboy#813 on; the received request below them is the witness that the state reads ran.
+  const page = await open([
+    { id: 'typed-question', kind: 'assistant', text: 'Which lunch?', sender: asker, message: { expect_reply: true, answer_schema: schema } },
+    { id: 'typed-answer', kind: 'user', text: '{"food":"pizza"}', sender: { kind: 'human' }, message: { expect_reply: false, reply_to: 'typed-question', reply_action: 'accept' } },
+    { id: 'plain-question', kind: 'assistant', text: 'Which room?', sender: asker, message: { expect_reply: true } },
+    { id: 'plain-answer', kind: 'user', text: 'The hall', sender: { kind: 'human' }, message: { expect_reply: false, reply_to: 'plain-question' } },
+    plainRequest,
+  ], ['typed-question', 'plain-question', 'plain']);
+  await page.shows(() => expect(page.caption('plain')).toBe(page.awaiting));
+  for (const [id, text] of [['typed-question', 'Which lunch?'], ['typed-answer', '{"food":"pizza"}'], ['plain-question', 'Which room?'], ['plain-answer', 'The hall']] as const) {
+    expect(page.row(id)?.textContent).toContain(text);
+    expect(page.caption(id)).toBeUndefined();
+  }
+  expect(page.stateReads()).toEqual(['plain']);
+});
+
+it('keeps the reply caption of a Thread that answered a request', async () => {
+  const page = await open([
+    { id: 'request', kind: 'user', text: 'Please check', sender: { kind: 'external_cli' }, message: { expect_reply: true, reply_state: 'replied', reply_node_id: 'reply' } },
+    { id: 'reply', kind: 'user', text: 'Checked', sender: { kind: 'model', thread_id: 'lead' }, message: { expect_reply: false, reply_to: 'request' } },
+  ], []);
+  await page.shows(() => expect(page.caption('reply')).toContain('request'));
+});

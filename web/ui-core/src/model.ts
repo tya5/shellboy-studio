@@ -18,6 +18,7 @@ import { definitionActionReason, transitionDefinitionAction } from "./definition
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
+import { statedRelation } from "../../data/src/message-provenance";
 import { CopyMirror, type SessionCopy } from "../../data/src/session-copy";
 import { localCopyScope, localCopyValues, restoredEntry } from "./reload-copy";
 import { RetainedBodies } from "./history-bodies";
@@ -884,10 +885,11 @@ export class AppModel {
           }
           for (const row of visibleIds ? snapshot?.rows ?? [] : []) {
             const id = row.node_id;
-            if (!id || !visibleIds?.has(id) || row.provenance?.message?.expect_reply !== true) continue;
+            const asked = statedRelation(row);
+            if (!id || !visibleIds?.has(id) || asked?.expect_reply !== true) continue;
             const key = keyOf(id);
             const cached = rows.peek(key);
-            const accepted = acceptedReceivedAsk(row.provenance.message, cached);
+            const accepted = acceptedReceivedAsk(asked, cached);
             pins.add(key);
             if (!accepted || !isTerminalAsk(accepted)) eligible.set(key, id);
             if (accepted && accepted.reply_state !== cached?.fact.reply_state) updates.push([key, accepted]);
