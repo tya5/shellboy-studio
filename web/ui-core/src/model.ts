@@ -446,12 +446,14 @@ export class AppModel {
     } : undefined);
     if (!slot) return legacyError ? refuse(legacyError) : { kind: thread || this.firstThreadPending.value ? "pending" : "empty" } as const;
     const binding = slot.value;
-    const detail = binding.handle.detail.value;
-    if (!tabbed && detail.error?.kind === "owner" && detail.error.code === "thread_not_found") return refuse(detail.error);
     if (tabbed) {
+      const detail = binding.handle.detail.value;
       if (!detail.value) return detail.error ? refuse(detail.error, () => {
         if (binding.handle.detail.peek() === detail && binding.capture(() => true)()) binding.handle.retryRead("thread");
       }) : { kind: "pending" } as const;
+    } else {
+      const missing = binding.missingThread.value;
+      if (missing) return refuse(missing);
     }
     return { kind: "admitted", binding, error: legacyError } as const;
   }
@@ -1367,9 +1369,7 @@ export class AppModel {
         if (this.conversationSurface(id).kind === "admitted") binding.syncHistory();
       }));
       binding.own(effect(() => {
-        if (!this.arrangementState.value) return;
-        const error = handle.detail.value.error;
-        if (error?.kind === "owner" && error.code === "thread_not_found") untracked(() => this.onThreadSetDeleted([id]));
+        if (this.arrangementState.value && binding.missingThread.value) untracked(() => this.onThreadSetDeleted([id]));
       }));
       binding.own(this.observeReceivedAsks(binding));
       binding.own(this.observeOwnHolds(binding));
