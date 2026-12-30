@@ -6,5 +6,6 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--type-body);overflo
 button{font:inherit;color:inherit}
 input{font:inherit;color:inherit}
 textarea{font:inherit;color:inherit}
+::placeholder{color:var(--muted)}
 a{color:var(--accent)}
 :focus-visible{outline:var(--focus-stroke) solid var(--accent);outline-offset:var(--focus-offset)}
