@@ -47,6 +47,9 @@
 .layout-tabs>.panel-pages:not([hidden]),.inspector-region:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:hidden}
 .layout-tabs>.panel-pages>[role=tabpanel]:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:auto}
 .inspector-region[data-stock]:not([hidden]),.inspector-region[data-stock]>.layout-tabs{display:contents}
+/* Panels stacked without tabs keep their own height and the sidebar scrolls (Studio issue 733). */
+.inspector-region:not([data-stock]):not([hidden]){overflow:auto}
+.inspector-region:not([data-stock])>:is(.panel-list-frame,.panel-detail):not([hidden]){flex:none}
 .main-region{display:flex;flex-direction:column;flex:1;min-block-size:0;min-inline-size:0;overflow:auto}
 @container app (width < 900px){
 .layout-horizontal{flex-direction:column}
