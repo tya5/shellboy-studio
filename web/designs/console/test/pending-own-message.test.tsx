@@ -373,11 +373,18 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
  });
  // Just over two windows: the newest window stays unread at the top while the reader is scrolled up (Studio #596).
  const history = Array.from({length:201}, (_, i) => node(`old-${i}`));
- const f = await fixtureConversation({nodes:history});
+ const f = await fixtureConversation({nodes:history, ownerResponds: () => true});
  const host=document.createElement('div');document.body.append(host);
- const mark = async () => { await act(async () => {
-  f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}); await settle(f.t,f.db);
- }); };
+ const witnesses: { dispose(): void }[] = [];
+ const watch = <T,>(select: () => T | undefined) => {
+  const witness = signalArrival(select); witnesses.push(witness); return witness.promise;
+ };
+ const painted = (check: () => boolean) => {
+  const witness = domPublication(host, check); witnesses.push(witness); return witness.promise;
+ };
+ const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
+ const reader = () => f.model.binding.value?.longReader.value;
+ const mark = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
  const save = (...rows: HistoryItem[]) => { f.db.history.lead = [...history,...rows]; f.db.historyRevisions.lead!++; };
  const getRect = HTMLElement.prototype.getBoundingClientRect;
  HTMLElement.prototype.getBoundingClientRect = function(this:HTMLElement) {
@@ -385,36 +392,48 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   return this.matches('.conversation-height-token, [data-viewport-key]') ? new DOMRect(rect.x, rect.y, rect.width, 40) : rect;
  };
  try {
-  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed/>,host); await settle(f.t,f.db); });
+  const initialTail = painted(() => row('old-200') !== null);
+  await act(async () => { render(<FixtureConversation model={f.model} panelCollapsed/>,host); });
+  await initialTail;
   const box=host.querySelector<HTMLElement>('.scroll-frame > .scroll')!;
   const rect=box.getBoundingClientRect();
   box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect=()=>new DOMRect(rect.x, -box.scrollTop, rect.width, rect.height);
   Object.defineProperties(box,{scrollHeight:{value:10000},clientHeight:{value:120}});
-  await act(async () => { box.scrollTop=9880; box.dispatchEvent(new Event('scroll')); await flush(); });
-  await act(async () => {
-   box.dispatchEvent(new WheelEvent('wheel',{deltaY:-800,bubbles:true}));
-   box.scrollTop=1; box.dispatchEvent(new Event('scroll')); await flush();
-  });
-  const win = f.model.binding.peek()?.longReader.peek()!;
+  const scroll = (top: number) => {
+   if (top<box.scrollTop) box.dispatchEvent(new WheelEvent('wheel',{deltaY:-800,bubbles:true}));
+   box.scrollTop=top; box.dispatchEvent(new Event('scroll'));
+  };
+  await act(async () => { scroll(9880); });
+  await act(async () => { scroll(1); });
+  const win = reader()!;
   expect(win.following.peek()).toBe(false);
   expect(host.querySelector('[data-node="old-200"]')).toBeNull();
   const windowReads = f.t.calls('history.window').length;
+  const sending = f.t.request('message.send', frame => (frame.args as { text?: string }).text === 'sent off-screen');
+  const pendingPaint = painted(() => host.querySelector('.conversation-pending-region [data-pending-own-message]')?.textContent?.includes('sent off-screen') === true);
   let sent!:Promise<boolean>;
-  await act(async () => { sent=f.model.send(f.model.binding.peek(), 'sent off-screen'); await flush(); });
-  const call=f.t.calls('message.send').at(-1)!; f.db.answered.add(call.id);
+  await act(async () => { sent=f.model.send(f.model.binding.peek(), 'sent off-screen'); await sending; });
+  await pendingPaint;
+  const call = await sending;
   expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
   expect(host.querySelector('.conversation-pending-region [data-pending-own-message]')?.textContent).toContain('sent off-screen');
   const earlier = node('earlier-answer','assistant_response');
-  save(earlier); await mark();
+  const newer = watch(() => win.newer.value ? true : undefined);
+  save(earlier);
+  await act(async () => { mark(); await newer; });
   expect(pendingOf(f.model)?.operationId).toBe(sentId(call)!);
+  if (outcome==='scope ended') {
+   const leftLead = watch(() => f.model.binding.value?.threadId === 'stream' ? true : undefined);
+   await act(async () => { f.model.navigate({view:'conversation',threadId:'stream'}); await leftLead; });
+  }
   await act(async () => {
-   if (outcome==='scope ended') f.model.navigate({view:'conversation',threadId:'stream'});
    if (outcome==='failed') f.t.ownerError(call.id,'busy');
    else f.t.ok(call.id,{message_id:'accepted-node',thread_id:'lead'});
-   expect(await sent).toBe(outcome!=='failed'); await settle(f.t,f.db);
+   expect(await sent).toBe(outcome!=='failed');
   });
   if (outcome==='accepted') {
-   save(earlier,node('accepted-node','user',sentId(call)!),node('new-answer','assistant_response')); await mark();
+   save(earlier,node('accepted-node','user',sentId(call)!),node('new-answer','assistant_response'));
+   await act(async () => { mark(); });
    expect(win.following.peek()).toBe(false);
    expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
    expect(host.querySelector('[data-node="accepted-node"]')).toBeNull();
@@ -423,37 +442,47 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    expect(win.newer.peek()).toBe(true);
    expect(f.t.calls('history.window')).toHaveLength(windowReads);
   }
-  if (outcome==='scope ended') await act(async () => {
-   f.model.openThread('lead');
-   await settle(f.t,f.db);
-   expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
-   f.model.binding.peek()?.longReader.peek()?.jumpToEnd();
-   await settle(f.t,f.db);
-  });
-  else {
-   const scroll = async (top: number) => act(async () => {
-    if (top<box.scrollTop) box.dispatchEvent(new WheelEvent('wheel',{deltaY:-800,bubbles:true}));
-    box.scrollTop=top; box.dispatchEvent(new Event('scroll')); await flush();
+  const tailPaint = painted(() => row(outcome==='accepted' ? 'new-answer' : earlier.node_id) !== null);
+  if (outcome==='scope ended') {
+   // Reopening the route is not the restored reading cut; wait for that reader's History before jumping.
+   const restored = watch(() => {
+    const current = reader();
+    return f.model.binding.value?.threadId === 'lead' && current && current !== win
+     && current.acceptedView.current.rows.length > 0 ? current : undefined;
    });
-   await scroll(9880);
+   await act(async () => { f.model.openThread('lead'); await restored; });
+   const reopened = await restored;
+   expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
+   await act(async () => { reopened.jumpToEnd(); });
+  } else {
+   const followRead = () => f.t.request('history.window', call => (call.args as HistoryWindowArgs).thread_id === 'lead');
    if (outcome==='accepted') {
-    const held=f.t.calls('history.window').at(-1)!;
+    const first = followRead();
+    await act(async () => { scroll(9880); await first; });
+    const held = await first;
     expect(f.t.calls('history.window')).toHaveLength(windowReads+1);
-    f.db.answered.add(held.id);
-    await scroll(1);
+    await act(async () => { scroll(1); });
     expect(win.following.peek()).toBe(false);
+    expect(f.t.wasCanceled(held.id)).toBe(true);
     expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
-    await scroll(9880);
+    const next = followRead();
+    await act(async () => { scroll(9880); await next; });
     expect(f.t.calls('history.window')).toHaveLength(windowReads+2);
     const obsolete=f.db.answer(held);
     if (!obsolete.ok) throw new Error('Expected a saved tail for the cancelled read');
-    await act(async () => { f.t.ok(held.id,obsolete.result); await flush(); });
+    await act(async () => { f.t.ok(held.id,obsolete.result); });
     expect(win.newer.peek()).toBe(true);
     expect(f.model.acceptedSends.peek()).toMatchObject([{operationId:sentId(call)!}]);
+    const current = await next;
+    const answer = f.db.answer(current);
+    if (!answer.ok) throw new Error('Expected a saved tail for the current read');
+    await act(async () => { f.t.ok(current.id, answer.result); });
+   } else {
+    await act(async () => { scroll(9880); });
    }
-   await act(async () => { await settle(f.t,f.db); });
-   expect(win.newer.peek()).toBe(false);
   }
+  await tailPaint;
+  if (outcome!=='scope ended') expect(win.newer.peek()).toBe(false);
   expect(f.model.acceptedSends.peek()).toEqual([]);
   const tail = [...host.querySelectorAll<HTMLElement>('[data-node]')].map(row=>row.dataset.node).filter(id=>id==='earlier-answer'||id==='accepted-node'||id==='new-answer');
   expect(tail).toEqual(outcome==='accepted' ? ['earlier-answer','accepted-node','new-answer'] : ['earlier-answer']);
@@ -461,7 +490,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
   if (outcome==='failed') expect(pendingOf(f.model)).toMatchObject({state:'refused',text:'sent off-screen'});
   else expect(pendingOf(f.model)).toBeUndefined();
   expect(f.t.calls('message.send')).toHaveLength(1);
- } finally { HTMLElement.prototype.getBoundingClientRect=getRect; render(null,host);host.remove();f.model.dispose();f.data.stop(); }
+ } finally { for (const witness of witnesses) witness.dispose(); HTMLElement.prototype.getBoundingClientRect=getRect; render(null,host);host.remove();f.model.dispose();f.data.stop(); }
 });
 
 it('a refused send keeps its own row while the next send uses the composer',async()=>{
