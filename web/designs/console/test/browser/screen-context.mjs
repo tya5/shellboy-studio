@@ -139,11 +139,12 @@ try {
   const ready = await screenAfter(`witness.answer(${newRead}, 'hold', 'New owner')`, 'ready', 'hold');
   assert.equal(ready.document, newFrame.document);
   assert.equal(ready.screen.title, 'Replacement review');
+  const survivor = await evaluate('witness.sample(true)');
+  assert.equal(survivor.document, ready.document);
+  assert.deepEqual(survivor.screen, ready.screen);
+  await dom(`document.querySelector('section[aria-label="screen-demo"] [role="status"]')?.textContent === 'This App could not open in the layout.'`);
+
   assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
   await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
-  const [survivor] = await evaluate(`Promise.all([
-    witness.sample(true), witness.visible(event => event.scriptError === true, witness.events.length)
-  ])`);
-  assert.deepEqual(survivor.screen, { state: 'none' });
-  console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, own page, and throwing subscriber passed.');
+  console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, placed App unavailability after a listener throws, and own page passed.');
 } finally { if (browser) await browser.close(); await server.close(); }
