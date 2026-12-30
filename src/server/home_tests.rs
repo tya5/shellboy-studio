@@ -505,7 +505,7 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
     fs::write(homes.join("large.json"), vec![b' '; 4097]).unwrap();
     fs::create_dir(homes.join("folder.json")).unwrap();
     let app = local(&root, false);
-    let read = |path| {
+    let read = |path: &str| {
         app.clone().oneshot(
             Request::get(path)
                 .header(header::HOST, "127.0.0.1:8751")
