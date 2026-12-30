@@ -89,7 +89,7 @@ operation. To read more, pass the reported `thread_id` to the existing Thread AP
 ```html
 <p id="conversation"></p>
 <script>
-const stop = shellboy.screen.onChange(screen => {
+shellboy.screen.onChange(screen => {
   const row = document.querySelector("#conversation");
   if (screen.state !== "ready") {
     row.textContent = screen.state === "opening" ? "Opening conversation..." : "No conversation available";
@@ -99,7 +99,6 @@ const stop = shellboy.screen.onChange(screen => {
   const questions = awaiting ? `${awaiting.count}${awaiting.exact ? "" : "+"}` : undefined;
   row.textContent = [screen.title, screen.attention ?? screen.status, questions].filter(value => value !== undefined).join(" / ");
 });
-window.addEventListener("pagehide", stop, { once: true });
 </script>
 ```
 
