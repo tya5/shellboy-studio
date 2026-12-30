@@ -1,4 +1,5 @@
 import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
+import { layoutRefusalWords } from "../../../ui-core/src/layout-words";
 import { conversationArrangementMenu } from "./conversation-arrangement-menu";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
@@ -354,7 +355,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     onQuit={quit} />;
   const rejection = context.layoutFiles?.rejection.value;
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>}>
-    {t("layout.rejected", { reason: t(`layout.reason.${rejection}`) })}
+    {t("layout.rejected", { reason: layoutRefusalWords(t, rejection) })}
   </Notice>;
   if (ended) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 

@@ -62,6 +62,13 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     await act(() => apply(unsupported));
     expect(tabNames()).toEqual(defaultTabs);
     expect(searchPrecedesThreads()).toBe(true);
+    // The notice names the entry and the field.
+    const unnamed = {part: "app", name: "monitor", threadId: "lead", height: "compact"};
+    await act(() => apply({...custom, regions: {...custom.regions, footer: [...custom.regions.footer, unnamed]}}));
+    const notice = host.querySelector('[role="status"]')!.textContent;
+    expect(notice).toContain("regions.footer[1]");
+    expect(notice).toContain('"params"');
+    await act(() => apply(unsupported));
     const reset = resetInStatus();
     expect(reset).toBeDefined();
     act(() => reset!.click());
@@ -84,9 +91,20 @@ it("admits one tab group per path while allowing tabs and stacks to compose", ()
     ...defaultLayout.regions,
     rightSidebar: [{container: outer, children: [...parts, {container: inner, children: [app]}]}],
   }}));
-  expect(admit("tabs", "tabs")).toEqual({ok: false, reason: "unsupported"});
+  expect(admit("tabs", "tabs")).toEqual({ok: false, rejection: {reason: "entry", at: "regions.rightSidebar[0].children[4].container", problem: {kind: "container", container: "tabs"}}});
   expect(admit("horizontal", "tabs").ok).toBe(true);
   expect(admit("tabs", "vertical").ok).toBe(true);
+});
+
+it.each([
+  [{rightSidebar: defaultLayout.regions.rightSidebar.slice(1)}, "regions.rightSidebar", {kind: "missingPart"}],
+  [{main: [...defaultLayout.regions.main, {part: "thread"}]}, "regions.main[1].part", {kind: "value", values: ["route-content", "app"]}],
+  [{header: [...defaultLayout.regions.header, ...defaultLayout.regions.header]}, "regions.header[1]", {kind: "duplicatePart", part: "route-header"}],
+  [{header: []}, "regions.header", {kind: "missingPart", part: "route-header"}],
+  [{footer: [{part: "app", name: "monitor", threadId: "lead", params: {}, height: "compact"}]}, "regions.footer[0].part", {kind: "value", values: ["connection-status"]}],
+])("names where an arrangement is not admitted %j", (regions, at, problem) => {
+  expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...defaultLayout.regions, ...regions}})))
+    .toMatchObject({ok: false, rejection: {reason: "entry", at, problem}});
 });
 
 it("admits a valid layout containing three Apps", () => {
@@ -234,7 +252,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   };
   expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...regions,
     main: [...regions.main, {part: "route-content"}],
-  }}))).toEqual({ok: false, reason: "unsupported"});
+  }}))).toEqual({ok: false, rejection: {reason: "entry", at: "regions.main[1]", problem: {kind: "duplicatePart", part: "route-content"}}});
   const revision = "b".repeat(64);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({version: 1, regions}), {headers: {etag: `"${revision}"`}})));
   try {

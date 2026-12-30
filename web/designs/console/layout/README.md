@@ -20,7 +20,10 @@ read and validated again on each browser load. There is no editor or watcher.
 - A document is limited to 32 KiB of UTF-8, 64 nodes and two levels of containers.
   Invalid or unsupported documents are rejected as a whole before rendering.
   Studio displays a localized reason above the shell and uses the bundled
-  default. A valid document with an unavailable App renders a notice only in that slot. **Use default design** clears just the layout preference, from that
+  default. The first wrong entry is named by its path and field
+  (`regions.main[1].params`), in the words of VS Code's JSON diagnostics (#732);
+  the shape check (`ui-core/src/layout.ts`) and this directory's arrangement check
+  return the same `LayoutRejection`, and `ui-core/src/layout-words.ts` words it. A valid document with an unavailable App renders a notice only in that slot. **Use default design** clears just the layout preference, from that
   banner or Settings > Appearance; it does not reset theme or widths.
 
 Precedents: [VS Code named views](https://code.visualstudio.com/docs/configure/custom-layout)

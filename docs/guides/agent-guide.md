@@ -29,6 +29,25 @@ conversations or API credentials into app files, logs, screenshots or Git.
 Studio talks to Core; apps must use their documented APIs,
 not the Core database or data-directory internals.
 
+## When the person asks for a screen
+
+Unless the person asks for something else, a request for "a screen" ends in a
+Studio App that is registered and linked in your reply: write a folder with
+`index.html`, register it with `shellboy artifact add`, and put its
+`shellboy-app:` link in the reply (see
+[Show a page to the person](#show-a-page-to-the-person)). A loose HTML file, or a
+web server that the person has to start, is not that screen. Registering an App
+records an artifact of your Thread. It does not change the Studio or Shellboy
+configuration, so register it also when you are asked to leave the configuration
+alone.
+
+The link opens the App on its own page, at full size. Studio cannot keep an App at
+full size beside the conversation: a layout places an App in a slot of a fixed
+height, `compact` 112px or `regular` 168px, and themes cannot change it. When the
+person asks for the screen beside the conversation, tell them this, and write a
+layout only if a strip of that height is what they want. Do not call that strip a
+side-by-side view.
+
 ## Write a Studio theme
 
 Write `$SHELLBOY_DATA_DIR/studio/themes/<name>.json` (lowercase letters, digits
@@ -235,8 +254,22 @@ In `result.items`, match the App folder in `latest.uri`. Use that item's
 Neither the App title nor the folder basename is the artifact ID. If
 `result.next_cursor` is present, run the same command with `--cursor` and
 that value to see the next page. A partial list does not prove an App is missing.
-Use only declared string launch values in `params`, and `compact` or `regular`
-for `height`.
+
+An App entry has exactly these five fields, all required:
+
+| Field | Value |
+| --- | --- |
+| `part` | `"app"` |
+| `name` | The App's `artifact_id`. |
+| `threadId` | The same item's `thread_id`. |
+| `params` | An object of the string launch values the App declares; `{}` when it declares none. |
+| `height` | `"compact"` (112px) or `"regular"` (168px). |
+
+Every other part has only `part`, and a container has only `container` and
+`children`. One wrong entry refuses the whole file, and the notice the person sees
+names that entry and field. Nothing checks a layout file before the person selects
+it: compare each entry with this section, and if Studio refuses the file, ask for
+the text of the notice.
 
 A missing App or a mismatched owning Thread leaves the layout in place. When
 Studio attempts the launch, the slot reports that the App could not open; it

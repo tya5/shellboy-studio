@@ -11,7 +11,7 @@ A borderless, tinted line for a message in the region that owns it: connection t
 
 Do not insert a banner into the mounted Console for a managed Core outage. Keep connection status in the existing App footer and startup stage details in Core Settings.
 
-`banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
+`banner` renders the application banner: a full-bleed row with no corners, `wait-bg` ground (the `wait` tone unless another is given), `space-4` × `space-12` padding, `type-caption` in `font-sans` and `fg`, the icon in `wait`. Place it as the first child of `.app`, above `.shell`, so the layout reserves its height; never overlay it. It holds one sentence in the UI language and at most one text link to the setting or guide that explains it, and no bordered button. The link or action keeps the width of its label; a long sentence wraps beside it. It is `role="status"` (a static condition). The bridge supplies the fact; the design draws it.
 
 ## Placement
 
@@ -22,7 +22,7 @@ A trailing Dismiss icon sits at the inline end of the message's first line, its 
 Styles: style.css in this directory
 
 For a rejected Console layout (#435), show the bounded rejection reason above
-all configurable regions. This client-owned banner can offer a single ghost
+all configurable regions; a refused entry is named by its path and field (#732). This client-owned banner can offer a single ghost
 Button for **Use default design** because clearing the layout is an in-place
 recovery action, not navigation. Do not use it to edit or preview a layout.
 

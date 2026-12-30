@@ -19,37 +19,37 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     const request = read = new AbortController();
     busy.value = true;
     let next: ConsoleLayout | undefined;
-    let reason: LayoutRejection | undefined;
+    let refusal: LayoutRejection | undefined;
     try {
-      if (revision === null || !isCustomThemeId(id)) reason = "read";
+      if (revision === null || !isCustomThemeId(id)) refusal = {reason: "read"};
       else {
         const response = await fetch(`/layout-files/${id}`, {cache: "no-store", signal: request.signal});
-        if (response.status === 413) reason = "size";
-        else if (!response.ok) reason = "read";
-        else if (revision !== undefined && response.headers.get("etag") !== `"${revision}"`) reason = "changed";
+        if (response.status === 413) refusal = {reason: "size"};
+        else if (!response.ok) refusal = {reason: "read"};
+        else if (revision !== undefined && response.headers.get("etag") !== `"${revision}"`) refusal = {reason: "changed"};
         else {
           const bytes = await response.arrayBuffer();
-          if (bytes.byteLength > MAX_LAYOUT_BYTES) reason = "size";
+          if (bytes.byteLength > MAX_LAYOUT_BYTES) refusal = {reason: "size"};
           else {
             let decoded: string | undefined;
             try { decoded = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
-            catch { reason = "json"; }
+            catch { refusal = {reason: "json"}; }
             if (decoded !== undefined) {
               const result = await admit(decoded);
               if (result.ok) next = result.layout;
-              else reason = result.reason;
+              else refusal = result.rejection;
             }
           }
         }
       }
-    } catch { reason = "read"; }
+    } catch { refusal = {reason: "read"}; }
     if (read !== request) return;
     read = undefined;
     batch(() => {
       arrangement.value = next;
-      rejection.value = reason;
-      selected.value = reason ? undefined : id;
-      if (remember) persist(reason ? undefined : id);
+      rejection.value = refusal;
+      selected.value = refusal ? undefined : id;
+      if (remember) persist(refusal ? undefined : id);
       busy.value = false;
     });
   }
