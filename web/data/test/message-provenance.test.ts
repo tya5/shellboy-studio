@@ -15,10 +15,12 @@ it.each([null,{}, {expect_reply:0},{expect_reply:false,reply_to:null},{expect_re
 it('leaves out a key it does not know, of any size, and keeps the known ones',()=>{
  expect(admitMessageProvenance({expect_reply:false,reply_to:'request',future:'x'.repeat(4096)},'self')).toEqual({expect_reply:false,reply_to:'request'});
 });
-it.each([4096,4097])('bounds a relation with its answer schema as Core does: %i bytes',length=>{
- const value={expect_reply:true,answer_schema:{title:''}};
- value.answer_schema.title='x'.repeat(length-JSON.stringify(value).length);
- expect(admitMessageProvenance(value,'self')).toEqual(length<=4096?value:undefined);
+it('keeps the relation of a form within Core\'s limits whose numbers grow when written again',()=>{
+ const fields=Array.from({length:32},(_,i)=>`"f${i}":{"type":"number","title":"${'x'.repeat(28)}","minimum":-1e20,"maximum":1e20}`).join(',');
+ const schema=`{"type":"object","properties":{${fields}}}`;
+ const value=JSON.parse(`{"expect_reply":true,"answer_schema":${schema}}`);
+ expect(schema.length).toBeLessThanOrEqual(3072);expect(JSON.stringify(value).length).toBeGreaterThan(4096);
+ expect(admitMessageProvenance(value,'self')).toEqual(value);
 });
 
 import {admitNotificationDescriptor} from '../src/message-provenance';

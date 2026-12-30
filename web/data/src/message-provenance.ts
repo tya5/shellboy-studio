@@ -1,4 +1,4 @@
-import type {AttemptId, HistoryItem, MessageProvenance, NotificationDescriptor, SavedOutputLimit} from './protocol';
+import type {AttemptId, HistoryItem, MessageProvenance, NotificationDescriptor, ReceivedAsk, SavedOutputLimit} from './protocol';
 const bytes=new TextEncoder();
 export function admitInputOperationId(value:unknown):value is string {
  return typeof value==='string'&&value.length>0&&bytes.encode(value).length<=1024;
@@ -18,13 +18,14 @@ export function validHistoryProvenance(value:unknown, kind:unknown):boolean{
  return !Object.hasOwn(value,'client_operation_id') || (kind==='user' && typeof value.client_operation_id==='string' && value.client_operation_id.length>0);
 }
 const RELATION_KEYS=['expect_reply','reply_to','reply_state','reply_node_id','answer_schema'];
-/** Core's bound of one relation, its answer schema included (`message_budget.rs`). */
-const MAX_RELATION_BYTES=4096;
-/** Optional metadata rejection cannot reject independent sender or body facts. A key Studio does not know is left out; it does not discard the known ones. */
+/**
+ * Optional metadata rejection cannot reject independent sender or body facts. A key Studio does not know is left out; it does
+ * not discard the known ones. Every base field is bounded by its own check; Core bounds the answer schema on the wire
+ * (`message_budget.rs`), and its size never decides about the base relation.
+ */
 export function admitMessageProvenance(input:unknown,nodeId:unknown):MessageProvenance|undefined{
  if(!object(input))return;
  const value=Object.fromEntries(RELATION_KEYS.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]));
- if(bytes.encode(JSON.stringify(value)).length>MAX_RELATION_BYTES)return;
  const id=(v:unknown)=>typeof v==='string'&&v.length>0&&bytes.encode(v).length<=256&&v!==nodeId;
  const absent=(key:string)=>!Object.hasOwn(value,key);
  if(value.expect_reply===false){
@@ -38,6 +39,12 @@ export function admitMessageProvenance(input:unknown,nodeId:unknown):MessageProv
   if(value.reply_state==='replied'&&id(value.reply_node_id))return {...asked,reply_state:'replied',reply_node_id:value.reply_node_id as string};
   if(['pending','awaiting_own_ask','ignored','cancelled'].includes(value.reply_state as string)&&absent('reply_node_id'))return {...asked,reply_state:value.reply_state as 'pending'|'awaiting_own_ask'|'ignored'|'cancelled'};
  }
+}
+/** The reply state of a request, without its answer schema: what a receipt states and its cache charges. */
+export function receivedAskFact(ask:Extract<MessageProvenance,{reply_state:string}>):ReceivedAsk{
+ return ask.reply_state==='replied'
+  ?{expect_reply:true,reply_state:ask.reply_state,reply_node_id:ask.reply_node_id}
+  :{expect_reply:true,reply_state:ask.reply_state};
 }
 /**
  * The relation a saved row states in a caption, and reads the reply state for. A question to a person (Core saves it as an

@@ -18,7 +18,7 @@ import { definitionActionReason, transitionDefinitionAction } from "./definition
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import type { MessageHeldBy, MessageProvenance, MessageSendArgs, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
-import { statedRelation } from "../../data/src/message-provenance";
+import { receivedAskFact, statedRelation } from "../../data/src/message-provenance";
 import { CopyMirror, type SessionCopy } from "../../data/src/session-copy";
 import { localCopyScope, localCopyValues, restoredEntry } from "./reload-copy";
 import { RetainedBodies } from "./history-bodies";
@@ -180,9 +180,10 @@ function acceptedReceivedAsk(history: MessageProvenance | undefined, cached: Ret
   if (!history.expect_reply) return undefined;
   // A History request marker alone is not an observed receipt state.
   if (history.reply_state === undefined) return cached?.fact;
-  if (!cached) return history;
+  const saved = receivedAskFact(history);
+  if (!cached) return saved;
   if (isTerminalAsk(cached.fact)) return cached.fact;
-  return isTerminalAsk(history) || !cached.exact ? history : cached.fact;
+  return isTerminalAsk(saved) || !cached.exact ? saved : cached.fact;
 }
 
 function retainedReceivedAskBytes(key: string, row: RetainedReceivedAsk): number {

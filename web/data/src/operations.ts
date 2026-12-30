@@ -10,7 +10,7 @@ import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
 import { recordFilters, validPageFacts, type ArtifactScopeFilter, type MessageListFilters, type NameListFilters, type ShellListFilters, type StatusFilters, type ThreadListFilters, type ThreadScopeFilter } from "./record-pages";
 import {HistoryWindowInput} from './history-input';
 import {decodeHistoryWindow} from './history-decoder';
-import {admitMessageProvenance,sanitizeMessageRelation,validHistoryProvenance} from './message-provenance';
+import {admitMessageProvenance,receivedAskFact,sanitizeMessageRelation,validHistoryProvenance} from './message-provenance';
 import {captureDecode,InputCaptureError} from './immutable-input';
 // Typed operations: the UX boundary for requests. Stateless wrappers over `Link.call`;
 // they never touch the store (saved facts change only by re-reading after a hint).
@@ -575,7 +575,7 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
     message_id, thread_id, delivery_status,
     ...(typeof value.named_recipient === "string" ? { named_recipient: value.named_recipient } : {}),
     held_by: held_by as MessageDetails["held_by"],
-    receivedAsk: relation?.expect_reply && relation.reply_state !== undefined ? relation : undefined,
+    receivedAsk: relation?.expect_reply && relation.reply_state !== undefined ? receivedAskFact(relation) : undefined,
   } };
 };
 
