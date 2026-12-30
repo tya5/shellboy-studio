@@ -385,6 +385,10 @@ const bubbleDescription = "Roster reconciliation for the spring workshop partici
 const bubbleExcerpt = "python roster.py";
 const bubbleCommand = "python roster.py --include staff\npython verify.py";
 
+function bubbleNode(i: number, ownerCut: boolean, description = bubbleDescription) {
+  return { node_id: `bubble-${i}`, kind: "assistant_response", items: [{ kind: "tool_call", item_identity: `call-${i}`, execution_ids: [`bubble-${i}`] }], executions: [{ execution_id: `bubble-${i}`, kind: "shell", state: "exited", description, command_excerpt: bubbleExcerpt, command_truncated: ownerCut }] };
+}
+
 async function bubbleFixture(ownerCut: boolean, titleCut: boolean, commandCut: boolean, count = 1) {
   const matches = Element.prototype.matches;
   vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
@@ -392,7 +396,7 @@ async function bubbleFixture(ownerCut: boolean, titleCut: boolean, commandCut: b
   });
   cleanup = () => { vi.restoreAllMocks(); vi.useRealTimers(); };
   const r = await fixtureModel({ ownerResponds: call => call.command !== "shell.get", configure(db) {
-    db.history.lead = Array.from({ length: count }, (_, i) => ({ node_id: `bubble-${i}`, kind: "assistant_response", items: [{ kind: "tool_call", item_identity: `call-${i}`, execution_ids: [`bubble-${i}`] }], executions: [{ execution_id: `bubble-${i}`, kind: "shell", state: "exited", description: bubbleDescription, command_excerpt: bubbleExcerpt, command_truncated: ownerCut }] }));
+    db.history.lead = Array.from({ length: count }, (_, i) => bubbleNode(i, ownerCut));
   } });
   const host = document.body.appendChild(document.createElement("div"));
   cleanup = () => { render(null, host); host.remove(); r.model.dispose(); r.data.stop(); vi.restoreAllMocks(); vi.useRealTimers(); };
@@ -506,8 +510,7 @@ it("discards old tooltip words when the description changes during the command r
   pointAtTool(r.row); restOnTool();
   const read = await requested;
   const replacement = "Updated workshop roster and attendance reconciliation";
-  const item = r.db.history.lead![0]!;
-  r.db.history.lead = [{ ...item, executions: item.executions?.map(execution => ({ ...execution, description: replacement })) }];
+  r.db.history.lead = [bubbleNode(0, true, replacement)];
   r.db.historyRevisions.lead = 2;
   const title = () => r.row.querySelector("[data-row-title]")?.textContent;
   const updated = domPublication(r.host, () => title() === replacement);
