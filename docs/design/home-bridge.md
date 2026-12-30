@@ -1,6 +1,6 @@
 # Home bridge contract (#720)
 
-Home proposals are inert UTF-8 JSON in `studio/homes/<slug>.json`. A slug
+Home proposals are inert UTF-8 JSON (without a BOM) in `studio/homes/<slug>.json`. A slug
 matches `[a-z0-9][a-z0-9-]{0,31}`. A profile is at most 4096 bytes and has
 exactly `version` (integer `1`), `title` (one nonempty, trimmed line of up to
 64 Unicode scalars, without controls or bidi formatting) and `sources` (one to
