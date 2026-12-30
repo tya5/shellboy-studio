@@ -44,15 +44,8 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
   useLayoutEffect(() => {
     const list = lane.current;
     if (!list) return;
-    const reveal = () => {
-      const active = list.querySelector<HTMLElement>("[data-selected=true]");
-      if (active) revealDocumentTab(list, active);
-    };
-    reveal();
-    const observer = new ResizeObserver(reveal);
-    observer.observe(list);
-    for (const face of list.children) observer.observe(face);
-    return () => observer.disconnect();
+    const active = list.querySelector<HTMLElement>("[data-selected=true]");
+    if (active) revealDocumentTab(list, active);
   }, [selected, order]);
   return <div class="document-tabs" data-current-strip={currentStrip}>
     <div class="document-tab-lane" ref={lane} role="tablist" aria-current={currentStrip || undefined} data-document-tab-lane aria-label={label} onKeyDown={event => {

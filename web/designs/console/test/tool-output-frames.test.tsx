@@ -538,7 +538,7 @@ it("reads the open command from the replacement owner without waiting for the ol
   const replacement = r.t.request("shell.get", call => call.id !== read.id &&
     (call.args as { execution_id?: string }).execution_id === "bubble-0");
   await act(async () => {
-    r.t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id: "i2", protocol_version: 5, operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+    replaceCommandOwner(r.t);
   });
   const reread = await replacement;
   const published = domPublication(r.host, () => slot.querySelector("code")?.textContent === bubbleCommand);
@@ -547,5 +547,34 @@ it("reads the open command from the replacement owner without waiting for the ol
     await published.promise;
     await act(async () => { r.t.ok(read.id, { execution_id: "bubble-0", thread_id: "lead", command: "old owner command" }); });
     expect(slot.querySelector("code")?.textContent).toBe(bubbleCommand);
+  } finally { published.dispose(); }
+});
+
+function replaceCommandOwner(t: Awaited<ReturnType<typeof bubbleFixture>>["t"]) {
+  t.push({ t: "hello", data_dir: "/temp/owner-a", enrolled_owner: null, bridge_version: "test", owner: { state: "connected", info: { instance_id: "i2", protocol_version: 5, operation_epoch: "epoch-2", capabilities: ["history.window"] } } });
+}
+
+it("replaces a visible command bubble when the owner changes without moving the pointer", async () => {
+  const r = await bubbleFixture(true, false, false);
+  const requested = r.commandRead();
+  pointAtTool(r.row); restOnTool();
+  const read = await requested;
+  const first = domPublication(r.host, () => r.bubble()?.querySelector("code")?.textContent === bubbleCommand);
+  try {
+    await act(async () => { r.answer(read.id); });
+    await first.promise;
+  } finally { first.dispose(); }
+  const replacement = r.t.request("shell.get", call => call.id !== read.id &&
+    (call.args as { execution_id?: string }).execution_id === "bubble-0");
+  await act(async () => { replaceCommandOwner(r.t); });
+  expect(r.bubble()).toBeNull();
+  expect(r.row.querySelector(".tooltip-bubble")?.textContent).toBe("");
+  restOnTool();
+  const reread = await replacement;
+  const command = "python roster.py --staff-only";
+  const published = domPublication(r.host, () => r.bubble()?.querySelector("code")?.textContent === command);
+  try {
+    await act(async () => { r.t.ok(reread.id, { execution_id: "bubble-0", thread_id: "lead", command }); });
+    await published.promise;
   } finally { published.dispose(); }
 });

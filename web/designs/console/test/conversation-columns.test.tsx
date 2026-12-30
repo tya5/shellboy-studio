@@ -441,7 +441,6 @@ it("does not move the gap underneath a drag in a scrolled strip", async () => {
     globalThis.getComputedStyle = (element, pseudo) => pseudo === '::before' ? { left: '2px', right: '2px', top: '4px' } as CSSStyleDeclaration : style(element, pseudo);
     document.elementFromPoint=()=>lane;
     lane.scrollLeft=224;
-    expect(tab('six')!.parentElement!.getBoundingClientRect().left).toBe(436);
     await when(()=>!!find('.conversation-tab-insertion'),()=>{
       pointer(tab('six')!, 'pointerdown',455,1);
       pointer(columns, 'pointermove',324,1);

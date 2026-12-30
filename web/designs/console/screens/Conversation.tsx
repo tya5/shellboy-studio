@@ -762,7 +762,7 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const commandPending = needCommand && readable && !!threadContext && !settled;
   const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && (!open || candidate.trim() !== command.trim()))?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
-  return <HistoryWork toolBubble={{ command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
+  return <HistoryWork toolBubble={{ commandLifetime: owner, command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if (binding && next !== open) binding.toolStepChoices.value = new Map(binding.toolStepChoices.peek()).set(step.executionId, next);
   }}>
     {open ? <div class="shell-step-content">
