@@ -46,8 +46,11 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     return token.type === "text" || token.type === "code_inline" ? token.content : "";
   }).join("");
   md.core.ruler.push("home_destinations", state => {
-    const offer = state.env.takeOffer && homeOffer(state.src, state.tokens);
-    if (offer) { state.tokens.splice(-3); state.env.takeOffer(offer); }
+    const { takeOffer } = state.env;
+    if (typeof takeOffer === "function") {
+      const offer = homeOffer(state.src, state.tokens);
+      if (offer) { state.tokens.splice(-3); takeOffer(offer); }
+    }
     for (const block of state.tokens) {
       const inline = block.children;
       if (!inline) continue;
