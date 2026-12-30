@@ -80,9 +80,9 @@ In a local Zed project, choose **Shellboy** as the external agent. Studio does n
 
 ### See what a Thread is doing
 
-Open **Thread panel > Work**. **Running work + held input** shows active work. **Direct children** shows the immediate child Threads. Check pending deliveries and recent shells here without leaving the conversation. A shell’s row opens its details; **Foreground** means the Turn is waiting on it, while **Background** runs independently. Open **Thread > Automation** for **Schedules** and **Services**; these are saved definitions, not the running shell list. Core allows at most 64 schedules and services combined per Thread. On a phone open the **Thread panel** sheet and select the **Work** tab. Open a row for timing, command, **Working folder**, and latest output, then go Back to **Work**. A schedule row shows its next run and whether it is **On** or **Off**. In its details, **Last skipped run** shows when Core last skipped an occurrence because the previous run was still active. **Notify on skipped runs** is the saved setting for sending a message to this Thread when an occurrence is skipped. It is separate from the latest execution result. Schedule and service details also show **End reason** when Core recorded one. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. A named service shows its saved name. Use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
+Open **Thread panel > Work**. **Running** shows active work. **Direct children** shows the immediate child Threads. Check pending deliveries and recent shells here without leaving the conversation. A shell’s row opens its details; **Foreground** means the Turn is waiting on it, while **Background** runs independently. Open **Thread** for **Schedules** and **Services**; these are saved definitions, not the running shell list. Core allows at most 64 schedules and services combined per Thread. On a phone open the **Thread panel** sheet and select the **Work** tab. Open a row for timing, command, **Working folder**, and latest output, then select **Work** to go back. A schedule row shows its next run and whether it is **On** or **Off**. In its details, **Last skipped run** shows when Core last skipped an occurrence because the previous run was still active. **Notify on skipped runs** is the saved setting for sending a message to this Thread when an occurrence is skipped. It is separate from the latest execution result. Schedule and service details also show **End reason** when Core recorded one. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. A named service shows its saved name. Use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
 
-Context commands are experimental. The **Context commands** group is also under **Thread > Automation**, including in the phone sheet. The card appears when Studio has accepted saved commands; an absent card during an incomplete read does not confirm that there are none. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
+Context commands are experimental. The **Context commands** group is also under **Thread**, including in the phone sheet. The card appears when Studio has accepted saved commands; an absent card during an incomplete read does not confirm that there are none. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
 ## Connect a model
 
@@ -99,7 +99,7 @@ The v2 interface uses consistent headings, links, action buttons, and loading an
 - Open **Inbox** to see pending requests grouped by name: **You** appears first when present, then other recipients by name. Choose **Show more questions** within a group or **Show more recipients** below the groups. A count with `+` is a lower bound. Open a request to see **From → To**: a Thread title links to its conversation when available; a named recipient is plain text. Answer requests for **You** here; other groups are read-only. For running work, open the Thread’s **Work** panel.
 - In the asking Thread, History shows a saved notice when an asked Thread stopped in recovery wait. It records what happened, not the current state, and has no Retry action.
 - History says when a settings change ended background work. Already answered requests cannot be withdrawn; send a correction as a new message.
-- In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running work + held input** section’s ⋮ menu in **Work**, choose **Stop everything…**, then confirm. If the connection drops after you request a Stop, Studio reports that it could not confirm the action. It does not send the request again. In recovery wait, the status row above the composer and its Work detail show the saved reason. For a known agent startup failure, Studio names the failed step and cause in the UI language; an unknown reason keeps Core’s wording. Use **Stop** and confirm to stop the Run and its shells, choose **Change model**, or send a new instruction to explicitly continue recovery. **Retry** may incur additional usage; if it is unavailable, the notice explains why. Recovery wait does not clear a reply duty. Drafts stay with their Thread when you switch. When a foreground shell holds a queued message, its pending-input row in **Work** names the shell. Open the shell details from that row to inspect it or move it to the background.
+- In **Conversation**, the composer sends text to the model using the default next-safe-boundary delivery. Studio does not send input to a running shell; the model writes to the shells it starts. Studio always sends messages at the next safe boundary and has no **Now** choice. Use **Move to background** and **Stop this shell** in the right panel to manage shell execution. **Stop model** interrupts the current Turn without stopping shells. To stop the Run and its shells, open the **Running** section’s ⋮ menu in **Work**, choose **Stop everything…**, then confirm. If the connection drops after you request a Stop, Studio reports that it could not confirm the action. It does not send the request again. In recovery wait, the status row above the composer and its Work detail show the saved reason. For a known agent startup failure, Studio names the failed step and cause in the UI language; an unknown reason keeps Core’s wording. Use **Stop** and confirm to stop the Run and its shells, choose **Change model**, or send a new instruction to explicitly continue recovery. **Retry** may incur additional usage; if it is unavailable, the notice explains why. Recovery wait does not clear a reply duty. Drafts stay with their Thread when you switch. When a foreground shell holds a queued message, its pending-input row in **Work** names the shell. Open the shell details from that row to inspect it or move it to the background.
 - When Core identifies your send as the one that started the Turn, Studio places it ahead of the Turn-start notification and streaming reply. The order stays the same when saved History replaces the pending message. A send held for later delivery stays below the current reply until Core identifies it as a Turn trigger.
 
 Received asks show their reply state on the message when it is available.
@@ -172,12 +172,12 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | Tab | What to look for |
 | --- | --- |
 | **Decisions** | **For you** lists questions for you from this Thread and its direct children. **Requests received** are duties this Thread owes; **Requests sent** are duties it is waiting on. Open a row to see **From → To** and its available actions. **Asked back** means Core reports that this Thread is waiting for an answer to its own question. |
-| **Work** | **Running work + held input** contains running shells and pending deliveries; **Direct children** shows immediate child Threads. Open a shell row for its output or use its menu to move it to the background or stop it. A queued row takes you to its message in Conversation. |
+| **Work** | **Running** contains running shells and pending deliveries; **Direct children** shows immediate child Threads. Open a shell row for its output or use its menu to move it to the background or stop it. A queued row takes you to its message in Conversation. |
 | **Outputs** | **Artifacts** and **Attachments**; artifact versions reference files rather than copying them. |
-| **Thread** | **Usage** shows token and model-request metrics. **Settings** is specific to this Thread. **Automation** contains saved schedules, services, and context commands. |
+| **Thread** | **Usage** shows token and model-request metrics. **Settings** is specific to this Thread. **Schedules**, **Services**, and **Context commands** show the saved definitions. |
 
-A count marked with `+` is a lower bound. The Decisions badge counts only questions for you; the Work badge counts only running work. **Show all** opens a complete list; **Show list** opens a list whose total is not yet known. In that list, **Show more** continues reading and **Back** returns to the tab. In request details, select a Thread title to open its conversation. Named parties are plain text; a title that cannot be read is shown as unavailable. Use Back to return to the list.
-Select a question in **Decisions > For you** to answer it in the right panel without leaving the conversation. Choose **Back** to return to the list; on a phone the detail fills the screen. The draft is shared with Inbox. When an empty free-text draft is what blocks Answer, hover over, focus, or tap the dimmed button to see the reason. For a sent request to you, use **Open in Inbox** in its details. Studio opens the exact request even when it is not in the current Inbox page, or reports it unavailable if it cannot read it.
+A count marked with `+` is a lower bound. The Decisions badge counts only questions for you; the Work badge counts only running work. **Show … more** opens a complete list; **Show list** opens a list whose total is not yet known. In that list, **Show more** continues reading and the button named for the tab returns to it. In request details, select a Thread title to open its conversation. Named parties are plain text; a title that cannot be read is shown as unavailable. Use the button named for the tab to return to the list.
+Select a question in **Decisions > For you** to answer it in the right panel without leaving the conversation. Choose **Decisions** to return to the list; on a phone the detail fills the screen. The draft is shared with Inbox. When an empty free-text draft is what blocks Answer, hover over, focus, or tap the dimmed button to see the reason. For a sent request to you, use **Open in Inbox** in its details. Studio opens the exact request even when it is not in the current Inbox page, or reports it unavailable if it cannot read it.
 
 For a local file in **Outputs > Artifacts**, use **Show in Finder**, **Show in Explorer**, or **Show in File Manager** on the row or in its details. It reveals the folder without opening or running the file. This requires an authenticated, direct connection on the same computer as Studio and Core. On a phone or remote session, open the artifact details to see its location and use **Copy path**. Missing files or paths that resolve somewhere else cannot be revealed.
 
@@ -185,7 +185,7 @@ For model messages, **From Thread** is the recorded sender ID; **Current title**
 
 ### Delete selected Threads
 
-In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive applies in one press and can be reversed with Unarchive. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching Core). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Set parent** action to choose a parent, and **Edit tags** to add or remove tags for that Thread.
+In the sidebar use **Select Threads**, select the rows, then use **Delete**, **Archive**, or **Unarchive** in the selection bar. Archive applies in one press and can be reversed with Unarchive. **Include descendants** controls the archive scope. For Delete, review the exact names and IDs; active scheduled executions listed in the preview will be stopped. Live or stopping Runs block deletion. **Delete selected Threads** permanently deletes the selected set in a single all-or-none operation (up to 256 on the matching Core). Unselected descendants stay. If the selection or targets change, review and confirm the new preview. Use a Thread row's **Set parent** action to choose a parent, and **Edit tags…** to add or remove tags for that Thread.
 
 ### Follow a Thread's branches
 
@@ -229,7 +229,7 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 In desktop Studio, **Analytics > Storage > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Open the group’s row to review its count and size, then choose **Delete** in the review. If removal stops early, Studio distinguishes a partial removal from a refusal and shows what remains. Read the reason before retrying. Active logs and rescue folders are excluded. Generated Docs copies are listed for information only. Studio refreshes them in place; there is no Delete action. This section does not change Core data or delete anything automatically.
 
-When Studio connects to a Core on the same machine (including from a paired phone), choose **Attach images**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. After sending, the conversation shows each image from the file Core saved. In the image viewer, **Mark area** and **Note on whole image** add a crop and note to the current draft. Web images without a local file cannot take notes.
+When Studio connects to a Core on the same machine (including from a paired phone), choose **Attach files**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. After sending, the conversation shows each image from the file Core saved. In the image viewer, **Mark area** and **Note on whole image** add a crop and note to the current draft. Web images without a local file cannot take notes.
 
 Studio counts and deletes only published startup failure reports. It leaves unfinished `.part` files alone because another launcher may still be writing them. Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
 
@@ -457,9 +457,9 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 ### スレッドの動作を確認する
 
-**スレッドパネル > 動作** を開きます。**作業** に現在の作業と送信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**フォアグラウンド** は Turn がシェルを待つ状態、**バックグラウンド** は独立して実行する状態です。**スレッド > 設定 > 自動化** にある **スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、**作業フォルダ**、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
+**スレッドパネル > 作業** を開きます。**実行中** に現在の作業と送信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**前面** は Turn がシェルを待つ状態、**裏** は独立して実行する状態です。**スレッド** にある **スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**作業** タブを選びます。行を開くと実行時刻、コマンド、**作業フォルダ**、直近の出力を確認でき、**作業** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
 
-コンテキストコマンドは実験的な機能です。**スレッド > 設定 > 自動化** に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。読み込みが完了していない場合、項目が表示されなくても保存済みのコマンドがないとは限りません。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
+コンテキストコマンドは実験的な機能です。**スレッド** に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。読み込みが完了していない場合、項目が表示されなくても保存済みのコマンドがないとは限りません。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
 
 ### モデルの初期設定
 
@@ -472,10 +472,10 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 - 行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加します。**すべて** の読み込み範囲外にある古いスレッドも表示されます。絞り込み中も、Core は **ピン留め**、**すべて**、**アーカイブ済み** を作成日時の新しい順に並べます。日時が不明なものは最後です。
 - **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を1回押します。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
 - サイドバーの **あなた待ち** は検索語、タグ、ディレクトリと組み合わせられます。同じ条件が **ピン留め**、**すべて**、**アーカイブ済み** に適用されます。
-- **受信箱** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。実行中の作業はスレッドの **動作** で確認できます。
+- **受信箱** を開くと、返答待ちの依頼が宛先の名前ごとに並びます。**あなた** 宛ての依頼があれば先頭に、そのほかは名前順に表示されます。グループ内の続きを見るには **質問をさらに表示**、グループを追加で見るには一覧の下の **宛先をさらに表示** を選びます。`+` 付きの件数は下限です。依頼を開くと **送信元 → 宛先** が表示されます。スレッド名が表示されていれば、そのリンクから会話を開けます。名前で指定された宛先にはリンクがありません。Studio で回答できるのは **あなた** 宛ての依頼だけです。実行中の作業はスレッドの **作業** で確認できます。
 - 依頼先が復旧待ちで止まったときは、依頼元の履歴に保存された通知が表示されます。現在の状態ではなく、起きたことの記録です。この通知から再試行はできません。
 - 設定変更でバックグラウンド作業が終了した場合は、履歴の設定変更通知に表示されます。回答済みのため取り消せない場合は、訂正を新しいメッセージで送ってください。
-- **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**動作** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。停止を要求した直後に接続が切れた場合、Studio は結果を確認できなかったことを表示します。停止の要求を自動で送り直すことはありません。復旧待ちでは、入力欄の上の状態行と右パネルの詳細に、保存された理由が表示されます。エージェントの起動に失敗した手順と原因が分かる場合は UI の言語で表示し、分からない場合は Core の説明をそのまま表示します。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているときは、**動作** タブの保留中の入力の行にそのシェルが表示されます。その行からシェルの詳細を開き、状態を確認したり、バックグラウンドに移動したりできます。
+- **会話** の入力欄は、既定の次の安全な区切りでモデルにメッセージを送ります。Studio から実行中のシェルへ入力を送ることはできません。モデルは自分が開始したシェルに書き込みます。Studio は常に次の安全な区切りでメッセージを送り、**今すぐ** の選択肢はありません。右パネルの **バックグラウンドに移動** と **このシェルを停止** でシェルを操作します。**モデルを止める** は現在の Turn のみを中断し、シェルは停止しません。Run とそのシェルを止めるには、**作業** タブの **実行中** セクションで ⋮ メニューを開き、**すべて止める…** を選んで確認します。停止を要求した直後に接続が切れた場合、Studio は結果を確認できなかったことを表示します。停止の要求を自動で送り直すことはありません。復旧待ちでは、入力欄の上の状態行と右パネルの詳細に、保存された理由が表示されます。エージェントの起動に失敗した手順と原因が分かる場合は UI の言語で表示し、分からない場合は Core の説明をそのまま表示します。**停止** を選んで確認すると Run とそのシェルが止まります。**モデルを変更** するか、新しい指示を送信して処理を再開することもできます。**再試行** では追加の利用量が発生する場合があります。使えないときは通知に理由が表示されます。復旧待ちになっても返信義務は消えません。書きかけはスレッドを切り替えても元のスレッドに残ります。フォアグラウンドのシェルが送信を待たせているときは、**作業** タブの保留中の入力の行にそのシェルが表示されます。その行からシェルの詳細を開き、状態を確認したり、バックグラウンドに移動したりできます。
 - Core が Turn のきっかけとなったメッセージを特定すると、そのメッセージは Turn の開始通知と受信中の応答より先に表示されます。保留表示が保存済みの履歴に置き換わっても、順序は変わりません。先送りされたメッセージは、Core が Turn の起点として特定するまで現在の応答より下に表示されます。
 
 #### Core のパソコンでパスを選ぶ
@@ -508,7 +508,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 #### 右パネル
 
-**会話** でスレッドを開いているとき、**右パネルを展開** で右パネルを開きます。数字列の `9` キーと `Alt`（Mac では Option）でも開閉できます。スマートフォンでは **スレッドパネル** のシートを開き、タブで項目を切り替えます。アイコンだけが収まる幅では、選択中のタブ名がシートの見出しに表示されます。詳細は全画面で開き、**動作** など項目名のボタンで元に戻ります。展開したシェルステップで整形済みの出力がある場合、**整形表示** をオフにすると生テキストを表示します。Core が出力の種別を返した場合、展開したステップに標準エラーを含む行数を表示します。元の行の区切りを保つ表示では、該当する行に `stderr` と左端の線を付けます。種別が不明な出力にはラベルを付けません。生テキスト表示とコピーにはラベルを含めません。**行を折り返す** を切り替えてもコピーする内容は変わりません。履歴が残っている場合は **以前のメッセージを読み込む** を使えます。画面キーボードに合わせて入力欄の位置が調整され、行メニューはスレッドのリンクとは別にタップできます。
+**会話** でスレッドを開いているとき、**右パネルを展開** で右パネルを開きます。数字列の `9` キーと `Alt`（Mac では Option）でも開閉できます。スマートフォンでは **スレッドパネル** のシートを開き、タブで項目を切り替えます。アイコンだけが収まる幅では、選択中のタブ名がシートの見出しに表示されます。詳細は全画面で開き、**作業** など項目名のボタンで元に戻ります。展開したシェルステップで整形済みの出力がある場合、**整形表示** をオフにすると生テキストを表示します。Core が出力の種別を返した場合、展開したステップに標準エラーを含む行数を表示します。元の行の区切りを保つ表示では、該当する行に `stderr` と左端の線を付けます。種別が不明な出力にはラベルを付けません。生テキスト表示とコピーにはラベルを含めません。**行を折り返す** を切り替えてもコピーする内容は変わりません。履歴が残っている場合は **以前のメッセージを読み込む** を使えます。画面キーボードに合わせて入力欄の位置が調整され、行メニューはスレッドのリンクとは別にタップできます。
 
 Tab または Shift+Tab で行メニューから出ると、その行の外の操作に移ります。閉じた作業行にもフォーカス枠が表示され、操作のないパネルにも Tab で移動できます。フォーカス中の **停止** が消えると、入力欄に戻ります。ダイアログ内、編集中、IME 変換中、または操作側が処理済みのキーでは、全体のショートカットは動作しません。
 
@@ -525,20 +525,21 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | タブ | 内容 |
 | --- | --- |
 | **判断** | **あなたへの依頼** は、このスレッドと直接の子スレッドからあなたへの質問です。**スレッドの依頼** に **受けた依頼** と **出した依頼** が並びます。Core がこのスレッド自身の質問への答えを待っていると報告した場合、受けた依頼に **質問返し中** と表示されます。 |
-| **動作** | **作業** に実行中のシェルと配信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。シェルの詳細で出力を確認でき、行メニューで **バックグラウンドに移動** や **このシェルを停止** を選べます。配信待ちの行から会話のメッセージへ移動できます。 |
-| **スレッド** | **出力と添付**、**使用量**、このスレッドの **設定** を確認できます。**自動化** はスレッドの設定の中にあり、全体の設定とは別です。 |
+| **作業** | **実行中** に実行中のシェルと配信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。シェルの詳細で出力を確認でき、行メニューで **バックグラウンドに移動** や **このシェルを停止** を選べます。配信待ちの行から会話のメッセージへ移動できます。 |
+| **成果** | **成果物** と **添付** を確認できます。 |
+| **スレッド** | **使用量** と、このスレッドの **設定** を確認できます。**スケジュール**、**サービス**、**コンテキストコマンド** では登録内容を確認できます。 |
 
 `+` 付きの件数は下限です。続きを表示する操作は、その名前が付いた一覧に適用されます。依頼を開くと詳細に **送信元 → 宛先** が表示されます。スレッド名のリンクから会話を開けます。名前で指定された送信元や宛先にはリンクがありません。
 
-**判断 > あなたへの依頼** の質問を選ぶと、会話を離れずに右パネルで回答できます。**戻る** で一覧に戻ります。スマートフォンでは詳細が全画面に開きます。下書きは受信箱と共通です。自由記述の下書きが空で回答できないときは、薄く表示された回答ボタンにポインターを重ねるか、フォーカスするか、タップすると、その理由が表示されます。あなた宛てに出した依頼の詳細では **受信箱で開く** を使えます。現在の一覧にない場合も該当する依頼を開き、読み取れない場合はその旨を表示します。
+**判断 > あなたへの依頼** の質問を選ぶと、会話を離れずに右パネルで回答できます。**判断** で一覧に戻ります。スマートフォンでは詳細が全画面に開きます。下書きは受信箱と共通です。自由記述の下書きが空で回答できないときは、薄く表示された回答ボタンにポインターを重ねるか、フォーカスするか、タップすると、その理由が表示されます。あなた宛てに出した依頼の詳細では **受信箱で開く** を使えます。現在の一覧にない場合も該当する依頼を開き、読み取れない場合はその旨を表示します。
 
-**スレッド > 出力と添付 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
+**成果 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
 
 モデルからのメッセージでは **送信元Thread** の ID が送信元です。**現在のタイトル** は変わることがあり、**自己申告ラベル** は送信者が付けた未検証の表示です。送信元を確認するには ID のリンクを開きます。
 
 #### スレッドの一括削除
 
-サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブとアーカイブ解除は1回押すと適用され、削除はプレビューを表示します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応する Core では最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **親を設定** で親を選び、**タグを編集** でそのスレッドのタグを追加・削除できます。
+サイドバーで **スレッドを選択** を選び、対象にチェックを入れます。選択バーの **削除**、**アーカイブ**、**アーカイブ解除** を使います。アーカイブとアーカイブ解除は1回押すと適用され、削除はプレビューを表示します。**子孫も含める** で子孫にも適用できます。削除では、プレビューで名前と ID、停止対象となるスケジュール実行を確認してください。実行中または停止処理中の Run があると削除できません。**選択したスレッドを削除** は、対応する Core では最大 256 件を一度の操作で全件削除するか、何も削除しません。選択していない子孫は残ります。対象が変わった場合は新しいプレビューで確認し直してください。行メニューの **親を設定** で親を選び、**タグを編集…** でそのスレッドのタグを追加・削除できます。
 
 #### スレッドの分岐を見る
 
@@ -580,9 +581,9 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 全体の **設定** を開き、項目名で検索します。**一般** と **接続** では Core の既定値やモデルサービスを設定します。要約の既定値は **接続** で設定します。**索引** と **保存と容量** では、対応する Core の設定や上限を確認できます。**外観** はこのブラウザの表示、**Studio** は起動・保持データ・スマホとのペアリング、**Core** はCore の起動や停止を管理します。会話ごとの設定は、その会話のヘッダーで **設定** を選びます。
 
-デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログは、**削除** を選び、件数とサイズを確認してから削除できます。途中で停止した場合は、一部を削除したのか、何も削除しなかったのかと、残っている量が表示されます。再試行の前に理由を確認してください。使用中のログとレスキューフォルダーは対象外です。生成された Docs のコピーは表示のみです。Studio が同じ場所で更新するため、削除操作はありません。Core のデータは変更されず、自動削除も行いません。
+デスクトップ版の **分析 > 保存領域 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログは、**削除** を選び、件数とサイズを確認してから削除できます。途中で停止した場合は、一部を削除したのか、何も削除しなかったのかと、残っている量が表示されます。再試行の前に理由を確認してください。使用中のログとレスキューフォルダーは対象外です。生成された Docs のコピーは表示のみです。Studio が同じ場所で更新するため、削除操作はありません。Core のデータは変更されず、自動削除も行いません。
 
-Studio が同じマシン上の Core に接続している場合（ペアリングしたスマートフォンを含む）は、**画像を添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。送信後は、Core が保存したファイルから画像が会話に表示されます。画像ビューアーの **範囲を指定** と **画像全体にメモ** で、切り抜きとメモを下書きに追加できます。ローカルファイルのないウェブ画像にはメモを追加できません。
+Studio が同じマシン上の Core に接続している場合（ペアリングしたスマートフォンを含む）は、**ファイルを添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。送信後は、Core が保存したファイルから画像が会話に表示されます。画像ビューアーの **範囲を指定** と **画像全体にメモ** で、切り抜きとメモを下書きに追加できます。ローカルファイルのないウェブ画像にはメモを追加できません。
 
 Studio は公開済みの起動失敗レポートだけを集計・削除します。別のランチャーがまだ書き込んでいる可能性があるため、作成途中の `.part` ファイルには触れません。システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
 
@@ -606,7 +607,7 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 Studio が同梱の Core を起動する場合は、Studio ガイドの案内ファイルがあれば渡します。Core はその指示の有効・無効の状態を再起動後も保持します。すでに稼働中の Core に接続するだけでは、指示は変更されません。
 
-Docs の検索ソースは **設定 > Docs** で指示とは別に管理します。Core に `studio-recipes` ソースがある場合は、スレッドに検索を頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。別の名前で登録した場合は、その名前を使います。
+Docs の検索ソースは **設定 > ドキュメント** で指示とは別に管理します。Core に `studio-recipes` ソースがある場合は、スレッドに検索を頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。別の名前で登録した場合は、その名前を使います。
 
 `shellboy config get` または `shellboy status` で `extra_instructions_move` と `docs_source_move` を個別に確認します。`moved_remove_from_config` と報告された項目に限り、対応する旧キーを `config.toml` から手動で削除できます。`changed_after_move` は移行済みで、その後の TOML の変更が無視されたという意味です。変更にはCore のコマンドを使います。`not_applied_*` の場合はそのキーを残し、報告された問題を直してから、移行をやり直す場合に Core を再起動します。Studio はガイドのためにこのファイルを編集しません。旧キーを削除しても、Core に保存済みの登録は無効になりません。Studio ガイドの指示を無効にするには、指示一覧のスイッチを使います。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
@@ -636,7 +637,7 @@ macOS では **システム設定 > 一般 > ログイン項目と機能拡張 >
 
 メイン画面が開く前は、起動専用画面が表示されます。起動に失敗すると、別の失敗画面に **再試行** と診断の詳細が表示されます。起動画面で Studio が起動した Core に対応する進捗記録が届くと、処理内容を表示し、特定できる場合は現在の工程に印を付けます。情報があれば、処理の動き、最後の報告からの経過時間、処理量、見積もりが表示されます。進捗率や見積もりはその処理についてのもので、起動全体についてではありません。該当する詳細がなければ通常の起動状態を表示します。見積もりがないだけでは、起動が止まったとはいえません。
 
-メイン画面で Core を管理するには **設定 > Core** を開きます。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「動作」も開きます。実行中の Run やシェルがある場合、**Core を再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
+メイン画面で Core を管理するには **設定 > Core** を開きます。**実行中の作業** の行を選ぶと、そのスレッドを開きます。シェルの場合は右パネルの「作業」も開きます。実行中の Run やシェルがある場合、**Core を再起動** の前に確認します。**Core を停止** は確認ダイアログを表示せず、すぐに停止を要求します。中断された Run は再開されません。**Core を起動** で同梱 Core を起動できます。明示的な停止や再起動では自動再起動しません。準備完了後の予期しない終了に対して自動再起動は一度だけで、手動で起動または再起動すると回数が戻ります。
 
 別途起動した Core には **Core を停止** と端末で起動するコマンドを表示しますが、Studio は再起動しません。TUI が停止を拒否した場合は、その端末で TUI を終了してください。**再起動待ち** には、このタブで保存した設定のうち、Core が再起動を必要と判定したものだけを表示します。診断ログ `studio.log` と `owner.log` は macOS では `~/Library/Application Support/shellboy-studio`、Windows では `%APPDATA%\shellboy-studio`、Linux では `${XDG_CONFIG_HOME:-$HOME/.config}/shellboy-studio` にあります。各ログは最大 8 MiB で、それより前の部分は `studio.log.1` と `owner.log.1` に残ります。トークンや非公開ログを共有しないでください。
 
@@ -646,7 +647,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ペアリングした端末を紛失した場合は、先に Tailscale 管理画面でその端末のアクセスを取り消し、その後 Studioを再起動して Studio の全セッションを失効させます。Coreだけを再起動しても Studio のセッションは失効しません。残りの端末は必要に応じて再ペアリングしてください。
 
-ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **判断**、**動作**、**スレッド** を切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
+ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **判断**、**作業**、**スレッド** を切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
 
 ### 別の Studio のスレッドを読む
 
@@ -667,7 +668,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**スレッド > 出力と添付 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `/_shellboy/guide.md` で読めます。選択中の Core で `studio-guide` が利用できる場合は、その Docs ソースからも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**成果 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `/_shellboy/guide.md` で読めます。選択中の Core で `studio-guide` が利用できる場合は、その Docs ソースからも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
