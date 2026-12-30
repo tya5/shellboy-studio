@@ -116,5 +116,5 @@ right sidebar Region lives beside the pane hosts, and only its built-in pages
 are keyed to the selected Thread. Do not use a binding key for a Region or move
 an iframe between panes. An unchanged placement hears `screen.onChange` through
 its existing relay. Leaving the Conversation removes the right-sidebar place;
-the dock/sheet and compact sheet open/close transitions keep their existing
-lifetime rules.
+the compact sheet retains the App on close and reopen (#718). Crossing the
+dock/sheet breakpoint may end the session.

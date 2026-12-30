@@ -497,3 +497,31 @@ it("sends, interrupts and crops from A's mounted host while B is selected", asyn
     canvas.mockRestore(); decode.mockRestore(); blob.mockRestore();
   }
 });
+
+it("opens an inspector artifact in the selected Conversation viewer with the image-note action", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
+    capabilities: ["artifact.list.page"], ownerResponds: call => call.command !== "artifact.get" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => new Response(String(input) === "/artifact-content" ? "image bytes" : null));
+  const at = "2026-12-17T00:00:00Z";
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const pub = domPublication(host, predicate);
+    try { act(action); await pub.promise; } finally { pub.dispose(); }
+  };
+  const opener = () => host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open");
+  let closeHistory: (() => void) | undefined;
+  try {
+    await when(() => !!host.querySelector("[data-conversation-composer]"), () =>
+      drawFixture(<OverlayHost><FixtureConversation model={f.model} /></OverlayHost>, host));
+    const request = f.t.request("artifact.get", call => (call.args as {artifact_id?: string}).artifact_id === "chart");
+    act(() => {
+      closeHistory = f.model.artifacts.observeHistory(f.data.threadContext("lead"), "chart");
+      f.model.openInPanel({kind: "artifact", id: "chart"});
+    });
+    const read = await request;
+    await when(() => !!opener(), () => f.t.ok(read.id, { artifact_id: "chart", thread_id: "lead", created_at: at, updated_at: at,
+      latest: { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: at }, versions: {items: []} }));
+    await when(() => !!sheet()?.querySelector(".image-viewer-stage img"), () => opener()!.click());
+    expect(button(sheet()!, t("viewer.noteWhole"))).toBeTruthy();
+  } finally { drawFixture(null, host); closeHistory?.(); host.remove(); fetch.mockRestore(); f.model.dispose(); f.data.stop(); }
+});

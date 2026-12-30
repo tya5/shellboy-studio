@@ -15,3 +15,6 @@ A multi-column Conversation can keep this dock or rail in place while the
 current slot has no admitted Thread. Show loading rows only while opening;
 for a deleted or refused Thread, leave the body empty. Keep tabs usable and
 do not retain the previous Thread's actions, details or reads.
+
+Only built-in pages receive the selected Thread key. The Region and its App
+leaves keep their placement identity during selection and compact sheet closure.

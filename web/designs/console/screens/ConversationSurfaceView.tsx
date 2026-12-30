@@ -132,17 +132,20 @@ export function ConversationSurfaceView({ t, language, root, thread, paneId, geo
 
 type SurfaceProps = ComponentProps<typeof ConversationSurfaceView>;
 
-export function ConversationInspectorFrame({ t, inspector, panel, panelView, panelBounds, panelCollapsed, resizePanel, previewPanel, sheetLabel, focusSheetClose }: Pick<SurfaceProps,
-  "t" | "inspector" | "panel" | "panelView" | "panelBounds" | "panelCollapsed" | "resizePanel" | "previewPanel" | "sheetLabel" | "focusSheetClose">) {
+export function ConversationInspectorFrame({ t, inspector, panel, panelView, panelBounds, panelCollapsed, resizePanel, previewPanel, sheetLabel, focusSheetClose, placement }: Pick<SurfaceProps,
+  "t" | "inspector" | "panel" | "panelView" | "panelBounds" | "panelCollapsed" | "resizePanel" | "previewPanel" | "sheetLabel" | "focusSheetClose"> & { placement?: PanelPlacement }) {
+  const sheet = placement ? placement !== "dock" : panelView.kind === "sheet-open" || panelView.kind === "sheet-closed";
+  const open = panelView.kind === "sheet-open" ? panelView : undefined;
+  const returnFocus = useRef<() => HTMLElement | null>(() => null);
+  if (open) returnFocus.current = open.returnFocus;
   return <div hidden={panelView.kind === "absent"} ref={inspector} class="conversation-inspector" data-conversation-panel={panelView.kind}>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
       disabled={panelCollapsed} onPreview={previewPanel ?? (() => {})} onWidth={resizePanel} /> : null}
-    {panelView.kind !== "sheet-open" ? panel : null}
-    {panelView.kind === "sheet-open" ? <WorkSheet t={t} open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
-      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close} outcome={panelView.outcome}
-      getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
-    </div>;
+    {sheet ? <WorkSheet t={t} open={!!open} title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
+      close={{ focus: focusSheetClose ? "initial" : undefined }} onClose={() => open?.close()} outcome={open?.outcome}
+      getReturnFocusTarget={() => returnFocus.current()}>{panel}</WorkSheet> : panel}
+  </div>;
 }
 
 export function ConversationShellStop({ t, language, shellStop, closeShellStop, returnShellFocus, confirmShellStop }: Pick<SurfaceProps,
