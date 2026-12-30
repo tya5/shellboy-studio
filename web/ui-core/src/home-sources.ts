@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked, type ReadonlySignal } from "@preac
 import { HUMAN_PAGE_LIMIT, type OpError, type Outcome, type PendingAdapter, type PendingItem, type ShellboyData } from "../../data/src";
 import type { ShellDefinition } from "../../data/src/schedules";
 import { countFromCut, readFailed, subjectState, type CountEvidence, type SubjectState } from "./accepted-page";
-import { EMPTY_COVERAGE, periodOf, splitParts, totalGroups, type Period, type Sum, type WalkCoverage } from "./analytics";
+import { EMPTY_COVERAGE, calendarDayBounds, periodOf, splitParts, type Period, type Sum, type WalkCoverage } from "./analytics";
 import { parseTime } from "./format";
 import type { HomeSource } from "./home-profile";
 import { coverageComplete, UsageWalk } from "./insights";
@@ -43,7 +43,6 @@ function sourceState({ loaded, known, complete, available, error }: SourceEviden
 type Observation = Extract<ReturnType<ShellboyData["observeThread"]>, { ok: true }>["value"];
 const missingThread = (error?: OpError) => error?.kind === "owner" && error.code === "thread_not_found";
 const unavailable = "unavailable" as const;
-const DAY = 86_400_000;
 
 /** `visible` belongs to the page. Inbox demand remains with the mounted local Inbox badge. */
 export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: ReadonlySignal<VisibleHomeSources | undefined>,
@@ -111,7 +110,8 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const error = result?.ok === false ? result.error : detail?.error ?? resource?.error;
     const rows: ScheduleRow[] = [];
     let partial = false;
-    const now = clock.value.now, end = Date.parse(today.value.since) + DAY;
+    const { now, offsetMinutes } = clock.value;
+    const { end } = calendarDayBounds(now, offsetMinutes);
     if (!deleted) for (const row of resource?.value?.values() ?? []) {
       if (!row.enabled) continue;
       const next = row.next, instant = parseTime(next);
@@ -136,7 +136,7 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
     const walk = usage.value, period = today.value;
     const state = walk?.state.value;
     const coverage = state?.coverage ?? EMPTY_COVERAGE;
-    const totals = state?.summary ?? (state ? totalGroups([...state.groups.values()])?.conversation : undefined);
+    const totals = state?.conversationTotal;
     const inconsistent = !!totals && splitParts(totals).inconsistent;
     const loaded = !!coverage.windows || !elapsed.value && ready.value;
     const known = totals?.input.known !== undefined || totals?.output.known !== undefined;
