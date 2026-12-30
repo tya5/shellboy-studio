@@ -337,39 +337,55 @@ it.each(['busy', 'delivery_unconfirmed'] as const)('shows the Inbox send outcome
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it('keeps focus and follows the Answer reason when a standing blocker appears and clears', async () => {
+it('keeps focus as an accepted owner page clears the operation-limit reason at Answer', async () => {
  const id = 'lunch-request';
- const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) {
+ const queue = Array.from({ length: 80 }, (_, i) => `queued-${i}`);
+ const f = await setupExposedPanel({ ownerResponds: call => call.command !== 'message.cancel', configure(db) {
   db.replies = [pendingReply(id, 'child', { kind: 'thread', thread_id: 'lead' }, 'Confirm the order')];
+  db.work.lead = queue.map(message_id => ({ kind: 'message', id: message_id, thread_id: 'lead', message_id, state: 'accepted', excerpt: 'Queued message' }));
  } });
  const t = f.model.t.value;
  const card = () => f.host.querySelector('[data-panel-detail] section.q');
- const input = () => card()?.querySelector('textarea');
  const answer = () => [...card()?.querySelectorAll('button') ?? []].find(button => buttonAccessibleName(button) === t('inbox.answerResume'));
- const type = (value: string) => act(() => { input()!.value = value; input()!.dispatchEvent(new Event('input', { bubbles: true })); });
+ const describes = (words: string) => !!answer() && accessibleDescription(answer()!) === words;
+ const passing = t('inbox.answerEmpty');
+ const standing = t('activity.actionLimit');
  try {
   act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
   const row = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] [data-panel-row-trigger]`);
   await observePublication(f.host, () => !!row());
   act(() => row()!.click());
-  await observePublication(f.host, () => !!input() && !!answer());
-  type('Yes');
+  await observePublication(f.host, () => describes(passing));
+  const acceptedQueue = signalArrival(() => f.model.binding.value?.handle?.work.value.value?.items.some(item => item.id === queue[0]) ? true : undefined);
+  try { await acceptedQueue.promise; } finally { acceptedQueue.dispose(); }
   act(() => answer()!.focus());
-  const request = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === id);
-  act(() => answer()!.click());
-  const call = await request;
-  const standing = t('activity.actionUnconfirmed');
-  act(() => f.t.okRaw(call.id, null));
-  await observePublication(f.host, () => !!answer() && accessibleDescription(answer()!) === standing);
   expect(document.activeElement).toBe(answer());
-  type('');
-  expect(accessibleDescription(answer()!)).toBe(standing);
+
+  for (const messageId of queue) {
+   const request = f.t.request('message.cancel', ({ args }) => (args as { message_ids: string[] }).message_ids[0] === messageId);
+   let operation!: Promise<void>;
+   act(() => { operation = f.model.runPanelOperation(messageId, { kind: 'cancel', target: 'pending' }); });
+   const call = await request;
+   await act(async () => {
+    f.t.ok(call.id, { items: [{ message_id: messageId, outcome: 'cancelled' }] });
+    await operation;
+   });
+   if (describes(standing)) break;
+  }
+  expect(describes(standing)).toBe(true);
+  expect(document.activeElement).toBe(answer());
   expect(visibleText(card()!)).toContain(standing);
-  // Clear the synthetic owner's standing operation on this same mounted card.
-  act(() => { const operations = new Map(f.model.panelOperations.peek()); operations.delete(id); f.model.panelOperations.value = operations; });
-  const passing = t('inbox.answerEmpty');
-  await observePublication(f.host, () => !!answer() && accessibleDescription(answer()!) === passing);
+
+  f.db.work.lead = f.db.work.lead!.filter(item => item.id !== queue[0]);
+  const read = threadRead(f, 'status');
+  act(() => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
+  const call = await read;
+  expect(describes(standing)).toBe(true);
   expect(document.activeElement).toBe(answer());
+  act(() => replyFromFixture(f, call));
+  await observePublication(f.host, () => describes(passing));
+  expect(document.activeElement).toBe(answer());
+  expect(visibleText(card()!)).not.toContain(standing);
   expect(answer()?.getAttribute('aria-disabled')).toBe('true');
  } finally { f.model.dispose(); f.data.stop(); }
 });
