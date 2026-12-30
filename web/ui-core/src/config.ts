@@ -161,6 +161,12 @@ export function valueAt(values: Record<string, unknown> | undefined, path: reado
   return at;
 }
 
+/** Core accepts leaf changes only for a connection in effect, not merely saved on disk. */
+export function connectionWriteMode(facts: ConfigFacts, name: string): "definition" | "fields" {
+  const connections = record(facts.loaded.values?.connections);
+  return connections && Object.hasOwn(connections, name) ? "fields" : "definition";
+}
+
 /** Mirrors the owner's heuristic for credential-looking names (`looks_like_credential`): such a name is refused by `config.set`. */
 const CREDENTIAL_PREFIXES = ["sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xoxa-", "xapp-", "hf_", "ya29.", "eyJ"];
 export const looksLikeCredential = (v: string): boolean => {
@@ -562,7 +568,9 @@ export class ConfigEditor {
   }
   agentDraftOwner(): string | undefined { return this.agentContext.value?.instance; }
   agentNameOccupied(name: string): boolean {
-    return !!name && valueAt(this.read.value.value?.file.values, ["connections", name]) !== undefined;
+    const facts = this.read.value.value;
+    const connections = record(facts?.file.values?.connections);
+    return !!name && !!facts && ((connections && Object.hasOwn(connections, name)) || connectionWriteMode(facts, name) === "fields");
   }
   agentWritable(hash: string): boolean {
     const context = this.agentContext.value;
@@ -574,10 +582,10 @@ export class ConfigEditor {
     if (!adding) return;
     if (!owner || owner !== this.agentDraftOwner() || !this.agentWritable(hash) || !/^[A-Za-z0-9_-]+$/.test(name) || isHidden(argv) || looksLikeCredential(name)) return;
     const path = ["connections", name];
-    const prior = valueAt(this.read.peek().value?.file.values, path);
-    if (adding ? prior !== undefined : valueAt(this.read.peek().value?.file.values, [...path, "kind"]) !== "agent") return;
+    const facts = this.read.peek().value;
+    if (!facts || this.agentNameOccupied(name)) return;
     const command = [...path, "handler", "command"];
-    const changes = [...(adding ? [configWrite(fieldOf([...path, "kind"]), "agent")] : []), configWrite(fieldOf(command), argv)];
+    const changes = [configWrite(fieldOf(path), { kind: "agent", handler: { command: argv } })];
     const context = this.agentContext.peek();
     if (!context) return;
     return this.writeSetting(command, changes, false, [command], false, {

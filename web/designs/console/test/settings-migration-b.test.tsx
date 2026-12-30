@@ -465,6 +465,8 @@ it("applies refusals to the submitted scope, even when a new config regroups the
   const secretLikeName = "sk-fixture0000000000000000000000";
   const imported = { ...profile, connections: { proxy: { ...profile.connections.proxy, api_key_env: secretLikeName } } };
   const before = shareFacts("present", { connections: { proxy: profile.connections.proxy } });
+  const facts = before.read.value!;
+  before.read.value = { ...facts, loaded: { ...facts.loaded, values: facts.file.values } };
   const submitted = transitionShare(picked(before, imported), before, { type: "apply" });
   const request = submitted.request!;
   expect(request.kind).toBe("apply");

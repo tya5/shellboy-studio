@@ -16,9 +16,11 @@ const fileWith = (values: Record<string, unknown> | undefined) => ({
   restart: { all_fields_require_restart: true },
 });
 
-type Answer = { ok: true; result: unknown } | { ok: false; code: string; message?: string };
+type Answer = { ok: true; result: unknown } | { ok: false; code: string; message?: string; hint?: string; details?: unknown };
 interface Fake {
   values?: Record<string, unknown> | undefined;
+  loaded?: Record<string, unknown>;
+  immediate?: boolean;
   /** Environment variables the fake owner has. */
   env?: string[];
   /** The provider's reply to the model-list GET, from the candidate. */
@@ -40,15 +42,27 @@ async function open(fake: Fake = {}, route: "conversation" | "setup" = "setup"):
   const env = fake.env ?? [];
   return fixtureModel({
     route,
+    ownerResponds: fake.immediate ? () => true : undefined,
     capabilities: ["config.edit", "connection.setup"],
     configure(db) {
       const before = db.answer.bind(db);
       db.answer = (c) => {
         const args = (c.args ?? {}) as Record<string, unknown>;
-        if (c.command === "config.get") return { ok: true, result: fileWith("values" in fake ? fake.values : {}) };
+        const facts = fileWith("values" in fake ? fake.values : {});
+        if (fake.loaded) facts.loaded = fileWith(fake.loaded).loaded;
+        if (c.command === "config.get") return { ok: true, result: facts };
         if (c.command === "connection.test") return { ok: true, result: (fake.provider ?? ((a) => okTest(a, env)))(args) };
         if (c.command === "credentials.set") return fake.credentials ? fake.credentials(args) : { ok: true, result: { connection: "openai", stored: true, replaced: false, key_source: "stored", credentials_path: "/temp/cfg/credentials.toml", permissions_tightened: false, changed_by: null } };
-        if (c.command === "config.set") return fake.configSet ? fake.configSet(args) : { ok: true, result: { written: true, restart_required: true, changes: [] } };
+        if (c.command === "config.set") {
+          const active = facts.loaded.values?.connections ?? {};
+          const changes = args.changes as { field: string; value?: unknown }[];
+          if (changes.some(({field, value}) => {
+            const [scope, name, leaf] = field.split(".");
+            return scope === "connections" && leaf && value !== undefined && !Object.hasOwn(active, name!);
+          })) return { ok: false, code: "config_invalid", message: "The connection is not in effect",
+            hint: "Use config adopt first or explicitly set the whole connection definition", details: { written: false } };
+          return fake.configSet ? fake.configSet(args) : { ok: true, result: { written: true, restart_required: true, changes: [] } };
+        }
         return before(c);
       };
     },
@@ -255,10 +269,7 @@ describe("the flow", () => {
     expect(wire(t, "config.set").at(-1)).toEqual({
       expected_hash: HASH,
       changes: [
-        { field: "connections.anthropic.base_url", value: "https://api.anthropic.com/v1" },
-        { field: "connections.anthropic.api", value: "anthropic_messages" },
-        { field: "connections.anthropic.api_key_env", value: "ANTHROPIC_API_KEY" },
-        { field: "connections.anthropic.api_key_header", value: "x-api-key" },
+        { field: "connections.anthropic", value: { base_url: "https://api.anthropic.com/v1", api: "anthropic_messages", api_key_env: "ANTHROPIC_API_KEY", api_key_header: "x-api-key" } },
         { field: "default_connection", value: "anthropic" },
         { field: "default_model", value: "model-b" },
       ],
@@ -532,7 +543,7 @@ describe("several connections", () => {
     s.setName("local-b");
     await run(m, s.runTest());
     await run(m, s.save());
-    expect(fields(m.t).every((c) => c.field.startsWith("connections.local-b."))).toBe(true);
+    expect(fields(m.t)).toEqual([{ field: "connections.local-b", value: { base_url: "http://localhost:11434/v1", api: "chat_completions" } }]);
     expect(fields(m.t).filter((c) => c.value === undefined)).toEqual([]);
   });
 
@@ -688,4 +699,40 @@ describe("embedding (optional)", () => {
     expect(parseRoute("#/setup")).toEqual({ view: "setup" });
     expect(formatRoute({ view: "setup", step: "embedding" })).toBe("#/setup/embedding");
   });
+});
+
+
+it("saves a first connection with an owner that requires its whole definition", async () => {
+  const m = await open({ immediate: true });
+  try {
+    const setup = m.model.setup;
+    await setup.readFile();
+    setup.choose("local");
+    setup.setName("first");
+    setup.setBaseUrl("http://127.0.0.1:9/v1");
+    await setup.runTest();
+    setup.setModel(MODELS[0]!);
+    await setup.save();
+    expect(setup.saveState.value).toMatchObject({ kind: "saved", connection: "first", madeDefault: true });
+  } finally { m.model.dispose(); }
+});
+
+
+it("requires confirmation before replacing a connection only in the file", async () => {
+  const m = await open({ immediate: true, loaded: {}, values: { connections: { local: { base_url: "http://127.0.0.1:8/v1" } } } });
+  try {
+    const setup = m.model.setup;
+    await setup.readFile();
+    setup.choose("local");
+    setup.setName("local");
+    await setup.runTest();
+    setup.setModel(MODELS[0]!);
+    expect(setup.replaces.value).toBe(true);
+    await setup.save();
+    expect(wire(m.t, "config.set")).toHaveLength(0);
+    setup.setConfirmReplace(true);
+    await setup.save();
+    expect(fields(m.t)[0]).toEqual({ field: "connections.local", value: { base_url: "http://localhost:11434/v1", api: "chat_completions" } });
+    expect(setup.saveState.value).toMatchObject({ kind: "saved", replaced: true });
+  } finally { m.model.dispose(); }
 });

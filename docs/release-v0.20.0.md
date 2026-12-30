@@ -29,6 +29,7 @@ Changes since Studio v0.19.0.
 
 ### Recovery and answers
 
+- In Studio v0.19.0, you could not save a first connection from the screen. This now works.
 - If an agent cannot start or open its session, Studio shows which step failed and that the prompt was not sent when Core can confirm those facts. If changing the connection or working directory ends an agent’s pending background work, a notice appears in History when Core processes the next Turn in that Thread. An accepted answer stays in place; send a correction instead of trying to cancel it.
 - Work records when a Thread you asked needs a manual retry, including when its first attempt fails. The notice records what happened at that time; it is not a live status or a Retry action. If Studio cannot confirm whether a Stop worked, it says so instead of reporting a failure.
 - If access to an enrolled Studio is revoked or replaced, reloading no longer brings back a saved answer from the previous access grant. Text already open in the field stays on screen.
@@ -68,6 +69,7 @@ Studio v0.19.0 からの変更点です。
 
 ### 復旧と回答
 
+- Studio v0.19.0 では、最初の接続を画面から保存できませんでした。今回の更新で保存できるようになりました。
 - エージェントを起動できない場合やセッションを開けない場合は、Core で確認できれば、どの段階で失敗したかと、プロンプトが送信されていないことが表示されます。接続先や作業ディレクトリの変更でエージェントのバックグラウンド作業が終了した場合は、そのスレッドで次のターンを処理するときに履歴に通知が表示されます。受理済みの回答は取り消せないので、訂正を送ってください。
 - 最初の試行で失敗した場合も含め、依頼先の作業に手動での再試行が必要になったことを、右パネルの「作業」タブで確認できます。この通知はその時点の記録で、現在の状態ではありません。この通知から再試行はできません。停止できたか確認できないときは、失敗と表示せず、確認できなかったことを伝えます。
 - 登録先の Studio へのアクセス権が取り消されたり、別の権限に切り替わったりした場合は、読み込み直しても以前の権限で保存した回答は復元されません。すでに入力欄に表示されている本文はそのままです。
