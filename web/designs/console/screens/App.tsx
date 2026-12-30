@@ -1,3 +1,4 @@
+import { HomeRecovery, KeptHome } from "./HomeSelection";
 import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
 import { layoutRefusalWords } from "../../../ui-core/src/layout-words";
 import { conversationArrangementMenu } from "./conversation-arrangement-menu";
@@ -221,6 +222,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view || view === "conversation" && route.view === "enrolled", ...(count !== undefined ? { count } : {}) });
   const conversationNav = nav("conversation", "nav.conversation");
+  const homeNav = model.homeSelection?.choice.value?.kind === "kept" ? nav("home", "nav.home") : undefined;
   const inboxNav = nav("inbox", "nav.inbox", countFact(model.pendingCount.value));
   const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
 
@@ -363,7 +365,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const sidebar: AppSidebarFacts = { model, t, route, narrow, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
     setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected,
     setFold, actions, editThreadTags, moveThread, instance };
-  const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
+  const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, panelPlacement, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
     deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth };
@@ -444,7 +446,7 @@ type NavFact = { key: string; href: string; role: IconRole; label: string; curre
 type AppShellFacts = {
   context: DesignContext; model: AppModel; surface: AppModel["surface"]["value"]; remote?: EnrolledRoute; t: AppModel["t"]["value"]; narrow: boolean; showDestinations: boolean;
   dialog: ReturnType<typeof useWorkSheetDialog>; drawerClose: RefObject<HTMLButtonElement>; closeDrawer(): void;
-  conversationNav: NavFact; inboxNav: NavFact; moreItems: NavFact[];
+  conversationNav: NavFact; inboxNav: NavFact; homeNav?: NavFact; moreItems: NavFact[];
   threadSelection: SidebarThreadSelectionState; layout: ReturnType<typeof useInstalledLayoutApps>; route: AppModel["route"]["value"];
   renameThread: RefObject<(admit: () => ReturnType<NonNullable<AppModel["binding"]["value"]>["handle"]["captureSavedSettings"]>) => void>; selected?: string; fallback(): HTMLElement | null; actions: AppModel["threadActions"]["value"];
   settings: boolean; panelView: ReturnType<typeof useConversationPanel>; panelPlacement: ReturnType<typeof projectFrame>["panelPlacement"]; frameIntent: (intent: Parameters<typeof transitionFrame>[1]) => void;
@@ -458,7 +460,7 @@ type AppShellFacts = {
 };
 
 function AppShell({ shell }: { shell: AppShellFacts }) {
-  const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems, threadSelection, layout,
+  const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
     shellRef, chrome, managedDesktop, sidebar, appWidth } = shell;
@@ -476,7 +478,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
-        destinations={[conversationNav, inboxNav, ...moreItems]}
+        destinations={[...(homeNav ? [homeNav] : []), conversationNav, inboxNav, ...moreItems]}
         appsHidden={!narrow && !!context.prefs.value.navCollapsed}
         separator={<LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
         width={widths.sidebar.width} min={widths.sidebar.min} max={widths.sidebar.max}
@@ -505,7 +507,8 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
           {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <>
           <AppsHost context={context} />
-          {route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
+          {route.view === "conversation" && !route.threadId && <HomeRecovery model={model} />}
+          {model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
@@ -513,6 +516,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         </section>
         </ConsoleRegion>
         <nav class="tabbar" aria-label={t("nav.views")}>
+          {homeNav && <NavItem {...homeNav} />}
           <NavItem {...inboxNav} />
           <NavItem {...conversationNav} />
           <MoreMenu label={t("nav.more")} items={moreItems} />

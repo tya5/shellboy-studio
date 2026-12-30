@@ -86,6 +86,12 @@ Open **Thread panel > Work**. **Running** shows active work. **Direct children**
 
 Context commands are experimental. The **Context commands** group is also under **Thread**, including in the phone sheet. The card appears when Studio has accepted saved commands; an absent card during an incomplete read does not confirm that there are none. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
+## Try and keep a Home
+
+Ask in a conversation for a Home that shows your waiting questions, today's schedule for that Thread, or today's conversation usage. Use the action under the saved answer to try it in the conversation; your composer stays available. **Back to conversation** leaves the trial without saving it.
+
+**Keep as Home** saves the version you tried. Home appears in navigation and opens on a bare launch of this Studio, including on a paired phone. An explicit address, Back, or a notification takes precedence. To remove the saved choice, use **Restore default** on Home or in **Settings → Home**. This does not remove the proposal.
+
 ## Connect a model
 
 If there is no model connection, choose **Connect a model service**. Select your provider or proxy, verify the address and API format, and provide a key if required. An API key is separate from a Claude or ChatGPT subscription. Claude Code and Codex are connected under External agent. Supported presets can offer to use a key already in the Core's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same card or enter its exact ID. Testing writes nothing; only Save writes the connection. Then select **Save and use this connection** and **Go to Conversation**. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.

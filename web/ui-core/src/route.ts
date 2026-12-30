@@ -1,7 +1,7 @@
 import { parseLaunchQuery, formatLaunchQuery } from "./app-launch-route";
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
-export type ViewName = "conversation" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
-export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", "instructions", "docs", "appearance", "studio", "core"] as const;
+export type ViewName = "conversation" | "home" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
+export const SETTINGS_SECTIONS = ["general", "home", "connections", "storage", "index", "instructions", "docs", "appearance", "studio", "core"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
@@ -48,6 +48,7 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
     const endpoint = threadId && binding?.threadId === threadId && typeof binding.endpoint === "string" ? binding.endpoint : undefined;
     return { view: "enrolled", threadId, endpoint };
   }
+  if (parts.length === 1 && parts[0] === "home") return { view: "home" };
   if (parts[0] === "inbox") {
     if (parts[1] === "request" && parts[2] && parts.length === 3) {
       try { return { view: "inbox", messageId: decodeURIComponent(parts[2]) }; } catch { /* use Inbox without a target */ }

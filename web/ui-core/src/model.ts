@@ -1,5 +1,6 @@
 import { homeSources } from "./home-sources";
 import { HomeTrial } from "./home-trial";
+import { HomeSelection } from "./home-selection";
 import type { HomeClient } from "./home-choice";
 import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
@@ -524,6 +525,7 @@ export class AppModel {
 
   private readonly rescueConversation: boolean;
   readonly homeTrial?: HomeTrial;
+  readonly homeSelection?: HomeSelection;
 
   observeHome(visible: Parameters<typeof homeSources>[2]) {
     const clock = computed(() => ({ now: this.now.value, offsetMinutes: -new Date(this.now.value).getTimezoneOffset() }));
@@ -537,6 +539,7 @@ export class AppModel {
     this.source = options.data;
     this.data = options.data;
     if (options.home) {
+      this.homeSelection = new HomeSelection(options.home);
       this.homeTrial = new HomeTrial(options.home, () => {
         const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
         return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
@@ -1284,11 +1287,11 @@ export class AppModel {
     if (next.route) this.navigate(next.route);
   }
 
-  navigate(route: Route): void {
+  navigate(route: Route, mode: "push" | "replace" = "push"): void {
     if (this.changeRoute(route)) {
       this.homeTrial?.leave();
       const chosen = this.route.peek();
-      this.onNavigate?.(formatRoute(chosen), chosen, "push");
+      this.onNavigate?.(formatRoute(chosen), chosen, mode);
     }
   }
 

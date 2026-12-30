@@ -348,3 +348,9 @@ Write a PNG, JPEG, GIF, or WebP file, then include its path in Markdown, for exa
 A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Write a path with spaces inside angle brackets, for example `![Chart](<C:\My Files\chart.png>)`. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, Studio offers its path through the normal Markdown file link action. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.
 
 An image you attach with `shellboy attachment add --path PATH --kind image` also shows in the conversation, under the same rules as a local image. Studio reads the file at that path when it shows it, so it shows the file as it is now, not as it was when you attached it.
+
+## Propose a Home
+
+When asked, write one UTF-8 JSON file atomically to `$SHELLBOY_DATA_DIR/studio/homes/<slug>.json`. Use a lowercase slug of up to 32 letters, digits or hyphens, starting with a letter or digit. The file takes `version: 1`, a short single-line `title` and one to three distinct `sources` in display order: `questions`, `schedule`, `usage`. Do not include retrieved rows, credentials or executable instructions.
+
+Finish the saved answer with a standalone `[label](shellboy-home:slug?rev=digest)` paragraph. Replace `digest` with the lowercase SHA-256 of the exact file bytes. Use the title or another plain label; Studio adds the Try verb. For a revision, use a new slug so the old offer can still be tried. Only the person can try or keep the proposal.

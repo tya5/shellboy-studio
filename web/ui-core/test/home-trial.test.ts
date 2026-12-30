@@ -26,8 +26,8 @@ it("only publishes the latest explicit Try and restores reading only on Return",
     const current = f.begin("two"), released = f.respond();
     old(read); await original;
     expect(f.trial.shown.value).toBeUndefined();
-    released(read); await current;
-    expect(f.trial.shown.value?.candidate).toBe(candidate);
+    released({ kind: "read", value: { ...candidate, profile: { ...candidate.profile, title: "Latest morning" } } }); await current;
+    expect(f.trial.shown.value?.candidate.profile.title).toBe("Latest morning");
     f.trial.returnToHistory();
     expect(f.restore).toHaveBeenCalledOnce();
     expect(f.trial.shown.value).toBeUndefined();
