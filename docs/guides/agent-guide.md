@@ -192,6 +192,31 @@ For the separate, explicitly approved capability to answer a remote Studio's
 plain-text human questions, see [enrolled answers](enrolled-answers.md). The
 direct Thread-list endpoint remains read-only.
 
+## Offer a Home trial
+
+When asked to make a Home, write one UTF-8 JSON file (no BOM, at most 4096 bytes) to
+`$SHELLBOY_DATA_DIR/studio/homes/<slug>.json`. The slug starts with an ASCII
+lowercase letter or digit and has at most 32 lowercase letters, digits or
+hyphens. Use a fresh slug for each revision so older answers still work.
+
+```json
+{"version":1,"title":"今日の確認","sources":["questions","schedule","usage"]}
+```
+
+Choose one to three distinct sources in the order the person wants. The
+schedule belongs to this Thread; the file contains no Thread IDs, rows, code,
+layout, or credentials. Compute the SHA-256 of the exact bytes after writing
+(`shasum -a 256` on macOS or `sha256sum` on Linux). End a short answer with a
+standalone Markdown link in the same prose item, with the actual 64 lowercase
+hex digits in place of `<sha256>`:
+
+```md
+[今日の確認](shellboy-home:morning-2?rev=<sha256>)
+```
+
+Studio supplies the Try wording. Writing the file or answering does not open
+the trial or change Home; the person chooses whether to try it.
+
 ## Write a Studio layout
 
 Write `$SHELLBOY_DATA_DIR/studio/layouts/<name>.json`. Use a slug of up to 32

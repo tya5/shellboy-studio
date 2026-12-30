@@ -1,3 +1,6 @@
+import { homeSources } from "./home-sources";
+import { HomeTrial, type TrialAddress } from "./home-trial";
+import type { HomeClient } from "./home-choice";
 import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
@@ -170,6 +173,7 @@ export interface AppModelOptions {
   /** Writes the route to wherever the location lives (the fragment in a browser). */
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
   arrangementRecord?: ArrangementRecord;
+  home?: { client: HomeClient; address: TrialAddress };
 }
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -519,12 +523,29 @@ export class AppModel {
   readonly scheduler: AppModelOptions["scheduler"];
 
   private readonly rescueConversation: boolean;
+  readonly homeTrial?: HomeTrial;
+
+  observeHome(visible: Parameters<typeof homeSources>[2]) {
+    const clock = computed(() => ({ now: this.now.value, offsetMinutes: -new Date(this.now.value).getTimezoneOffset() }));
+    return homeSources(this.source, this.pending, visible, clock);
+  }
+
   constructor(options: AppModelOptions) {
     this.rescueConversation = options.rescueConversation === true;
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
     this.data = options.data;
+    if (options.home) {
+      this.homeTrial = new HomeTrial(options.home.client, options.home.address, () => {
+        const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
+        return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
+          directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
+          connected: this.data.availability.value === "connected" };
+      });
+      this.disposers.push(() => this.homeTrial?.close());
+    }
+
     this.enrolledAnswers = options.enrolledAnswers;
     this.sessionCopy = options.copy;
     this.reloadCopy = options.copy && new CopyMirror(options.copy);
@@ -1730,6 +1751,7 @@ export class AppModel {
     if (pathAttachment && draftTarget) this.pageDrafts.reserveMessage(draftTarget, pathAttachment.key, operationId, payload);
     // A plain send takes its text out of the draft at its dispatch; the record owns it from here (#618).
     if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
+    if (payload.command === "message.send" || withImages) this.homeTrial?.dispatched(threadId);
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)
       : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, selected)

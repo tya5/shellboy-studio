@@ -1,4 +1,6 @@
 import { QuestionBody, useQuestionBody } from "./question-body";
+import { ConversationHomeTrial } from "./ConversationHomeTrial";
+import type { HomeOffer } from "../../../ui-core/src/home-choice";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
@@ -97,7 +99,7 @@ import { EmptyHistory, HistoryTotal, HistoryViewport, WindowedScroll } from "./W
 import { useThreadRows } from "./thread-rows";
 import { rowsOf, type ShownRows } from "../../../ui-core/src/threads";
 import { BranchMark } from "../system/components/BranchMark";
-import { Button, IconButton } from "../system/components/Button";
+import { ActionRow, Button, IconButton } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { ContextRing } from "../system/components/ContextRing";
 import { ModelPicker } from "../system/components/ModelPicker";
@@ -341,7 +343,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={statedRelation(node)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={statedRelation(node)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} canonicalOffer={item.source.kind === "text" && displayEntry?.body.kind === "typed-canonical"} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -870,7 +872,7 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   </Disclosure>;
 }
 
-function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
+function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative, canonicalOffer }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean; canonicalOffer?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const mounted = useContext(MountedConversation);
@@ -886,8 +888,13 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const hasCompleteRead = completeBody(body);
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
+  const canOffer = (node.kind === "assistant" || node.kind === "assistant_response") && (nodeAuthoritative && hasCompleteRead
+    ? wholeMessage !== undefined : body?.text === undefined && canonicalOffer);
+  const offerAction = binding && model.homeTrial && canOffer ? (offer: HomeOffer) =>
+    <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
+
   return (
-    <ConversationFileLinks model={model} node={node}><SavedMessageView t={t} threadId={threadId} nodeId={row.id} mark={mark} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+    <ConversationFileLinks model={model} node={node}><SavedMessageView t={t} threadId={threadId} nodeId={row.id} mark={mark} offerAction={offerAction} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
       <MessageRelation model={model} id={row.id} provenance={provenance} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}
@@ -902,6 +909,25 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
       ) : null}
     </SavedMessageView></ConversationFileLinks>
   );
+}
+
+function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; binding: ConversationBinding; rowKey: string; offer: HomeOffer }) {
+  const trial = model.homeTrial!;
+  const key = JSON.stringify([rowKey, offer.slug, offer.digest]);
+  const feedback = trial.feedback.value;
+  const state = feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
+  const t = model.t.value;
+  const connected = model.connection.value === "connected";
+  return <ActionRow><Button variant="ghost" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
+    : state === "reading" ? running(t("common.loading")) : undefined} onClick={event => {
+    const opener = event.currentTarget;
+    const reader = binding.longReader.peek(), revision = reader?.acceptedView.peek().revision;
+    const current = binding.capture(() => reader !== undefined && reader === binding.longReader.peek() && reader.acceptedView.peek().revision === revision);
+    void trial.try(binding, key, offer, current, () => model.scheduler.frame(() => {
+      if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
+    }));
+  }}>{t("home.try", { label: offer.label })}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
+    state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
 }
 
 type AttachmentRemoval = { id: string; name: string; image: boolean; managed: boolean; thread: string; instance: string; opener: HTMLElement };
@@ -1848,12 +1874,12 @@ function useInspectorAutomation(context: ThreadContext) {
   return [...runtime?.definitions ?? [], contextCommandsSection({ model, pages: commands, live, context, publication: card.commands })];
 }
 
-export function OrderedHistory({ model, binding, win, t, openThreadSettings, reveal }: { model: AppModel; binding: ConversationBinding; win: ConversationBinding["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
+export function OrderedHistory({ model, binding, win, t, openThreadSettings, reveal, covered }: { covered?: boolean; model: AppModel; binding: ConversationBinding; win: ConversationBinding["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
   return <>{!win && model.ownSendTail(binding.threadId).map(row => renderOwnSend(model, row, openThreadSettings))}<ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
     kind: "window", content: <><ReplyAnnouncement win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} hasOwnSend={model.conversationHasOwnSend(binding.threadId)}
       renderAcceptedView={snapshot => <SavedWindowContent binding={binding} model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
-      onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, covered ? [] : ids)}
+      onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, covered ? undefined : demand)} /></>,
   }} /></>;
 }
 
@@ -2091,6 +2117,8 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
     return hasComposer && frame ? followVisibleViewport(frame) : undefined;
   }, [hasComposer]);
   const diagnostic = win?.diagnostic.value;
+  const trial = model.homeTrial?.shown.value;
+  const showTrial = trial?.binding === binding ? trial : undefined;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
@@ -2099,8 +2127,8 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory}} : undefined}
-      historyFallback={historyFallback}
+      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial}} : undefined}
+      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

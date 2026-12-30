@@ -326,8 +326,9 @@ it("renders the History fallback in the History viewport, never in the chrome (#
       status={<div data-conversation-row="status" />} held={<div data-conversation-row="held" />} composer={<textarea />} />, host));
     const convo = host.querySelector(".convo")!;
     const fallback = convo.querySelector(".conversation-history-fallback")!;
-    expect(fallback.parentElement).toBe(convo);
-    expect(fallback.nextElementSibling?.className).toBe("conversation-column-chrome");
+    const chrome = convo.querySelector(".conversation-column-chrome")!;
+    expect(fallback.closest(".conversation-column-chrome")).toBeNull();
+    expect(fallback.compareDocumentPosition(chrome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...host.querySelector(".conversation-column-chrome")!.children].map(node => node.getAttribute("data-conversation-row") ?? node.className))
       .toEqual(["status", "held", "dock"]);
     expect(fallback.textContent || fallback.querySelector(`[aria-label="${t("convo.loading")}"]`)).toBeTruthy();

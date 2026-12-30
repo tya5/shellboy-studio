@@ -1,3 +1,4 @@
+import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
 import { IconButton } from "../Button";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
@@ -11,7 +12,8 @@ import { isImeKeydown } from "../../../../../ui-core/src";
 import { fileDestination } from "./file-destination";
 import { createRenderer } from "./markdown";
 
-type Create = () => (text: string, externalImages?: boolean) => string;
+type Create = typeof createRenderer;
+type OfferAction = (offer: HomeOffer) => ComponentChildren;
 export const MessageExternalImages = createContext(true);
 
 export function splitStableMarkdown(text: string): { stable: string[]; tail: string } {
@@ -134,14 +136,18 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
   return [...template.content.childNodes].map(convert);
 }
 
-export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create }) {
+export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create, offerAction }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create; offerAction?: OfferAction }) {
   const appLink = useContext(MessageAppLinks);
   const externalImages = useContext(MessageExternalImages);
-  const children = useMemo(() => htmlNodes(create()(text, externalImages), copyLabel, copiedLabel, copyFailedLabel, appLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages]);
-  return <>{children}</>;
+  const rendered = useMemo(() => {
+    let offer: HomeOffer | undefined;
+    const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined);
+    return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink), offer };
+  }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages, !!offerAction]);
+  return <>{rendered.children}{rendered.offer && offerAction?.(rendered.offer)}</>;
 });
 
-export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create }) {
+export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer, offerAction }: { offerAction?: OfferAction; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create }) {
   // One rendering of a message body (Studio 579): the renderer is part of this module, so the first
   // committed frame is final. A lazily loaded renderer made every row reflow once after load.
   const create = renderer ?? createRenderer;
@@ -149,10 +155,10 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   const viewer = useContext(ImageViewerHost);
   const occurrences = new Map<string, number>();
   const keyed = (block: string) => { const occurrence = occurrences.get(block) ?? 0; occurrences.set(block, occurrence + 1); return `markdown:${block}:${occurrence}`; };
-  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
+  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} offerAction={!live ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, children }: { reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, offerAction, children }: { offerAction?: OfferAction; reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
     <div class="msg">
       <div class={bot ? "av message-bot" : "av"}>
@@ -163,7 +169,7 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
           {typeof who === "string" ? who : <a href={who.href} title={who.sourceId} aria-label={`${who.role}: ${who.label} (${who.sourceId})`}>{who.label}{who.fallbackId ? <> <code class="sender-id">{who.fallbackId}</code></> : null}</a>}
           {at ? <small class="mono">{at}</small> : null}
         </div>
-        <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} />
+        <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} offerAction={offerAction} />
         {notice ? <div class="message-notice">{notice}</div> : null}
         {children}
         {(copyMessage && text) || actions ? <div class="msg-acts">

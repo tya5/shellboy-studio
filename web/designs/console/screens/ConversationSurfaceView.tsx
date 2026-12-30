@@ -82,12 +82,12 @@ export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: 
 
 type Reader = NonNullable<NonNullable<AppModel["binding"]["value"]>["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, thread, paneId, geometry, activate, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, status, held, composer, panelView }: {
+export function ConversationSurfaceView({ t, root, thread, paneId, geometry, activate, tabStrip, tabPanel, admitted: handleAdmitted, openError, retryOpen, deleted, pending, diagnostic, createThread, history, historyFallback, trial, status, held, composer, panelView }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; thread?: string; paneId?: string; geometry?: JSX.CSSProperties; activate?(): void; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string }; admitted: boolean; openError?: string | undefined; retryOpen?(): void; deleted?: boolean;
   /** No Thread is chosen and the sidebar cannot answer its first one yet: the History's loading blocks, not the empty state (Studio issue 587). */
   pending?: boolean | undefined;
   diagnostic?: Reader["diagnostic"]["value"];
-  createThread?(): void; history?: HistorySource; historyFallback?: "loading" | "unsupported"; status?: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
+  createThread?(): void; history?: HistorySource; historyFallback?: "loading" | "unsupported"; trial?: ComponentChildren; status?: ComponentChildren; held?: ComponentChildren; composer?: ComponentChildren;
   panelView: ConversationPanel;
 }) {
   const chromeExtent = useShellExtent<HTMLDivElement>("block");
@@ -97,8 +97,13 @@ export function ConversationSurfaceView({ t, root, thread, paneId, geometry, act
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
       {/* A History fallback (loading rows, unsupported owner) is a History state: it fills the History viewport, so the chrome keeps its idle place (#547). */}
-      {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
+      <div class="conversation-history-slot" data-trial={!!trial || undefined}>
+        <div class="conversation-history-content" inert={!!trial}>
+          {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
         : !openError && pending ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{ kind: "loading" }} /></div> : null}
+        </div>
+        {trial ? <div class="conversation-home-trial">{trial}</div> : null}
+      </div>
       <div class="conversation-column-chrome" ref={chromeExtent}>
         {admitted ? null : deleted ? <Notice tone="bad" title={t("convo.deletedTab")} /> : openError ? retryOpen ? <Notice tone="bad" title={t("convo.openFailed")} actions={<Button variant="retry" onClick={retryOpen}>{t("action.retry")}</Button>}>{openError}</Notice>
           : <EmptyState role="empty.noThread" title={t("convo.openFailed")} body={openError} />

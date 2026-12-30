@@ -238,7 +238,7 @@ export function transition<C, S = unknown>(state: Lifecycle<C, S>, event: Event<
       if (next.mode.readiness === "ready" && !event.replaced && !event.moved
         && !(event.returned && (event.restartOnReturn || next.current || next.queued || next.hint || next.wanted))) break;
       // The read in flight belongs to a retired generation: its late reply settles nothing, and the read still wanted is
-      // asked once (Studio #668). A return with no read open asks nothing: the accepted cut stays as it was.
+      // asked once (Studio #668). By default, a return with no read open asks nothing: the accepted cut stays as it was.
       detach();
       // Same owner data, new instance: a kept cut stays on screen, unconfirmed, until the new instance's first
       // page replaces it in one step; every other run empties at once. Another directory's cut always goes.
