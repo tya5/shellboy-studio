@@ -4,9 +4,9 @@ use crate::{
         MAX_SELECTION_BYTES, Profile, Record, Refusal, STANDARD_REVISION, Selection, Source,
         UNREADABLE_REVISION, Write,
     },
-    local_browser::{RequestKind, admit},
+    local_browser::{AdmissionRefusal, RequestKind, admit_checked},
     owner::Owner,
-    server::{AppState, authorized},
+    server::AppState,
     studio_files::{self, Directory, Kind, revision, slug},
 };
 use axum::{
@@ -25,6 +25,10 @@ use std::{
 };
 
 const FILE: &str = "home.json";
+// The compact Keep envelope is larger than Reset; the longest revision is SHA-256 hex.
+const MAX_REVISION_BYTES: usize = 64;
+const MAX_WRITE_BYTES: usize =
+    MAX_SELECTION_BYTES + MAX_REVISION_BYTES + br#"{"kind":"keep","revision":"","record":}"#.len();
 
 fn refused(reason: Refusal) -> Response {
     reply(
@@ -53,7 +57,7 @@ fn validate(record: &Record) -> Result<(), Refusal> {
         &record.schedule_thread_id,
     ) {
         (false, None) => Ok(()),
-        (true, Some(id)) if !id.is_empty() && id.len() <= 128 => Ok(()),
+        (true, Some(_)) => Ok(()),
         _ => Err(Refusal::InvalidThread),
     }
 }
@@ -64,30 +68,51 @@ fn standard() -> Selection {
     }
 }
 
-fn broken(revision: String) -> Selection {
-    Selection::Broken { revision }
+struct Observed {
+    revision: String,
+    bytes: Option<Vec<u8>>,
 }
 
-fn selection(data: &Path, dir: &Directory) -> Result<Selection, Refusal> {
+impl Observed {
+    fn sentinel(revision: &str) -> Self {
+        Self {
+            revision: revision.into(),
+            bytes: None,
+        }
+    }
+
+    fn describe(self) -> Selection {
+        let Self { revision, bytes } = self;
+        if revision == STANDARD_REVISION {
+            return standard();
+        }
+        match bytes.and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok()) {
+            Some(record) if validate(&record).is_ok() => Selection::Kept { revision, record },
+            _ => Selection::Broken { revision },
+        }
+    }
+}
+
+fn observe(data: &Path, dir: &Directory) -> Result<Observed, Refusal> {
     match fs::symlink_metadata(data.join("studio").join(FILE)) {
         Ok(meta) if !meta.is_file() || meta.len() > MAX_SELECTION_BYTES as u64 => {
-            return Ok(broken(UNREADABLE_REVISION.into()));
+            return Ok(Observed::sentinel(UNREADABLE_REVISION));
         }
         Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(standard()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Observed::sentinel(STANDARD_REVISION));
+        }
         Err(_) => return Err(Refusal::Unavailable),
     }
-    let bytes = match studio_files::read(dir, FILE, MAX_SELECTION_BYTES) {
-        Ok(bytes) => bytes,
-        Err(Refusal::TooLarge) => return Ok(broken(UNREADABLE_REVISION.into())),
-        Err(Refusal::Missing) => return Ok(standard()),
-        Err(_) => return Err(Refusal::Unavailable),
-    };
-    let revision = revision(&bytes);
-    Ok(match serde_json::from_slice::<Record>(&bytes) {
-        Ok(record) if validate(&record).is_ok() => Selection::Kept { revision, record },
-        _ => broken(revision),
-    })
+    match studio_files::read(dir, FILE, MAX_SELECTION_BYTES) {
+        Ok(bytes) => Ok(Observed {
+            revision: revision(&bytes),
+            bytes: Some(bytes),
+        }),
+        Err(Refusal::TooLarge) => Ok(Observed::sentinel(UNREADABLE_REVISION)),
+        Err(Refusal::Missing) => Ok(Observed::sentinel(STANDARD_REVISION)),
+        Err(_) => Err(Refusal::Unavailable),
+    }
 }
 
 pub(crate) async fn file<O: Owner>(
@@ -112,7 +137,7 @@ pub(crate) async fn get<O: Owner>(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         match Directory::studio(&data) {
-            Ok(dir) => selection(&data, &dir),
+            Ok(dir) => observe(&data, &dir).map(Observed::describe),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(standard()),
             Err(_) => Err(Refusal::Unavailable),
         }
@@ -126,16 +151,15 @@ pub(crate) async fn post<O: Owner>(state: AppState<O>, team: bool, request: Requ
     if team {
         return refused(Refusal::Forbidden);
     }
-    if !authorized(&state, request.headers()) {
-        return refused(Refusal::Unauthorized);
-    }
-    if admit(&state, None, request.headers(), RequestKind::Post).is_none() {
-        return refused(Refusal::Forbidden);
+    match admit_checked(&state, None, request.headers(), RequestKind::Post) {
+        Ok(_) => {}
+        Err(AdmissionRefusal::Unauthorized) => return refused(Refusal::Unauthorized),
+        Err(AdmissionRefusal::Forbidden) => return refused(Refusal::Forbidden),
     }
     let Ok(permit) = state.global.clone().try_acquire_owned() else {
         return refused(Refusal::Busy);
     };
-    let Ok(body) = to_bytes(request.into_body(), MAX_SELECTION_BYTES + 512).await else {
+    let Ok(body) = to_bytes(request.into_body(), MAX_WRITE_BYTES).await else {
         return refused(Refusal::TooLarge);
     };
     let Ok(write) = serde_json::from_slice::<Write>(&body) else {
@@ -204,23 +228,18 @@ fn commit(
         Err(fs::TryLockError::WouldBlock) => return Err(Refusal::Busy),
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
-    let current = selection(data, &dir)?;
+    let current = observe(data, &dir)?;
     let seen = match &write {
         Write::Keep { revision, .. } | Write::Reset { revision } => revision,
     };
-    let actual = match &current {
-        Selection::Kept { revision, .. }
-        | Selection::Broken { revision }
-        | Selection::Standard { revision } => revision,
-    };
-    if seen != actual {
-        return Ok((false, current));
+    if seen != &current.revision {
+        return Ok((false, current.describe()));
     }
     verification?;
     let path = studio.join(FILE);
     let updated = match write {
         Write::Reset { .. } => {
-            if !matches!(current, Selection::Standard { .. }) {
+            if current.revision != STANDARD_REVISION {
                 remove_selection(&path).map_err(|_| Refusal::Unavailable)?;
             }
             standard()
