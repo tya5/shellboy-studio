@@ -41,18 +41,13 @@ async function boundedBody(response: Response, limit: number) {
 }
 const decode = (bytes: Uint8Array<ArrayBuffer>) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 const json = async (response: Response): Promise<unknown> => JSON.parse(decode(await boundedBody(response, maxResponseBytes)));
-async function digest(bytes: Uint8Array<ArrayBuffer>) {
-  const hash = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
 function responseRefusal(value: unknown, code: number) {
   if (!isObject(value) || value.kind !== "refused" || typeof value.reason !== "string") return;
   const reason = value.reason as HomeRefusal;
   return Object.hasOwn(status, reason) && status[reason] === code ? refused(reason) : undefined;
 }
 
-async function choice(value: unknown): Promise<HomeChoice | undefined> {
+function choice(value: unknown): HomeChoice | undefined {
   if (!isObject(value)) return;
   const { kind, revision, record } = value;
   if (kind === "standard" && revision === "standard") return { kind, revision };
@@ -63,7 +58,7 @@ async function choice(value: unknown): Promise<HomeChoice | undefined> {
     || Object.keys(record).length !== (thread === undefined ? 4 : 5)
     || encoder.encode(JSON.stringify(record)).length > MAX_HOME_SELECTION_BYTES) return;
   const bytes = encoder.encode(source);
-  if (bytes.length > MAX_HOME_PROFILE_BYTES || await digest(bytes) !== expected) return;
+  if (bytes.length > MAX_HOME_PROFILE_BYTES) return;
   const admission = parseHomeProfile(bytes);
   if (!admission.ok) return;
   const scheduled = admission.profile.sources.includes("schedule");
@@ -79,7 +74,7 @@ export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
       const response = await request(selectionPath, { signal });
       const value = await json(response);
       if (!response.ok) return responseRefusal(value, response.status) ?? refused("unavailable");
-      const current = await choice(value);
+      const current = choice(value);
       return current ? readValue(current) : refused("invalid_format");
     } catch { return refused("unavailable"); }
   };
@@ -96,7 +91,6 @@ export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
           return refused("invalid_digest");
         }
         const bytes = await boundedBody(response, MAX_HOME_PROFILE_BYTES);
-        if (await digest(bytes) !== expected) return refused("invalid_digest");
         const result = parseHomeProfile(bytes);
         return result.ok ? readValue({ slug, digest: expected, source: decode(bytes), profile: result.profile }) : refused(result.reason);
       } catch (error) { return refused(error instanceof BodyTooLarge ? "too_large" : "unavailable"); }
@@ -109,10 +103,10 @@ export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
         });
         const value = await json(response);
         if (response.ok) {
-          const saved = await choice(value);
+          const saved = choice(value);
           if (saved) return { kind: "saved", choice: saved };
         } else if (response.status === 409 && isObject(value) && value.kind === "refused" && value.reason === "stale") {
-          const current = await choice(value.current);
+          const current = choice(value.current);
           if (current) return { kind: "refused", reason: "stale", current };
         } else {
           const refusal = responseRefusal(value, response.status);

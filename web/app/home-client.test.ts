@@ -29,9 +29,9 @@ it("gets and admits the offered exact bytes, and posts the same bytes on Keep", 
   expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual(write);
 });
 
-it("checks the bytes against the saved digest even with a matching ETag", async () => {
+it.each(['"different"', undefined])("refuses a nonmatching or missing bridge ETag (%s)", async tag => {
   const digest = await hash(source);
-  const client = createHomeClient(async () => new Response("not the offered profile", { headers: { ETag: `"${digest}"` } }));
+  const client = createHomeClient(async () => new Response(source, { headers: tag === undefined ? {} : { ETag: tag } }));
   expect(await client.tryOffer({ slug: "morning", digest, label: "Daily review" })).toEqual({ kind: "refused", reason: "invalid_digest" });
 });
 

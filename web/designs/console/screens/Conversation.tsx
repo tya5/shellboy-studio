@@ -343,7 +343,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (!readOnly && !markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = !readOnly && item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={statedRelation(node)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} canonicalOffer={item.source.kind === "text" && displayEntry?.body.kind === "typed-canonical"} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} readOnly={readOnly} reserveActionLane={reserveActionLane} markRowKey={`item:${item.key}`} node={node} provenance={statedRelation(node)} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined && (!readOnly || node.items !== undefined || node.excerpt_truncated === true) ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -872,7 +872,7 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   </Disclosure>;
 }
 
-function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative, canonicalOffer }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean; canonicalOffer?: boolean }) {
+function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { readOnly?: boolean; reserveActionLane?: boolean; markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const mounted = useContext(MountedConversation);
@@ -888,8 +888,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const hasCompleteRead = completeBody(body);
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
-  const canOffer = (node.kind === "assistant" || node.kind === "assistant_response") && (nodeAuthoritative && hasCompleteRead
-    ? wholeMessage !== undefined : body?.text === undefined && canonicalOffer);
+  const canOffer = canCopy && (node.kind === "assistant" || node.kind === "assistant_response");
   const offerAction = binding && model.homeTrial && canOffer ? (offer: HomeOffer) =>
     <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
 
@@ -921,9 +920,7 @@ function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; bind
   return <ActionRow><Button variant="ghost" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
     : state === "reading" ? running(t("common.loading")) : undefined} onClick={event => {
     const opener = event.currentTarget;
-    const reader = binding.longReader.peek(), revision = reader?.acceptedView.peek().revision;
-    const current = binding.capture(() => reader !== undefined && reader === binding.longReader.peek() && reader.acceptedView.peek().revision === revision);
-    void trial.try(binding, key, offer, current, () => model.scheduler.frame(() => {
+    void trial.try(binding, key, offer, () => model.scheduler.frame(() => {
       if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
     }));
   }}>{t("home.try", { label: offer.label })}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(

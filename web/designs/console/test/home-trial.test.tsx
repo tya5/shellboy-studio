@@ -18,17 +18,23 @@ const candidate: HomeCandidate = { slug: "morning", digest, source: '{"version":
   profile: { version: 1, title: "Morning check", sources: ["questions"] } };
 
 it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s and returns to the same conversation and draft", async kind => {
+  let finishTry!: (value: Awaited<ReturnType<HomeClient["tryOffer"]>>) => void;
   const tryOffer = vi.fn<HomeClient["tryOffer"]>().mockResolvedValueOnce({ kind: "refused", reason: "invalid_digest" })
+    .mockImplementationOnce(() => new Promise(resolve => { finishTry = resolve; }))
     .mockResolvedValue({ kind: "read", value: candidate });
-  let marker: string | undefined;
+  let marker: string | undefined, serial = 0;
   const f = await fixtureModel({ ownerResponds: call => call.command !== "message.send", capabilities: ["history.window"], threadId: "t", home: {
     client: { tryOffer, read: vi.fn(), write: vi.fn() },
-    address: { push: id => { marker = id; }, back: id => { expect(id).toBe(marker); marker = undefined; f.model.homeTrial?.location(undefined); return true; } },
+    address: { push: () => marker = `entry-${++serial}`, back: id => { expect(id).toBe(marker); marker = undefined; f.model.homeTrial?.location(undefined); return true; } },
   }, configure(db) {
     db.threads = { t: summary("t") }; db.details.t = details("t");
     db.history.t = [{ kind, node_id: "answer", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
       { kind: "user", node_id: "human", selection: { ordinal: 1 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: true }] },
-      { kind, node_id: "clipped", selection: { ordinal: 2 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: false }] }];
+      { kind, node_id: "clipped", selection: { ordinal: 2 }, items: [{ kind: "text", item_identity: "text", text: offer, text_complete: false }] },
+      { kind, node_id: "unfinished", selection: { ordinal: 3 }, items: [
+        { kind: "text", item_identity: "early", text: offer.replace("Morning check", "Early check"), text_complete: true },
+        { kind: "text", item_identity: "later", text: "Unfinished final item", text_complete: false },
+      ] }];
   } });
   const host = document.createElement("div");
   document.body.append(host);
@@ -46,6 +52,8 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     expect(tryOffer).not.toHaveBeenCalled();
     expect(button("Try Morning check", host.querySelector('[data-node="human"]')!)).toBeUndefined();
     expect(button("Try Morning check", host.querySelector('[data-node="clipped"]')!)).toBeUndefined();
+    expect(host.textContent).toContain("Early check");
+    expect(button("Try Early check")).toBeUndefined();
     const composer = () => host.querySelector<HTMLTextAreaElement>("textarea[data-conversation-composer]") ?? host.querySelector("textarea")!;
     const field = composer();
     field.value = "Draft to keep";
@@ -54,6 +62,15 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     await refusal.promise;
     expect(visibleOffer()?.closest(".message-markdown")?.textContent).toContain("Prose that must stay.");
     act(() => visibleOffer()!.click());
+    const updated = published("new saved History prose while Try is pending", () => host.textContent!.includes("New saved History prose"));
+    try {
+      f.db.history.t!.push({ kind: "user", node_id: "new-history", selection: { ordinal: 4 },
+        items: [{ kind: "text", item_identity: "text", text: "New saved History prose", text_complete: true }] });
+      f.db.historyRevisions.t = 2;
+      f.t.push({ t: "changed", thread_ids: ["t"], list: true, config_changed: false });
+      await updated.promise;
+      finishTry({ kind: "read", value: candidate });
+    } finally { updated.dispose(); }
     await trial.promise;
     expect(tryOffer).toHaveBeenLastCalledWith({ slug: "morning", digest, label: "Morning check" }, expect.any(AbortSignal));
     expect(visibleOffer()).toBeUndefined();
