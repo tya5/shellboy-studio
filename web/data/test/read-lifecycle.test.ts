@@ -435,22 +435,23 @@ it("restores loss-only confirmation without a read but keeps a replaced cut unco
 });
 
 
-it.each(["idle", "open"] as const)("restarts page one on a qualified return with a reader %s", async before => {
-  const life = new ReadLifecycle<Rows>(() => {});
-  await life.request("reconcile", async () => accepted([1]), { newScope: true });
-  let reply: ((value: ReadResult<Rows>) => void) | undefined;
-  let previous: Promise<Rows | undefined> | undefined;
-  if (before === "open") {
-    await new Promise<void>(started => {
-      previous = life.request("reconcile", () => new Promise(resolve => { reply = resolve; started(); }));
-    });
+it.each(["idle", "open"] as const)("restarts page one on a qualified return with a reader %s", before => {
+  let state = transition(initialLifecycle<Rows>(), bind).next;
+  state = transition(state, { type: "reply", demand: state.current!, result: accepted([1]) }).next;
+  if (before === "open") state = transition(state, reconcile).next;
+  const retired = state.current;
+  const renewed = transition(state, followTransport("returned", request("reconcile"), { keep: false, restartOnReturn: true }));
+  const fresh = renewed.effects.find(effect => effect.type === "start")!;
+  expect(renewed.next.cut?.value).toEqual([1]);
+  const replacement = transition(renewed.next, { type: "reply", demand: fresh.demand, result: accepted([2]) });
+  expect(replacement.publish).toBe(true);
+  expect(replacement.next.cut?.value).toEqual([2]);
+  if (retired) {
+    const late = transition(replacement.next, { type: "reply", demand: retired, result: accepted([3]) });
+    expect(late.publish).toBe(false);
+    expect(late.next.cut?.value).toEqual([2]);
+    expect(late.effects.map(effect => effect.type)).toEqual(["discard"]);
   }
-  const read = vi.fn(async () => accepted([2]));
-  const visible = await new Promise<Rows | undefined>(done => life.dispatch(followTransport("returned",
-    { intent: "reconcile", execute: read, done }, { keep: false, restartOnReturn: true })));
-  expect(visible).toEqual([2]);
-  if (reply) { reply(accepted([3])); expect(await previous).toBeUndefined(); }
-  expect(life.state.cut?.value).toEqual([2]);
 });
 
 it("keeps the default idle same-instance return read-free", async () => {
