@@ -2,10 +2,6 @@ import { effect, signal } from "@preact/signals-core";
 import type { ConversationBinding } from "./conversation-binding";
 import type { HomeCandidate, HomeClient, HomeOffer, HomeRefusal } from "./home-choice";
 
-export interface TrialAddress {
-  push(): string;
-  back(marker: string): boolean;
-}
 interface Attempt {
   binding: ConversationBinding;
   key: string;
@@ -13,7 +9,7 @@ interface Attempt {
   instance: string;
   restore(): void;
 }
-interface Trial extends Attempt { candidate: HomeCandidate; marker: string }
+interface Trial extends Attempt { candidate: HomeCandidate }
 interface Host { binding?: ConversationBinding; directory?: string; instance?: string; connected: boolean }
 
 export class HomeTrial {
@@ -22,17 +18,12 @@ export class HomeTrial {
   private request?: AbortController;
   private readonly observe: () => void;
 
-  constructor(private readonly client: HomeClient, private readonly address: TrialAddress, private readonly host: () => Host) {
+  constructor(private readonly client: HomeClient, private readonly host: () => Host) {
     this.observe = effect(() => {
       const host = this.host();
       const current = this.shown.peek();
       const feedback = this.feedback.peek();
-      if (current && !this.belongs(current, host)) {
-        // Explicit navigation can consume the marker before an owner or pane exit needs Back.
-        queueMicrotask(() => {
-          if (this.shown.peek() === current && !this.belongs(current, this.host())) this.returnToHistory(false);
-        });
-      }
+      if (current && !this.belongs(current, host)) this.leave();
       if (feedback && !this.belongs(feedback.attempt, host)) this.cancel();
       else if (feedback?.state === "reading" && !host.connected) {
         this.cancel();
@@ -61,30 +52,20 @@ export class HomeTrial {
     if (!this.belongs(attempt, next) || !next.connected) { this.feedback.value = undefined; return; }
     if (result.kind === "refused") { this.feedback.value = { attempt, state: result.reason }; return; }
     this.feedback.value = undefined;
-    const previous = this.shown.peek();
-    const marker = previous?.marker ?? this.address.push();
-    this.shown.value = { ...attempt, marker, candidate: result.value };
+    this.shown.value = { ...attempt, candidate: result.value };
   }
 
-  returnToHistory(restore = true) {
+  returnToHistory() {
     const current = this.shown.peek();
-    if (!current) return;
-    this.location(undefined, restore);
-    this.address.back(current.marker);
+    this.leave();
+    current?.restore();
   }
 
-  location(marker: string | undefined, restore = true) {
-    const current = this.shown.peek();
-    if (current && current.marker !== marker) {
-      this.shown.value = undefined;
-      if (restore) current.restore();
-    }
-    if (!current || current.marker !== marker) this.cancel();
-  }
+  leave() { this.shown.value = undefined; this.cancel(); }
 
   dispatched(thread: string) {
     if (this.feedback.peek()?.attempt.binding.threadId === thread) this.cancel();
-    if (this.shown.peek()?.binding.threadId === thread) this.returnToHistory(false);
+    if (this.shown.peek()?.binding.threadId === thread) this.leave();
   }
 
   private cancel() { this.request?.abort(); this.request = undefined; this.feedback.value = undefined; }

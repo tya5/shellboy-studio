@@ -5,8 +5,9 @@ import {
 import { MAX_HOME_PROFILE_BYTES, parseHomeProfile } from "../ui-core/src/home-profile";
 
 const selectionPath = "/home-selection";
-// The response adds an envelope and can JSON-escape the record's text.
-const maxResponseBytes = 6 * MAX_HOME_SELECTION_BYTES + 1024;
+// The largest response embeds the serialized kept record in a stale refusal.
+const maxResponseBytes = MAX_HOME_SELECTION_BYTES + 64
+  + '{"kind":"refused","reason":"stale","current":{"kind":"kept","revision":"","record":}}'.length;
 const status: Record<HomeRefusal, number> = {
   unauthorized: 401, forbidden: 403, invalid_slug: 400, missing: 404, too_large: 413,
   invalid_format: 422, invalid_digest: 422, invalid_thread: 422, unavailable: 503, busy: 503,

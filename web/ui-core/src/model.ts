@@ -1,5 +1,5 @@
 import { homeSources } from "./home-sources";
-import { HomeTrial, type TrialAddress } from "./home-trial";
+import { HomeTrial } from "./home-trial";
 import type { HomeClient } from "./home-choice";
 import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
@@ -173,7 +173,7 @@ export interface AppModelOptions {
   /** Writes the route to wherever the location lives (the fragment in a browser). */
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
   arrangementRecord?: ArrangementRecord;
-  home?: { client: HomeClient; address: TrialAddress };
+  home?: HomeClient;
 }
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -537,7 +537,7 @@ export class AppModel {
     this.source = options.data;
     this.data = options.data;
     if (options.home) {
-      this.homeTrial = new HomeTrial(options.home.client, options.home.address, () => {
+      this.homeTrial = new HomeTrial(options.home, () => {
         const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
         return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
           directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
@@ -1122,6 +1122,7 @@ export class AppModel {
 
   /** The location changed from outside (a link, the back button). */
   applyRoute(route: Route): void {
+    this.homeTrial?.leave();
     // Both popstate and hashchange may report the same replay.
     this.changeRoute(route);
   }
@@ -1285,6 +1286,7 @@ export class AppModel {
 
   navigate(route: Route): void {
     if (this.changeRoute(route)) {
+      this.homeTrial?.leave();
       const chosen = this.route.peek();
       this.onNavigate?.(formatRoute(chosen), chosen, "push");
     }
@@ -1741,17 +1743,19 @@ export class AppModel {
     }
     const snapshot = !frozenMessage && withImages ? await this.pageDrafts.prepare(withImages, instance, operationId, dispatchCurrent, this.ops) : undefined;
     if ((!frozenMessage && withImages && !snapshot) || !dispatchCurrent()) { resetReservation(); return false; }
-    if (record.preparing) {
-      const { preparing: _, ...sending } = record;
-      this.setSend(record, sending);
-      record = sending;
-    }
     const payload: DraftMessagePayload = frozenMessage?.payload ?? (snapshot
       ? { command: "draft.submit", thread: threadId, draft: snapshot } : { command: "message.send", args });
     if (pathAttachment && draftTarget) this.pageDrafts.reserveMessage(draftTarget, pathAttachment.key, operationId, payload);
-    // A plain send takes its text out of the draft at its dispatch; the record owns it from here (#618).
-    if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
-    if (payload.command === "message.send" || withImages) this.homeTrial?.dispatched(threadId);
+    // The send leaves preparation and takes the draft's place in History in one publication.
+    batch(() => {
+      if (record.preparing) {
+        const { preparing: _, ...sending } = record;
+        this.setSend(record, sending);
+        record = sending;
+      }
+      if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
+      this.homeTrial?.dispatched(threadId);
+    });
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)
       : payload.command === "message.send" ? await this.ops.messageSend(payload.args, operationId, selected)
