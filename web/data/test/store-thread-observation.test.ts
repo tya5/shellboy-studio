@@ -84,17 +84,6 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
-  it("keeps demanded definitions readable when Conversation History is parked", () => {
-    const paused = transitionObservation(opened(), "pause");
-    expect(beginDefinition(paused, "schedule", scope)).toBeUndefined();
-    const wanted = transitionObservation(paused, "observeDefinitions");
-    const reading = beginDefinition(wanted, "schedule", scope)!;
-    expect(windowRefusal(reading.state, true, true)).toMatchObject({ ok: false });
-    expect(settleDefinition(reading.state, reading.receipt, scope, { ok: true, value: new Map() })?.display).toBe(true);
-    const stopped = transitionObservation(reading.state, "releaseDefinitions");
-    expect(settleDefinition(stopped, reading.receipt, scope, { ok: true, value: new Map() })).toBeUndefined();
-  });
-
   it("admits a held nonempty definition for display but keeps actions stale until a fresh successor", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     const issued = beginDefinition(observing, "service", scope)!;

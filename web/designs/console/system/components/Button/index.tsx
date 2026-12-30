@@ -115,8 +115,8 @@ export function ContinuationButton({ retry, t, children, ...props }: NativeProps
  * The actions of one form, card or region in one row (Studio issue 658). A reason caption stands under the whole row, never under
  * its own button between the row's actions, so the other actions keep their place when a reason comes or goes.
  */
-export function ActionRow({ children, class: customClass }: { children: ComponentChildren; class?: string }) {
-  return <div class={customClass ? `action-row ${customClass}` : "action-row"}>{children}</div>;
+export function ActionRow({ children, class: customClass, align }: { children: ComponentChildren; class?: string; align?: "end" }) {
+  return <div class={customClass ? `action-row ${customClass}` : "action-row"} data-align={align}>{children}</div>;
 }
 
 /** The Icon action; `floating` is the Floating action form (Button README). */

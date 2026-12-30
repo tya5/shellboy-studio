@@ -77,19 +77,41 @@ it("keeps the saved schedule live after Conversation parks, then releases its wa
   try {
     await detail.promise;
     f.show();
-    handle.pause();
-    releaseConversation();
-
     f.t.ok((await schedule).id, { thread_id: "lead", items: [enabled("new", today)] });
     f.t.ok((await service).id, { thread_id: "lead", items: [] });
     await fresh.promise;
+    handle.pause();
+    releaseConversation();
+    expect(f.home.view.value[0]).toMatchObject({ kind: "schedule", canOpen: true, rows: [{ id: "new" }] });
 
     f.visible.value = undefined;
     expect(f.home.view.value).toEqual([]);
+    const before = f.t.calls().length;
     await f.data.resyncAll();
-    expect(f.t.calls("schedule.list")).toHaveLength(1);
-    expect(f.t.calls("service.list")).toHaveLength(1);
+    expect(f.t.calls().slice(before).filter(call => ["schedule.list", "service.list"].includes(call.command)
+      && (call.args as { thread_id?: string }).thread_id === "lead")).toEqual([]);
   } finally { fresh.dispose(); detail.dispose(); releaseConversation(); handle.close(); f.close(); }
+});
+
+it("retries a failed Home Thread detail on a parked Conversation", async () => {
+  const f = await rig(["schedule"]);
+  f.holdLeadDetail();
+  const detail = f.req("thread.get"), schedule = f.req("schedule.list"), service = f.req("service.list");
+  const conversation = f.data.openThread(f.data.threadContext("lead"), () => 0);
+  if (!conversation.ok) throw new Error("Could not open the fixture conversation");
+  const failure = f.outcome("schedule", v => !!v.retry);
+  const opened = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "new"));
+  try {
+    f.show();
+    conversation.value.pause();
+    f.t.ownerError((await detail).id, "not_applied");
+    f.t.ok((await schedule).id, { thread_id: "lead", items: [enabled("new", today)] });
+    f.t.ok((await service).id, { thread_id: "lead", items: [] });
+    const retry = f.req("thread.get");
+    (await failure.promise).retry?.();
+    f.t.ok((await retry).id, f.db.details.lead);
+    await opened.promise;
+  } finally { failure.dispose(); opened.dispose(); conversation.value.close(); f.close(); }
 });
 
 it("reads only the configured Thread's observed schedule and does not retarget after deletion", async () => {

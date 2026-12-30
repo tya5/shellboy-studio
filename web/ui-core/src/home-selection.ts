@@ -9,10 +9,9 @@ export class HomeSelection {
   readonly action = signal<{ write: HomeWrite; origin?: object; result?: HomeWriteResult }>();
   private generation = 0;
   private needsRead = false;
+  private pending?: Promise<void>;
 
   constructor(private readonly client: HomeClient) {}
-
-  private pending?: Promise<void>;
 
   read() {
     if (this.action.peek() && !this.action.peek()?.result) return Promise.resolve();

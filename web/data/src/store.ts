@@ -319,7 +319,15 @@ class ThreadEntry {
   live: Handoff;
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
   definitionLeases = new Cancel();
+  detailDemand = new Cancel();
   cancel = new Cancel();
+  syncDetailDemand(): boolean {
+    const needed = !this.closed && (!this.paused || this.observation.peek().definitionRefs > 0);
+    if (!needed) this.detailDemand.cancel();
+    if (!needed || !this.detailDemand.cancelled) return false;
+    this.detailDemand = new Cancel();
+    return true;
+  }
   get id() { return this.context.threadId; }
   liveOrdinal?: () => number;
   liveRefs = 0;
@@ -1307,12 +1315,13 @@ export class ShellboyData {
       workBodies: e.workBodies,
       setWorkActive,
       retryRead: (kind: "thread" | "work" | DefinitionKind) => {
-        if (!closed && (kind === "schedule" || kind === "service" ? canReadDefinitions(e.observation.peek(), this.entryScope(e, e.definitionLeases)) : readable())) void this.refresher.requestFresh(`${kind}:${threadId}`);
+        if (!closed && (kind === "thread" ? !e.detailDemand.cancelled && this.canRead() : kind !== "work" ? canReadDefinitions(e.observation.peek(), this.entryScope(e, e.definitionLeases)) : readable())) void this.refresher.requestFresh(`${kind}:${threadId}`);
       },
       definitions: e.definitions,
       observeDefinitions: () => {
         if (closed) return () => {};
         e.transition("observeDefinitions");
+        if (e.syncDetailDemand() && this.canRead() && (e.detail.peek().loading || !e.detail.peek().value || e.detail.peek().stale)) void this.refresher.requestFresh(`thread:${threadId}`);
         if (e.paused) this.scheduleWatch();
         if (e.observation.peek().definitionRefs === 1 && canReadDefinitions(e.observation.peek(), this.entryScope(e, e.definitionLeases))) for (const kind of definitionsNeeded(e.observation.peek())) {
           void this.refresher.requestFresh(`${kind}:${threadId}`);
@@ -1323,6 +1332,7 @@ export class ShellboyData {
           observing = false;
           batch(() => {
             e.transition("releaseDefinitions");
+            e.syncDetailDemand();
             if (!e.observation.peek().definitionRefs) {
               const retired = e.definitionLeases;
               e.definitionLeases = new Cancel();
@@ -1384,6 +1394,7 @@ export class ShellboyData {
           e.live.close();
         }
         if (e.closed) {
+          e.syncDetailDemand();
           e.panelReads?.close();
           e.live.close();
           e.cancel.cancel();
@@ -1408,6 +1419,7 @@ export class ShellboyData {
     if (entry.paused || entry.closed) return;
     batch(() => {
       entry.transition("pause");
+      entry.syncDetailDemand();
       entry.live.cancelPublications();
       entry.workState.value = markThreadWork(entry.workState.peek(), "pause");
       entry.live.advanceEpoch();
@@ -1421,6 +1433,7 @@ export class ShellboyData {
     if (!entry.paused || entry.closed) return;
     batch(() => {
       entry.transition("resume");
+      entry.syncDetailDemand();
       entry.cancel = new Cancel();
       entry.live.advanceEpoch();
       this.scheduleWatch();
@@ -3018,7 +3031,8 @@ export class ShellboyData {
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const cancel = entry.paused && entry.observation.peek().definitionRefs ? entry.definitionLeases : entry.cancel;
+    const cancel = entry.detailDemand;
+    if (cancel.cancelled) return;
     const scope = this.entryScope(entry, cancel);
     const receipt = { ...scope, hint: entry.observation.peek().detailHint };
     entry.observation.value = beginDetail(entry.observation.peek());
@@ -3026,7 +3040,7 @@ export class ShellboyData {
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
-    const now = this.entryScope(entry, cancel);
+    const now = this.entryScope(entry, entry.detailDemand);
     const settled = settleDetail(entry.observation.peek(), receipt, now, out);
     if (!settled?.display) lease.close();
     if (settled) entry.publishDetail(settled.state, now.ownerEpoch, this.savedSettingsRevision(entry.id), settled.display ? lease : undefined);
