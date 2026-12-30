@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core IPC 145. The separately published v0.19.0 release remains paired with Core v0.32.0.
+# Core IPC 147. The separately published v0.19.0 release remains paired with Core v0.32.0.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "5474f44eef0da5f44a022d93dfe2749a04783630" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "5474f44eef0da5f44a022d93dfe2749a04783630" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
