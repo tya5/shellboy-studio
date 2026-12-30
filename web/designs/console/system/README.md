@@ -25,7 +25,7 @@ An engineer's console: dark navy surfaces, one accent, and monospace wherever th
 
 - Desktop: 260px sidebar, breadcrumb top bar, main column, optional 340px four-tab conversation inspector with a compact icon rail, status bar at the bottom. Settings and Analytics both stay in this frame with the Thread sidebar, top bar and status footer. Each adds a 230px section list beside one pane (SubView) in the main column.
 - Under 1180px the right panel does not fit beside the conversation. It is hidden, and the right-panel toggle opens the same panel as a sheet (bottom band slot on compact desktop; phone Conversation header). See Shell panels.
-- Phone width (container under 900px): sidebar and desktop status bar give way to a single fixed-height connection line and a bottom tab bar of three tabs: Awaiting you, Conversation and More, which holds the rest. Use container queries, so the same components work in any frame.
+- Phone width (container under 900px): sidebar and desktop status bar give way to a single fixed-height connection line and one equal-width row in the bottom tab bar: Awaiting you, Conversation and More, which holds the rest. When kept Home is available, it takes a fourth column before More. Use container queries, so the same components work in any frame.
 - The conversation opens first. Thread destinations are Conversation and Awaiting you. Analytics, Settings and Branches are whole-owner views.
 
 ## Layout contract

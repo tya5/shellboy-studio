@@ -17,7 +17,7 @@ function mount() {
 describe("Home presentation", () => {
   it("keeps source order, accepted lower bounds, and real destinations", () => {
     const { host, t, paint, section } = mount();
-    const open = vi.fn(), refresh = vi.fn();
+    const open = vi.fn(), refresh = vi.fn(), inbox = vi.fn();
     const [questions, schedule, usage] = homeSources(undefined, open, refresh);
     paint([usage]);
     expect(host.querySelectorAll("section")).toHaveLength(1);
@@ -26,16 +26,26 @@ describe("Home presentation", () => {
     paint([questions, schedule, usage]);
     const request = section(questions.title).querySelector("a[href='#/inbox/request/lunch']")!;
     expect(request.textContent).toContain(question);
-    expect(section(questions.title).querySelector('a[href="#/inbox"]')).not.toBeNull();
+    expect(request.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(t("status.awaiting"));
+    expect(section(questions.title).textContent).not.toContain("2+");
+    expect(section(questions.title).querySelector("button")).toBeNull();
+    paint([{ ...questions, more: { hidden: "unknown", open: inbox } }, schedule, usage]);
     expect(section(questions.title).textContent).toContain("2+");
+    const continuation = [...section(questions.title).querySelectorAll("button")].find(button => button.textContent === t("section.showMore"));
+    continuation!.click();
+    expect(inbox).toHaveBeenCalledOnce();
     section(schedule.title).querySelector<HTMLButtonElement>("button")!.click();
     expect(open).toHaveBeenCalledOnce();
     const metrics = section(usage.title);
     expect(metrics.textContent).toContain(t("usage.minimum", { value: "42,800" }));
     expect(metrics.textContent).toContain(t("analytics.noValue"));
-    expect(metrics.textContent).toContain("UTC+09:00");
-    expect(metrics.querySelector('a[href="#/analytics/tokens"]')).not.toBeNull();
-    metrics.querySelector("button")!.click();
+    const instant = usage.totals.asOf.iso;
+    const asOf = metrics.querySelector(`time[datetime="${instant}"]`)!;
+    expect(asOf.textContent).toBe(new Date(instant).toLocaleTimeString("ja", { hour: "2-digit", minute: "2-digit" }));
+    expect(metrics.querySelector("a")).toBeNull();
+    const action = metrics.querySelector<HTMLButtonElement>(`button[aria-label="${usage.refresh.label}"]`)!;
+    expect(action.textContent).toBe("");
+    action.click();
     expect(refresh).toHaveBeenCalledOnce();
   });
 

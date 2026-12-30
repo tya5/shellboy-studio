@@ -108,7 +108,7 @@ export type ListRowSpec = {
       readonly control?: never; readonly action?: never; readonly menu?: never } & Unblocked)
 );
 
-type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size
+type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | { readonly kind: "clock-time"; readonly iso: string } | Duration | Size
   | { readonly kind: "bounded-bytes"; readonly used?: number; readonly limit?: number; readonly entries?: number; readonly atLimit?: boolean }
   | { readonly kind: "ratio"; readonly fraction?: number; readonly excluded?: number }
   | { readonly kind: "tokens"; readonly known?: number; readonly lowerBound: boolean; readonly inconsistent?: boolean }

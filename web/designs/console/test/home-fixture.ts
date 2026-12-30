@@ -5,7 +5,6 @@ export const question = "スタッフと当日受付の参加者の分も含め�
 export function homeSources(retry = () => {}, schedule = () => {}, refresh = () => {}) {
   const questions = {
     kind: "questions", title: "あなたの返事待ち", state: "ready", count: { count: 2, exact: false },
-    inbox: { label: "受信箱を開く", href: "#/inbox" },
     rows: [
       { id: "lunch", title: question, thread: "お弁当の手配", at: "2026-12-30T08:28:00Z", href: "#/inbox/request/lunch" },
       { id: "seats", title: "車いす用の席を前列に2席確保しますか？", thread: "会場の予約", at: "2026-12-30T08:21:00Z", href: "#/inbox/request/seats" },
@@ -20,9 +19,9 @@ export function homeSources(retry = () => {}, schedule = () => {}, refresh = () 
   } satisfies HomeSource;
   const usage = {
     kind: "usage", title: "今日の利用量", state: "ready",
-    analytics: { label: "分析を開く", href: "#/analytics/tokens" }, refresh: { label: "更新", run: refresh },
+    refresh: { label: "更新", run: refresh },
     totals: {
-      asOf: { label: "集計時点 (UTC+09:00)", iso: "2026-12-30T08:30:00Z" },
+      asOf: { label: "集計時点", iso: "2026-12-30T08:30:00Z" },
       input: { label: "入力トークン", known: 42_800, lowerBound: true },
       output: { label: "出力トークン", lowerBound: true },
     }, retry: { run: retry },

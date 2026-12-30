@@ -1,4 +1,4 @@
-import { ByteSizeValue, CountPhrase, countFact } from "../components/StableValue";
+import { ByteSizeValue, ClockTimeValue, CountPhrase, countFact } from "../components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useComputed, type ReadonlySignal } from "@preact/signals";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -16,6 +16,10 @@ export function Elapsed({ clock, started }: { clock: ReadonlySignal<number>; sta
 
 export function instructionState(t: Translate, state: "applied" | "next-reply" | "previously-applied" | "off") {
   return t(state === "applied" ? "section.applied" : state === "next-reply" ? "section.nextReply" : state === "previously-applied" ? "instructions.previous" : "instructions.off");
+}
+
+export function clockTime(iso: string, language: string) {
+  return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
 export function displayPath(path: string, home?: string) {
@@ -62,6 +66,7 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
     case "reported-model": return value.model;
     case "unknown-until-run": return t("sheet.unknownUntilRun");
     case "time": return formatDateTime(value.iso, language);
+    case "clock-time": return <ClockTimeValue iso={value.iso} value={clockTime(value.iso, language)} />;
     case "delivery": return deliveryStateLabel(t, value.state);
     case "index-content": return value.selected.map(kind => { const id = INDEX_CONTENT.find(value => value === kind); return id ? t(`set.kind.${id}`) : kind; }).join(", ");
     case "milliseconds": return t("contextCommands.timeoutMs", { ms: value.ms });
