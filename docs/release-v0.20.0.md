@@ -25,6 +25,7 @@ Changes since Studio v0.19.0.
 - A reply to an earlier send no longer clears or locks the next message you are writing. If Studio cannot confirm a send, use “Check outcome” instead of treating it as refused.
 - Attach files and add image notes when connected to a local Core, even if you started Core separately. To read a shortened tool command, hover or focus the row; open it for the full command, including on touch screens.
 - When you open a tool row from an agent such as Claude Code, it stays open when the next call arrives.
+- Studio’s notification rows follow the display language, so system notices appear in Japanese when you use Studio in Japanese.
 
 ### Recovery and answers
 
@@ -63,6 +64,7 @@ Studio v0.19.0 からの変更点です。
 - 先に送ったメッセージの結果が届いても、次に書いている本文が消えたり、入力欄が使えなくなったりしません。送信結果がわからないときは、拒否されたと見なさずに「結果を確認」を選べます。
 - 自分で起動したローカルの Core に接続している場合も、ファイルを添付したり、画像にメモを付けたりできます。省略されたツールのコマンドは、行にポインターを置くかフォーカスすると読めます。タッチ操作でも、行を開けばコマンド全体を確認できます。
 - Claude Code などのエージェントのツール行を開くと、次の呼び出しが届いても、その行は開いたままです。
+- Studio の通知行は画面の言語に合わせて表示されるので、日本語設定ではシステムの通知も日本語で読めます。
 
 ### 復旧と回答
 
