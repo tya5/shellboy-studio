@@ -8,7 +8,7 @@ import { translator } from '../../../ui-core/src/i18n';
 
 const t = translator('en');
 const base: WorkElementDisplay = {
- iconRole:'work.tool', typeAccessibleLabel:'Tool', contentLabel: {text:'actual command',context:[]},
+ iconRole:'work.tool', typeLabel:'work.typeTool', contentLabel: {parts:['actual command'],context:[]},
  state:null, detailPolicy:'none',
 };
 for (const [status, css, mark] of [
