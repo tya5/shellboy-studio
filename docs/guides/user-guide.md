@@ -260,6 +260,10 @@ correct it. A rejected file leaves the built-in design in place. Choose
 **Built-in default** to go back (the notice for a rejected file also offers
 **Use default design**); neither changes your theme.
 
+A placed App can follow the local Conversation on screen and read the activity
+and waiting-for-you facts Studio shows. An App opened on its own page does not
+follow another page.
+
 ### Manage instructions and Docs sources
 
 In **Settings > Instructions**, view the selected Core's global instructions and use the switch on each row to control whether it is enabled. A Thread's **Thread settings > Instructions** shows which layers are applied to its current reply, which take effect from the next reply, and which are off. Open a row to preview its contents.

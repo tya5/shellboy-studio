@@ -471,6 +471,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
+    <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
@@ -501,13 +502,13 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
-          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
+          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : <>
           <AppsHost context={context} />
           {route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
-          </SectionLayoutContext.Provider>}
+          </>}
         </section>
         </ConsoleRegion>
         <nav class="tabbar" aria-label={t("nav.views")}>
@@ -517,6 +518,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         </nav>
       </main>
     </AppFrame>
+    </SectionLayoutContext.Provider>
   </ConnectionStatus.Provider>;
 }
 

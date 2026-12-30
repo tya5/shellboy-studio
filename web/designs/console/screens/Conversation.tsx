@@ -1864,9 +1864,8 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
-  const projected = layout?.narrow ? undefined : model.conversationProjection.value;
+  const { projection: projected, current, thread: singleThread } = model.conversationView(!!layout?.narrow);
   const arrangement = model.arrangement.value;
-  const current = arrangement?.current;
   const moved = projected && preview && reduceArrangement(arrangement, undefined,
     { kind: "resize", size: projected.size, ...preview });
   const shown = projected && moved && moved !== arrangement ? project(moved, projected.size) : projected;
@@ -1876,8 +1875,8 @@ function ConversationColumns(props: Parameters<typeof ConversationContent>[0]) {
   const position = ({ x, y, width, height }: ProjectedPane | ArrangementLine): JSX.CSSProperties =>
     ({ position: "absolute", left: x, top: y, width, height });
   const host = (group?: ProjectedPane) => {
-    const thread = group?.selected.selected ?? model.selectedId.value;
-    const active = !group || group.selected.key === current;
+    const thread = group?.selected.selected ?? singleThread;
+    const active = !group || group.selected.key === current?.key;
     const paneSurface = group ? model.conversationSurface(thread) : surface;
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.

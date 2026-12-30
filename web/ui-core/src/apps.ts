@@ -1,3 +1,4 @@
+import type { ThreadAttention } from "./threads";
 import { refusalWords } from "./refusal-words";
 import type { Translate as RefusalTranslate } from "./i18n";
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
@@ -107,12 +108,17 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v !== 
 /** A file's address holds the app's file session, which has no place in a message to a Thread. */
 const withoutSession = (text: string): string => text.replace(/https?:\/\/[^\s/]+\/a\/[0-9a-f]{32}\//g, "");
 
+export type AppScreen = { state: "none" } | { state: "opening"; thread_id?: string }
+  | { state: "unavailable"; thread_id: string }
+  | { state: "ready"; thread_id: string; title: string; status?: NonNullable<ThreadAttention["status"]>;
+      attention?: NonNullable<ThreadAttention["attention"]>; awaiting?: NonNullable<ThreadAttention["awaiting"]> };
+
 /** A message from an app's page. Anything else is ignored. */
-export function readAppMessage(data: unknown): { type: "ready" } | { type: "call"; id: number; op: string; args: unknown } | ({ type: "error" } & AppErrorReport) | undefined {
+export function readAppMessage(data: unknown): { type: "ready" } | { type: "screen" } | { type: "call"; id: number; op: string; args: unknown } | ({ type: "error" } & AppErrorReport) | undefined {
   if (typeof data !== "object" || data === null) return undefined;
   const o = data as Record<string, unknown>;
   if (o.shellboy !== true) return undefined;
-  if (o.type === "ready") return { type: "ready" };
+  if (o.type === "ready" || o.type === "screen") return { type: o.type };
   if (o.type === "call" && typeof o.id === "number" && typeof o.op === "string") return { type: "call", id: o.id, op: o.op, args: o.args ?? {} };
   if (o.type === "error" && typeof o.message === "string") return { type: "error", kind: str(o.kind)?.slice(0, 40) ?? "script", message: withoutSession(o.message).slice(0, 2000), where: str(o.where) === undefined ? undefined : withoutSession(o.where as string).slice(0, 400) };
   return undefined;

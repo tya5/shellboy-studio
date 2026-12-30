@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, type Inputs } from "preact/hooks";
-import { appTabKey } from "../../../ui-core/src/apps";
+import { useLayoutEffect, useMemo, useRef, type Inputs } from "preact/hooks";
+import { effect, signal } from "@preact/signals-core";
+import { appTabKey, type AppScreen } from "../../../ui-core/src/apps";
 import { readAppMessage, type AppModel } from "../../../ui-core/src";
 import { peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
@@ -9,6 +10,7 @@ type FrameError = Extract<ReturnType<typeof readAppMessage>, {type: "error"}>;
 type Frame = {
   frame: HTMLIFrameElement;
   params: object;
+  screen?(): AppScreen;
   current(): boolean;
   call(op: string, args: unknown): Promise<Reply>;
   report(error: FrameError): void;
@@ -19,9 +21,38 @@ function send(frame: HTMLIFrameElement, message: Record<string, unknown>) {
   frame.contentWindow?.postMessage({shellboy: true, ...message}, "*");
 }
 
+/** One value can be in flight. An acknowledgement reads the newest projection, not a backlog. */
+function followScreen(port: MessagePort, read: () => AppScreen | undefined, ended: () => void) {
+  const credit = signal(true);
+  let last: string | undefined;
+  const dispose = effect(() => {
+    if (!credit.value) return;
+    const value = read();
+    if (!value) return;
+    const key = JSON.stringify(value);
+    if (key === last) return;
+    last = key;
+    credit.value = false;
+    port.postMessage(value);
+  });
+  const close = () => { dispose(); port.close(); };
+  port.onmessage = event => { if (event.data === "ack") credit.value = true; else if (event.data === "close") ended(); };
+  return close;
+}
+
 export function useFrameMessages(theme: Theme, targets: () => Iterable<Frame>, lifetime: Inputs) {
   const latest = useRef({theme, targets});
   latest.current = {theme, targets};
+  const render = useMemo(() => signal(0), []);
+  const screens = useMemo(() => new Map<HTMLIFrameElement, () => void>(), []);
+  const closeScreen = (frame: HTMLIFrameElement) => { screens.get(frame)?.(); screens.delete(frame); };
+  useLayoutEffect(() => {
+    if (screens.size) {
+      const current = new Set([...targets()].filter(target => target.current()).map(target => target.frame));
+      for (const frame of screens.keys()) if (!current.has(frame)) closeScreen(frame);
+    }
+    render.value++;
+  });
   useLayoutEffect(() => {
     let live = true;
     const handle = (event: MessageEvent) => {
@@ -30,7 +61,19 @@ export function useFrameMessages(theme: Theme, targets: () => Iterable<Frame>, l
       if (!target) return;
       const message = readAppMessage(event.data);
       if (!message) return;
-      if (message.type === "ready") send(target.frame, {type: "theme", ...latest.current.theme});
+      if (message.type === "ready") {
+        closeScreen(target.frame);
+        send(target.frame, {type: "theme", ...latest.current.theme});
+      } else if (message.type === "screen") {
+        const port = event.ports[0];
+        if (!port) return;
+        closeScreen(target.frame);
+        screens.set(target.frame, followScreen(port, () => {
+          render.value;
+          const current = [...latest.current.targets()].find(frame => frame.frame === target.frame && frame.current());
+          return live && target.current() && current ? current.screen?.() ?? { state: "none" } : undefined;
+        }, () => closeScreen(target.frame)));
+      }
       else if (message.type === "error") target.report(message);
       else void target.call(message.op, message.args).then(reply => {
         if (!live || !target.current()) return;
@@ -41,7 +84,11 @@ export function useFrameMessages(theme: Theme, targets: () => Iterable<Frame>, l
       });
     };
     addEventListener("message", handle);
-    return () => { live = false; removeEventListener("message", handle); };
+    return () => {
+      live = false;
+      for (const frame of screens.keys()) closeScreen(frame);
+      removeEventListener("message", handle);
+    };
   }, lifetime);
   useLayoutEffect(() => {
     for (const target of latest.current.targets()) if (target.current()) send(target.frame, {type: "theme", ...theme});

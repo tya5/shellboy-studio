@@ -62,7 +62,8 @@ import { projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
-import type { OwnerScope, ScreenData } from "./owner-connection";
+import { recordInfo, type OwnerScope, type ScreenData } from "./owner-connection";
+import type { AppScreen } from "./apps";
 import { NamedInbox } from "../../data/src/named-inbox";
 import { ModelPicker } from "./model-picker";
 
@@ -336,6 +337,41 @@ export class AppModel {
     const state = this.arrangement.value;
     return state && project(state, this.conversationSize.value);
   });
+  /** The surface rendered as current, independent of the address and retained pane geometry. */
+  conversationView(narrow: boolean) {
+    const projection = narrow ? undefined : this.conversationProjection.value;
+    const current = projection?.panes.find(group => group.selected.key === this.arrangement.value?.current)?.selected;
+    return { projection, current, thread: projection ? current?.selected : this.selectedId.value };
+  }
+
+  private threadTitle(row: ThreadPresentation | undefined, detail: ThreadDetails | undefined) {
+    return row?.summary.title ?? detail?.title;
+  }
+
+  appScreen(narrow: boolean): AppScreen {
+    if (this.route.value.view !== "conversation") return { state: "none" };
+    const { thread } = this.conversationView(narrow);
+    const connection = this.connection.value;
+    if (connection !== "connected") {
+      if (thread) return connection === "connecting" && !recordInfo(this.data)
+        ? { state: "opening", thread_id: thread } : { state: "unavailable", thread_id: thread };
+      return this.firstThreadPending.value && connection === "connecting" ? { state: "opening" } : { state: "none" };
+    }
+    const surface = this.conversationSurface(thread);
+    if (surface.kind === "pending") return thread ? { state: "opening", thread_id: thread } : { state: "opening" };
+    if (!thread || surface.kind === "empty") return { state: "none" };
+    if (surface.kind !== "admitted") return { state: "unavailable", thread_id: thread };
+    const summary = this.data.threadRows.value.get(thread);
+    const row = summary && projectThread(summary);
+    const detail = surface.binding.handle.detail.value.value;
+    const title = this.threadTitle(row, detail);
+    if (title === undefined) return { state: "opening", thread_id: thread };
+    return { state: "ready", thread_id: thread, title,
+      ...(row?.status !== undefined && { status: row.status }),
+      ...(row?.attention !== undefined && { attention: row.attention }),
+      ...(row?.awaiting !== undefined && { awaiting: row.awaiting }) };
+  }
+
   readonly visibleThreadIds = computed(() => {
     if (this.route.value.view !== "conversation") return [];
     const projected = this.conversationProjection.value;
@@ -611,7 +647,7 @@ export class AppModel {
     const noWork = (connected: boolean) => threadWork({ read: undefined, connected, shells: new Map(), shellSummary: "" });
     const idleWork = noWork(true), unavailableWork = noWork(false);
     this.work = computed(() => this.binding.value?.work.value ?? (this.connection.value === "connected" ? idleWork : unavailableWork));
-    this.selectedTitle = computed(() => this.selectedRow.value?.summary.title ?? this.details.value?.title);
+    this.selectedTitle = computed(() => this.threadTitle(this.selectedRow.value, this.details.value));
     this.conversation = computed(() => this.binding.value?.rows.value ?? []);
     this.context = computed(() => {
       const details = this.details.value;
