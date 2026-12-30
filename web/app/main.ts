@@ -19,7 +19,7 @@ import { customThemes } from "./custom-themes";
 import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
-import { effect } from "@preact/signals-core";
+import { batch, effect } from "@preact/signals-core";
 import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
 import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
@@ -58,6 +58,7 @@ async function main(): Promise<void> {
     manifest.href = "/assets/manifest.webmanifest";
     document.head.append(manifest);
   }
+  const bare = !standalone && !location.hash;
   await showAuthMode();
   const pair = standalone ? null : /^#pair=([a-f0-9]{64})$/.exec(location.hash);
   if (pair?.[1]) {
@@ -119,21 +120,31 @@ async function main(): Promise<void> {
   const model = new AppModel({
     scheduler,
     data,
-    home: standalone ? undefined : createHomeClient(),
+    home: standalone || teamOidc.peek() ? undefined : createHomeClient(),
     enrolledAnswers,
     copy,
     lang: prefs.value.lang,
     unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
     arrangementRecord: new ArrangementRecord(() => sessionStorage),
     onNavigate: (hash, route, mode) => {
+      if (model.homeSelection) model.homeSelection.starting.value = false;
       const current = parseRoute(location.hash, history.state);
       if (location.hash !== hash || current.endpoint !== route.endpoint) history[mode === "replace" ? "replaceState" : "pushState"](routeEntryState(route), "", hash);
     },
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   if (!standalone) {
-    const applyLocation = () => model.applyRoute(parseRoute(location.hash, history.state));
-    applyLocation();
+    const home = model.homeSelection;
+    const applyLocation = () => batch(() => {
+      if (home) home.starting.value = false;
+      const route = parseRoute(location.hash, history.state);
+      if (!home && route.view === "home") model.navigate({ view: "conversation" }, "replace");
+      else model.applyRoute(route);
+    });
+    if (home && bare && !location.hash) {
+      home.starting.value = true;
+      model.applyRoute({ view: "home" });
+    } else applyLocation();
     if (owners) followEnrolledOwner(data, owners, endpoint => {
       const open = model.route.peek();
       if (open.view !== "enrolled" || open.endpoint !== endpoint) return;
@@ -142,6 +153,27 @@ async function main(): Promise<void> {
     });
     addEventListener("hashchange", applyLocation);
     addEventListener("popstate", applyLocation);
+    if (home) {
+      let previous: string | undefined;
+      effect(() => {
+        const route = model.route.value;
+        const connected = bridgeOpen(data) && !teamOidc.value;
+        const view = route.view === "settings" && route.section === "home" ? "home-settings" : route.view;
+        const enteredSettings = view === "home-settings" && previous !== view;
+        const firstRead = previous === undefined && !home.choice.peek();
+        previous = connected ? view : undefined;
+        if (connected && (firstRead || enteredSettings)) void home.read();
+      });
+      effect(() => {
+        const choice = home.choice.value;
+        const failed = home.failed.value;
+        const starting = home.starting.value;
+        if (model.route.value.view !== "home" || !choice && !failed) return;
+        if (starting && location.hash) return; // An explicit location is about to be applied.
+        if (failed || choice?.kind !== "kept") model.navigate({ view: "conversation" }, "replace");
+        else if (starting) model.navigate({ view: "home" }, "replace");
+      });
+    }
     setInterval(() => model.tick(), TICK_MS);
   }
 
