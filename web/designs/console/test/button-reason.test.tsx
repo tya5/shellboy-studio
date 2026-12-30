@@ -197,3 +197,28 @@ it("shows a declined action's reason on tap without running it, until a tap else
     delete (HTMLElement.prototype as Partial<HTMLElement>).showPopover; delete (HTMLElement.prototype as Partial<HTMLElement>).hidePopover;
   }
 });
+
+
+it("keeps focus and one reason when a caption takes over from an Answer tooltip", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const activate = vi.fn();
+  const draw = (reason?: string) => act(() => render(
+    <Button variant="primary" reasonSlot tooltipSlot reason={reason} passingReason="Enter a reply" onClick={activate}>Answer</Button>, host,
+  ));
+  const answer = () => host.querySelector("button")!;
+  try {
+    draw();
+    act(() => answer().focus());
+    expect(description(answer())).toBe("Enter a reply");
+    draw("The result is unknown");
+    expect(document.activeElement).toBe(answer());
+    expect(description(answer())).toBe("The result is unknown");
+    expect(visibleText(host)).toContain("The result is unknown");
+    expect(host.querySelector('[role="tooltip"]')).toBeNull();
+    act(() => answer().click());
+    expect(activate).not.toHaveBeenCalled();
+    draw();
+    expect(document.activeElement).toBe(answer());
+    expect(description(answer())).toBe("Enter a reply");
+  } finally { act(() => render(null, host)); host.remove(); }
+});

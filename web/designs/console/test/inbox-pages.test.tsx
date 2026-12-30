@@ -242,7 +242,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   const answerFree = (el: HTMLElement, model: AppModel) => actions(el, model).every(b => !b.disabled && !b.hasAttribute("aria-disabled"));
   // The connection is one fact with one visible place, the status bar: the actions name it and add no caption,
   // so their boxes do not move (Studio issue 590).
-  const captions = (el: HTMLElement) => el.querySelectorAll(".q .btn-with-reason > :not(button)").length;
+  const captions = (el: HTMLElement) => el.querySelectorAll(".q .btn-with-reason > .caption").length;
   const described = (el: HTMLElement, model: AppModel) => actions(el, model).map(b => accessibleDescription(b));
   const youBusy = (el: HTMLElement, model: AppModel) => region(el, model.t.value("inbox.recipientYou"))?.getAttribute("aria-busy") === "true";
   const claudeShown = (el: HTMLElement) => !!region(el, "claude") && buttons(region(el, "claude")!).some(b => b.textContent?.includes("Review the outline"));

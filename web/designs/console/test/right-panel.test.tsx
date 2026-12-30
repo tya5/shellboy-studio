@@ -337,6 +337,43 @@ it.each(['busy', 'delivery_unconfirmed'] as const)('shows the Inbox send outcome
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it('keeps focus and follows the Answer reason when a standing blocker appears and clears', async () => {
+ const id = 'lunch-request';
+ const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) {
+  db.replies = [pendingReply(id, 'child', { kind: 'thread', thread_id: 'lead' }, 'Confirm the order')];
+ } });
+ const t = f.model.t.value;
+ const card = () => f.host.querySelector('[data-panel-detail] section.q');
+ const input = () => card()?.querySelector('textarea');
+ const answer = () => [...card()?.querySelectorAll('button') ?? []].find(button => buttonAccessibleName(button) === t('inbox.answerResume'));
+ const type = (value: string) => act(() => { input()!.value = value; input()!.dispatchEvent(new Event('input', { bubbles: true })); });
+ try {
+  act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  const row = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] [data-panel-row-trigger]`);
+  await observePublication(f.host, () => !!row());
+  act(() => row()!.click());
+  await observePublication(f.host, () => !!input() && !!answer());
+  type('Yes');
+  act(() => answer()!.focus());
+  const request = f.t.request('message.reply', ({ args }) => (args as { message_id?: string }).message_id === id);
+  act(() => answer()!.click());
+  const call = await request;
+  const standing = t('activity.actionUnconfirmed');
+  act(() => f.t.okRaw(call.id, null));
+  await observePublication(f.host, () => !!answer() && accessibleDescription(answer()!) === standing);
+  expect(document.activeElement).toBe(answer());
+  type('');
+  expect(accessibleDescription(answer()!)).toBe(standing);
+  expect(visibleText(card()!)).toContain(standing);
+  // Clear the synthetic owner's standing operation on this same mounted card.
+  act(() => { const operations = new Map(f.model.panelOperations.peek()); operations.delete(id); f.model.panelOperations.value = operations; });
+  const passing = t('inbox.answerEmpty');
+  await observePublication(f.host, () => !!answer() && accessibleDescription(answer()!) === passing);
+  expect(document.activeElement).toBe(answer());
+  expect(answer()?.getAttribute('aria-disabled')).toBe('true');
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it('keeps an archived child question editable but blocks submission when the connection is lost', async () => {
  const question = pendingReply('archived-question', 'child', { kind: 'name', name: 'human' }, 'Confirm the order');
  const f = await setupExposedPanel({ realPending: true, configure(db) {

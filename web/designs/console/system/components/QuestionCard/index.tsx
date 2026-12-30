@@ -52,7 +52,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
       {props.error ? <div role="alert">{props.error}</div> : null}
       <div class="acts">
         {props.extra}
-        <Button variant="primary" state={props.state && props.state.kind !== "ready" ? props.state : empty && !props.emptyReason ? UNAVAILABLE : props.state} tooltipSlot={!props.reason} reason={props.reason ?? (empty ? props.emptyReason : undefined)} onClick={() => props.onAnswer(answer)}>
+        <Button variant="primary" state={props.state && props.state.kind !== "ready" ? props.state : empty && !props.emptyReason ? UNAVAILABLE : props.state} reasonSlot tooltipSlot reason={props.reason} passingReason={empty ? props.emptyReason : undefined} onClick={() => props.onAnswer(answer)}>
           {props.submitLabel}
         </Button>
       </div>
