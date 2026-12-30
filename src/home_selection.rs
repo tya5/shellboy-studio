@@ -27,8 +27,12 @@ use std::{
 const FILE: &str = "home.json";
 // The compact Keep envelope is larger than Reset; the longest revision is SHA-256 hex.
 const MAX_REVISION_BYTES: usize = 64;
-const MAX_WRITE_BYTES: usize =
-    MAX_SELECTION_BYTES + MAX_REVISION_BYTES + br#"{"kind":"keep","revision":"","record":}"#.len();
+// A data directory path as JSON: 4096 bytes, each at most doubled by an escape.
+const MAX_DIRECTORY_BYTES: usize = 8 * 1024;
+const MAX_WRITE_BYTES: usize = MAX_SELECTION_BYTES
+    + MAX_REVISION_BYTES
+    + MAX_DIRECTORY_BYTES
+    + br#"{"kind":"keep","directory":"","revision":"","record":}"#.len();
 
 fn refused(reason: Refusal) -> Response {
     reply(
@@ -57,7 +61,7 @@ fn validate(record: &Record) -> Result<(), Refusal> {
         &record.schedule_thread_id,
     ) {
         (false, None) => Ok(()),
-        (true, Some(_)) => Ok(()),
+        (true, Some(id)) if !id.is_empty() => Ok(()),
         _ => Err(Refusal::InvalidThread),
     }
 }
@@ -229,10 +233,19 @@ fn commit(
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
     let current = observe(data, &dir)?;
-    let seen = match &write {
-        Write::Keep { revision, .. } | Write::Reset { revision } => revision,
+    let (directory, seen) = match &write {
+        Write::Keep {
+            directory,
+            revision,
+            ..
+        }
+        | Write::Reset {
+            directory,
+            revision,
+        } => (directory, revision),
     };
-    if seen != &current.revision {
+    // The page names the directory as this bridge's hello does.
+    if *directory != data.display().to_string() || seen != &current.revision {
         return Ok((false, current.describe()));
     }
     verification?;

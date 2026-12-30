@@ -18,15 +18,19 @@ bridge does not serve a catalogue and never reads a proposal at startup.
   `standard` (no file). Existing bounded regular files use the lowercase hex
   SHA-256 of their exact bytes, even if broken. Oversized and nonregular entries
   use `unreadable` and are not hashed or parsed.
-- `POST /home-selection` takes `{ "kind": "keep", "revision": "…", "record": … }`
-  or `{ "kind": "reset", "revision": "…" }`. On success it returns the new
+- `POST /home-selection` takes
+  `{ "kind": "keep", "directory": "…", "revision": "…", "record": … }` or
+  `{ "kind": "reset", "directory": "…", "revision": "…" }`. `directory` is the data
+  directory the choice was decided for, as the bridge's hello names it. A bridge
+  serving another directory refuses the write as stale and writes nothing. On success it returns the new
   selection in the GET shape. A stale refusal includes `current` in that shape.
   GET and POST selection responses use `Cache-Control: no-store`. The bridge
-  limits the POST body to the stored-record budget plus a 64-byte revision and
-  the compact Keep envelope.
+  limits the POST body to the stored-record budget plus a 64-byte revision, an
+  8 KiB directory and the compact Keep envelope.
 - `record` is the entire serialized `studio/home.json` (at most 16 KiB):
   `{ "version": 1, "slug": "…", "digest": "…", "source": "…" }` with
-  `schedule_thread_id` present only for a schedule source. `source` is the exact
+  a nonempty `schedule_thread_id` present only for a schedule source. A file with an
+  empty one is broken. `source` is the exact
   UTF-8 file represented as a JSON string; `digest` is lowercase hex SHA-256 of
   those bytes, not of the JSON string representation. Keep validates the exact
   record sent; it does not reread the proposal. It verifies the schedule Thread
@@ -47,4 +51,10 @@ a Keep or Reset is not supported. A contended lock returns `busy`; no wait queue
 automatic write retry is added. Keep writes a temporary file and renames it over the
 selection; a pre-rename failure leaves the prior choice. A late write affects
 only the next read, not a page's route. After a lost reply, read the current
-choice; never repeat the mutation automatically.
+choice; never repeat the mutation automatically. A Reset that finds `standard`, in
+the stale refusal or in that read, has reached its aim.
+
+The page holds the choice for the directory the hello names, before its Core
+connects. Another directory ends the held choice, its read, its running action and
+any late answer; a restart on the same directory keeps the choice. A failed read
+keeps a known choice, and leaves Home only when none is known.

@@ -123,7 +123,7 @@ it("keeps the pressed Keep busy through reread and shows refusal only there", as
   const write = vi.fn<HomeClient["write"]>().mockResolvedValue({ kind: "observed", read: unavailable });
   const f = await fixtureModel({ home: { read, write, tryOffer: vi.fn() } });
   const owner = f.model.homeSelection!;
-  const keep = { kind: "keep", revision: "standard", record: { version: 1, slug: candidate.slug, source: candidate.source, digest } } as const;
+  const keep = { kind: "keep", directory: "/temp/owner-a", revision: "standard", record: { version: 1, slug: candidate.slug, source: candidate.source, digest } } as const;
   const run = (origin: object) => { void owner.write(keep, undefined, origin); };
   const host = document.createElement("div");
   document.body.append(host);

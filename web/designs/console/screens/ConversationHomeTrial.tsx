@@ -28,7 +28,7 @@ export function ConversationHomeTrial({ model, trial }: { model: AppModel; trial
     }} actions={<ActionRow align="end"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
       {selection && <HomeWriteButton model={model} kind="keep" run={revision ? origin => {
         const record = { version: 1 as const, slug, digest, source, ...(profile.sources.includes("schedule") ? { schedule_thread_id: trial.binding.threadId } : {}) };
-        void selection.write({ kind: "keep", revision, record }, () => {
+        void selection.write({ kind: "keep", directory: trial.directory, revision, record }, () => {
           if (controller.shown.peek() === trial) model.navigate({ view: "home" });
         }, origin);
       } : undefined} />}</ActionRow>} />;

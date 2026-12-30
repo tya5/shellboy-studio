@@ -21,7 +21,7 @@ it("gets and admits the offered exact bytes, and posts the same bytes on Keep", 
   const trial = await client.tryOffer({ slug, digest, label: "Daily review" });
   expect(trial).toMatchObject({ kind: "read", value: { slug, digest, source, profile: { version: 1 } } });
   if (trial.kind !== "read") throw new Error("Expected the admitted offer");
-  const write = { kind: "keep", revision: standard.revision, record: { ...current.record, source: trial.value.source } } as const;
+  const write = { kind: "keep", directory: "/data/a", revision: standard.revision, record: { ...current.record, source: trial.value.source } } as const;
   expect(await client.write(write)).toMatchObject({ kind: "saved", choice: current });
   expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method ?? "GET", init?.cache])).toEqual([
     ["/home-files/morning", "GET", "no-store"], ["/home-selection", "POST", "no-store"],
@@ -52,7 +52,7 @@ it.each([
 
 it("returns the bridge's current selection with a stale refusal rather than issuing a second request", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ kind: "refused", reason: "stale", current: broken }, { status: 409 }));
-  expect(await createHomeClient(fetcher).write({ kind: "reset", revision: "standard" })).toEqual({ kind: "refused", reason: "stale", current: broken });
+  expect(await createHomeClient(fetcher).write({ kind: "reset", directory: "/data/a", revision: "standard" })).toEqual({ kind: "refused", reason: "stale", current: broken });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
@@ -60,7 +60,7 @@ it.each([false, true])("observes the current selection once after a lost write r
   const fetcher = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError("lost write reply"));
   if (failed) fetcher.mockRejectedValueOnce(new TypeError("lost read reply"));
   else fetcher.mockResolvedValueOnce(Response.json(standard));
-  const result = await createHomeClient(fetcher).write({ kind: "reset", revision: "unreadable" });
+  const result = await createHomeClient(fetcher).write({ kind: "reset", directory: "/data/a", revision: "unreadable" });
   expect(result).toEqual({ kind: "observed", read: failed ? { kind: "refused", reason: "unavailable" } : { kind: "read", value: standard } });
   expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method ?? "GET"])).toEqual([["/home-selection", "POST"], ["/home-selection", "GET"]]);
 });
