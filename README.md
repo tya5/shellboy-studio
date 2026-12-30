@@ -19,7 +19,7 @@ Studio is the browser and desktop interface for [Shellboy](https://github.com/ty
 
 ## Start
 
-**Source version:** [Studio v0.19.0](docs/release-v0.19.0.md). The screenshot and feature list describe this source, which may be ahead of the download.
+**Source version:** [Studio v0.20.0](docs/release-v0.20.0.md). The screenshot and feature list describe this source, which may be ahead of the download.
 
 Download Studio from the [latest published release](https://github.com/tya5/shellboy-studio/releases/latest), whose notes name the matching Core and Shellboy Services versions. Verify the archive against that release's `SHA256SUMS`. Before upgrading, [back up your Core data and configuration](#upgrading-and-connecting).
 
