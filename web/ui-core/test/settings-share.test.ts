@@ -88,6 +88,11 @@ future_field = "test"
   it("previews replacement of a saved-only connection and never replaces the connections map", async () => {
     const plan = settingsPreview(await imported('[connections.proxy]\nbase_url = "https://other.test/v1"\nssl_verify = false'), source);
     expect(plan.replaced).toEqual(["proxy"]);
+    expect(plan.rows).toEqual(expect.arrayContaining([
+      { field: "connections.proxy.headers", before: "[redacted]", value: undefined },
+      { field: "connections.proxy.auto_at_tokens", before: 180000, value: undefined },
+      { field: "connections.proxy.models.exclude", before: ["model-old"], value: undefined },
+    ]));
     expect(plan.operations.map(({ change }) => change)).toEqual([{ field: "connections.proxy", value: { base_url: "https://other.test/v1", ssl_verify: false } }]);
     const emptyMap = settingsPreview(await imported('[connections]'), source);
     expect(emptyMap.operations.map(({ change }) => change)).toHaveLength(0);
