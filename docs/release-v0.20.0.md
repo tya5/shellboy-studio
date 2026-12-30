@@ -1,14 +1,13 @@
 # Studio v0.20.0
 
-**Held draft: Do not use these notes to upgrade yet.** The public Core and Services releases, final pins, and upgrade still need verification.
-
 [日本語](#日本語)
 
 ## English
 
 Changes since Studio v0.19.0.
 
-- Before updating, quit Studio and Core, then back up the entire Core data directory and any external configuration. Update all three together, then reload all Studio tabs. Planned pairing (bundled on desktop): Studio v0.20.0, Core v0.33.0 (minimum; native IPC 147), and Services v0.15.0.
+- The desktop bundle includes Studio v0.20.0, Core v0.33.0, and Services v0.15.0. Use the same pair when installing separately. The minimum Core version is v0.33.0 (native IPC 147; Core CLI contract 2).
+- Quit Studio and [confirm Core has exited](https://github.com/tya5/shellboy/blob/v0.33.0/docs/guides/user-guide.md#stop-core-and-confirm-it-exited). Back up the entire Core data directory and any configuration stored elsewhere. Replace Core, Services, and Studio together, then reload every open Studio tab. Core migrates its data to schema 108 at startup; restore the pre-upgrade Core backup before running the old version again.
 - If another Studio is enrolled, update both. Before updating, verify any unconfirmed remote answer on the Studio that owns the question rather than sending it again.
 
 ### Conversation tabs and panes
@@ -30,8 +29,8 @@ Changes since Studio v0.19.0.
 
 ### Recovery and answers
 
-- If an agent cannot start or open its session, Studio shows which step failed and that the prompt was not sent when Core can confirm those facts. Studio also tells you when changing settings ended the agent’s background work. An accepted answer stays in place; send a correction instead of trying to cancel it.
-- Work records when a Thread you asked stopped and is waiting for recovery. The notice records what happened at that time; it is not a live status or a Retry action. If Studio cannot confirm whether a Stop worked, it says so instead of reporting a failure.
+- If an agent cannot start or open its session, Studio shows which step failed and that the prompt was not sent when Core can confirm those facts. If changing the connection or working directory ends an agent’s pending background work, a notice appears in History when Core processes the next Turn in that Thread. An accepted answer stays in place; send a correction instead of trying to cancel it.
+- Work records when a Thread you asked needs a manual retry, including when its first attempt fails. The notice records what happened at that time; it is not a live status or a Retry action. If Studio cannot confirm whether a Stop worked, it says so instead of reporting a failure.
 - If access to an enrolled Studio is revoked or replaced, reloading no longer brings back a saved answer from the previous access grant. Text already open in the field stays on screen.
 
 ### Apps and appearance
@@ -40,15 +39,14 @@ Changes since Studio v0.19.0.
 - An App placed above the inspector tabs keeps what you typed into it when you switch Conversations, including when you focus another pane.
 - A custom theme file can use Console, Light, or Terminal as its base, so you can change just the parts you want.
 
-CLI archives and desktop bundles include [third-party notices](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/development/third-party-notices.md). Verify downloads against `SHA256SUMS` before opening them. **Archive links, notices and sums held pending the final release.**
+CLI archives and desktop bundles include [third-party notices](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/development/third-party-notices.md). Verify downloads against `SHA256SUMS` before opening them.
 
 ## 日本語
 
-**保留中の草案です。この案内を使ってまだ更新しないでください。** Core と Services の公開版、最終的な組み合わせ、および更新手順は未検証です。
-
 Studio v0.19.0 からの変更点です。
 
-- 更新前に Studio と Core を終了し、Core のデータディレクトリ全体とその外に置いた設定をバックアップしてください。3 つを一緒に更新し、Studio のタブをすべて読み込み直してください。組み合わせの予定（デスクトップ版は同梱）は Studio v0.20.0、Core v0.33.0（最小バージョン、ネイティブ IPC 147）、Services v0.15.0 です。
+- デスクトップ版には Studio v0.20.0、Core v0.33.0、Services v0.15.0 が同梱されます。個別にインストールする場合も同じ組み合わせを使ってください。必要な Core の最小バージョンは v0.33.0（ネイティブ IPC 147、Core CLI 契約 2）です。
+- Studio を終了し、[Core が終了したことを確認](https://github.com/tya5/shellboy/blob/v0.33.0/docs/guides/user-guide.ja.md#core-を停止して終了を確認する)してから、Core のデータディレクトリ全体と、別の場所にある設定をバックアップしてください。Core、Services、Studio を一緒に入れ替え、開いている Studio のタブをすべて読み込み直してください。Core は起動時にデータをスキーマ 108 に移行します。旧版に戻すときは、起動前に更新前の Core のバックアップを復元してください。
 - ほかの Studio を登録している場合は、両方を更新してください。結果が未確認の回答は、送り直すのではなく、更新前に質問のある Studio で確認してください。
 
 ### 会話をタブで開く・並べて開く
@@ -70,8 +68,8 @@ Studio v0.19.0 からの変更点です。
 
 ### 復旧と回答
 
-- エージェントを起動できない場合やセッションを開けない場合は、Core で確認できれば、どの段階で失敗したかと、プロンプトが送信されていないことが表示されます。設定変更でエージェントのバックグラウンド作業が終了した場合もわかります。受理済みの回答は取り消せないので、訂正を送ってください。
-- 依頼先が復旧待ちで止まったことを右パネルの「作業」タブで確認できます。この通知はその時点の記録で、現在の状態ではありません。この通知から再試行はできません。 停止できたか確認できないときは、失敗と表示せず、確認できなかったことを伝えます。
+- エージェントを起動できない場合やセッションを開けない場合は、Core で確認できれば、どの段階で失敗したかと、プロンプトが送信されていないことが表示されます。接続先や作業ディレクトリの変更でエージェントのバックグラウンド作業が終了した場合は、そのスレッドで次のターンを処理するときに履歴に通知が表示されます。受理済みの回答は取り消せないので、訂正を送ってください。
+- 最初の試行で失敗した場合も含め、依頼先の作業に手動での再試行が必要になったことを、右パネルの「作業」タブで確認できます。この通知はその時点の記録で、現在の状態ではありません。この通知から再試行はできません。停止できたか確認できないときは、失敗と表示せず、確認できなかったことを伝えます。
 - 登録先の Studio へのアクセス権が取り消されたり、別の権限に切り替わったりした場合は、読み込み直しても以前の権限で保存した回答は復元されません。すでに入力欄に表示されている本文はそのままです。
 
 ### アプリと表示
@@ -80,4 +78,4 @@ Studio v0.19.0 からの変更点です。
 - 右パネルのタブの上に置いたアプリは、タブを切り替えたり、並べた会話を選んだりしても、入力した内容を保持します。
 - テーマファイルは Console、Light、Terminal のいずれかを土台にでき、変えたい部分だけを指定できます。
 
-CLI アーカイブとデスクトップ版には[サードパーティーの通知](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/development/third-party-notices.md)を同梱します。ダウンロードしたファイルを開く前に `SHA256SUMS` で確認してください。**アーカイブのリンク、通知、チェックサムは最終リリースまで保留です。**
+CLI アーカイブとデスクトップ版には[サードパーティーの通知](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/development/third-party-notices.md)を同梱します。ダウンロードしたファイルを開く前に `SHA256SUMS` で確認してください。
