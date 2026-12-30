@@ -280,3 +280,7 @@ For a small status beside a larger title (Conversation header: mark and status w
 `document.mergeColumns` returns the open Conversations to one column.
 The open-right icon is an outlined square divided down the middle; return to one
 column uses the same outline without the divider. Neither uses a chevron.
+
+`document.moveTabLeft` and `document.moveTabRight` reorder a tab one position
+in the shown strip. `document.moveTabNext` moves it to the next shown strip;
+its framed arrow is distinct from returning to one column.

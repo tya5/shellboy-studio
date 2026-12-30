@@ -1,4 +1,4 @@
-import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection } from "./arrangement";
+import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -1098,6 +1098,22 @@ export class AppModel {
       (anchor !== undefined || this.selectedId.peek() === thread) && this.conversationTabAct(act);
   }
 
+  captureTabMove(id: string) {
+    const lifetime = this.arrangementLifetime;
+    const directory = this.source.ownerDataDir.value;
+    const valid = () => this.arrangementLifetime === lifetime && this.source.ownerDataDir.value === directory &&
+      this.canPlaceConversationTab(id) && arrangementIds(this.arrangement.value).includes(id);
+    if (!valid()) return;
+    const can = (act: TabMove | { kind: SplitDirection; id: string; anchor: number }) => {
+      if (act.id !== id || !valid()) return false;
+      const before = this.arrangement.value, thread = this.selectedId.value;
+      const after = reduceArrangement(before, thread, act);
+      if (!after || after === before) return false;
+      return act.kind === "move" ? !this.tabDeleted(act.target) : this.splitOffered(before, thread, act, this.conversationSize.value, after);
+    };
+    return { valid, can, commit: (act: Parameters<typeof can>[0]) => can(act) && this.conversationTabAct(act) };
+  }
+
   private splitOffered(before: Arrangement | undefined, thread: string | undefined,
     act: { kind: "place" | SplitDirection; id: string; anchor?: number }, size: ArrangementSize,
     after = reduceArrangement(before, thread, act)): boolean {
@@ -1111,6 +1127,7 @@ export class AppModel {
     const size = this.conversationSize.peek();
     if (this.route.peek().view !== "conversation" ||
       ((act.kind === "place" || split) && !this.canPlaceConversationTab(act.id, act.anchor)) ||
+      (act.kind === "move" && (!this.canPlaceConversationTab(act.id) || this.tabDeleted(act.target))) ||
       (act.kind === "resize" && (size.width !== act.size.width || size.height !== act.size.height)) ||
       ((act.kind === "reveal" || act.kind === "select") && this.tabDeleted(act.id))) return false;
     const before = this.arrangementState.peek(), id = this.selectedId.peek();

@@ -16,7 +16,7 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
   identify: (id: string) => string; select(id: string): void; close(id: string): void; end?: ComponentChildren }) {
   const tip = useTooltip({ measure: truncatedText });
   const label = tab.description ? `${tab.name}, ${tab.description}` : tab.name;
-  return <div class="document-tab" data-selected={current}>
+  return <div class="document-tab" data-selected={current} data-document-face>
     <button type="button" {...tip.handlers} role="tab" data-conversation-tab={tab.id} aria-selected={current} aria-controls={current ? panel : undefined}
       aria-label={label} aria-disabled={tab.deleted || undefined} tabIndex={current ? 0 : -1} id={identify(tab.id)} onKeyDown={event => {
         if (event.key !== "Delete" || modifiedKey(event)) return;
@@ -35,7 +35,7 @@ function Face({ tab, current, panel, identify, select, close, end }: { tab: Docu
 }
 
 export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries, currentStrip }: { tabs: readonly DocumentTab[]; selected: string;
-  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string): MenuEntry[]; currentStrip?: boolean }) {
+  label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string, dismiss: () => void): MenuEntry[]; currentStrip?: boolean }) {
   const lane = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const [list, setList] = useState(false);
@@ -78,7 +78,7 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
       {list && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
         <Button class="document-tab-option" variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
           label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span class="document-tab-option-label">{tab.name}</span></Button>
-        <DetailActionMenu label={rowMenuLabel} entries={[...(rowEntries?.(tab.id) ?? []), { key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
+        <DetailActionMenu label={rowMenuLabel} entries={[...(rowEntries?.(tab.id, () => setList(false)) ?? []), { key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
       </div>)}
     </MenuSurface>
   </div>;
@@ -86,4 +86,35 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
 
 export function DocumentTabPanel({ id, label, children }: { id?: string; label?: string; children: ComponentChildren }) {
   return <div class="conversation-tab-content" id={id} role={label ? "tabpanel" : undefined} aria-labelledby={label}>{children}</div>;
+}
+
+/** Face edges, not the tab grid cells, enclose the painted gap. */
+export function documentTabGap(lane: HTMLElement, source: string, x: number) {
+  const rail = lane.parentElement!.getBoundingClientRect(), clip = lane.getBoundingClientRect();
+  const faces = [...lane.querySelectorAll<HTMLElement>(".document-tab")].map(face => {
+    const rect = face.getBoundingClientRect(), style = getComputedStyle(face, "::before");
+    const inset = parseFloat(style.right);
+    return { inset, id: face.querySelector<HTMLElement>("[data-conversation-tab]")!.dataset.conversationTab!,
+      left: rect.left + parseFloat(style.left), right: rect.right - inset, top: rect.top + parseFloat(style.top) };
+  });
+  const first = faces[0], last = faces.at(-1);
+  if (!first || !last) return;
+  const order = faces.findIndex(face => x < (face.left + face.right) / 2);
+  const next = faces[order], previous = order < 0 ? last : faces[order - 1];
+  if (next?.id === source || previous?.id === source) return;
+  const neighbour = previous ?? next;
+  if (!neighbour) return;
+  const gap = faces[1] ? faces[1].left - first.right : 2 * last.inset;
+  const center = next && previous ? (next.left + previous.right) / 2 : next ? next.left - gap / 2 : last.right + gap / 2;
+  if (center < clip.left || center >= clip.right) return;
+  return { target: neighbour.id, side: previous ? "after" as const : "before" as const,
+    box: { left: center, top: first.top, width: 0, height: rail.bottom - 1 - first.top } };
+}
+
+export function documentTabBody(pane: HTMLElement, hit: Element | null) {
+  if (hit?.closest(".conversation-tab-content")?.parentElement !== pane) return;
+  // The tab panel uses display: contents; the surrounding surface supplies its box.
+  const { left, width, right, bottom, top: paneTop } = pane.getBoundingClientRect();
+  const top = pane.querySelector(":scope > .document-tabs")?.getBoundingClientRect().bottom ?? paneTop;
+  return { left, width, right, bottom, top, height: bottom - top };
 }

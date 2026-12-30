@@ -39,3 +39,5 @@
 .document-tab-list-row>.document-tab-option[aria-current=true]{background:var(--accent-bg)}
 /* Clear the Console's existing coarse dock separator hit area. */
 @media (any-pointer:coarse){.document-tabs .document-tab-list{margin-inline-end:var(--space-8)}}
+.document-tab[data-drag-origin]{opacity:.5}
+.document-tab[data-drag-origin] .document-tab-end{visibility:hidden}

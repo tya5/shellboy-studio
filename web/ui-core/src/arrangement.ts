@@ -21,7 +21,10 @@ export type ArrangementLine = Rect & Readonly<{
   beforeSize: number; afterSize: number; adjustable: boolean;
 }>;
 
+export type TabMove = { kind: "move"; id: string; target: string; side: "before" | "after" };
+
 export type ArrangementAct =
+  | TabMove
   | { kind: "place" | SplitDirection; id: string; anchor?: number }
   | { kind: "reveal" | "select" | "close"; id: string }
   | { kind: "focus"; pane: number }
@@ -117,6 +120,15 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
     ...state, columns: [{ panes: [{ ...currentSlot, share: 1, tabs: arrangementIds(state) }], share: 1 }], activation: [state.current],
   };
   const found = panesOf(state).find(pane => pane.tabs.includes(act.id));
+  if (act.kind === "move") {
+    const target = panesOf(state).find(pane => pane.tabs.includes(act.target));
+    if (!found || !target || act.id === act.target) return state;
+    const tabs = target.tabs.filter(id => id !== act.id);
+    tabs.splice(tabs.indexOf(act.target) + Number(act.side === "after"), 0, act.id);
+    if (found === target && tabs.every((id, i) => id === target.tabs[i])) return state;
+    const moved = found === target ? state : close(state, found, act.id);
+    return activate(replacePane(moved, { ...target, tabs, selected: act.id }), target.key);
+  }
   if (act.kind === "close") return found ? close(state, found, act.id) : state;
   if (act.kind === "reveal" || act.kind === "select") {
     if (!found && act.kind === "select") return state;
