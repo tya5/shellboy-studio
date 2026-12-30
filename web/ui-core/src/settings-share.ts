@@ -224,6 +224,9 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       if (whole) {
         write(connection, path, true);
         leaves(connection, path, preview);
+        if (prior) leaves(prior, path, (_, oldPath) => {
+          if (readPath(connection, oldPath.slice(path.length)) === undefined) preview(undefined, oldPath);
+        });
       } else {
         leaves(connection, path, addLeaf);
       }

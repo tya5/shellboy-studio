@@ -45,7 +45,8 @@ try {
     assert.equal(first.default_model, "mock-model");
     assert.equal(first.connections.first.base_url, provider);
     const second = await save("second");
-    assert.deepEqual(Object.keys(second.connections).sort(), ["first", "second"]);
+    assert.equal(second.connections.second.base_url, provider);
+    assert.deepEqual(second.connections.first, first.connections.first);
     assert.equal(second.default_connection, "first");
     const replacementUrl = new URL("/replacement/v1", provider).href;
     const replacement = await save("first", true, replacementUrl);
