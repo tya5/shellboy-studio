@@ -187,6 +187,18 @@ pub(super) fn validate(
     Ok(())
 }
 
+/// The accepted values as the form shows them, in its order: a choice by its label, any other value as given.
+pub(super) fn labels<'a>(params: &'a [Param], values: &'a Values) -> Vec<&'a str> {
+    params
+        .iter()
+        .filter_map(|param| {
+            let value = values.get(&param.name)?;
+            let choice = param.choices.iter().find(|choice| choice.value == *value);
+            Some(choice.map_or(value.as_str(), |choice| choice.label.as_str()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,6 +243,7 @@ mod tests {
         assert!(validate(&params, &values).is_err());
         values.insert("mode".into(), "diff".into());
         assert!(validate(&params, &values).is_ok());
+        assert_eq!(labels(&params, &values), [root, "Diff"]);
         values.insert("unknown".into(), "value".into());
         assert!(validate(&params, &values).is_err());
         values.remove("unknown");

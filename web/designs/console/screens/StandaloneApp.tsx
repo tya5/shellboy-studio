@@ -56,6 +56,8 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
     document.title = tab.title;
     const manifest = document.createElement("link");
     manifest.rel = "manifest";
+    // The manifest needs the session, and a browser sends no cookie for one unless the link asks.
+    manifest.crossOrigin = "use-credentials";
     manifest.href = `${standalonePath({ name: tab.name, query: undefined })}manifest.webmanifest`;
     document.head.append(manifest);
     return () => { manifest.remove(); document.title = "Shellboy Studio"; };

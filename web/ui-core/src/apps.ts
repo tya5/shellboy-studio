@@ -83,6 +83,8 @@ export interface OpenApp {
   query?: string;
   title: string;
   params: LaunchValues;
+  /** The launch values in the words of the form, from the declaration that accepted them. */
+  labels: readonly string[];
   url: string;
   viewerSession?: string;
   thread: string | undefined;
@@ -100,6 +102,9 @@ export const MAX_APP_CALLS = 64;
 /** These wait on hints and hold no owner connection, so they don't take an ordinary call slot. */
 const WAITING_OPS = new Set(["events.wait", "data.wait"]);
 const MAX_REPORT_CHARS = 8000;
+
+/** An open App's name: its title, and the launch values the person chose. */
+export const appTabName = (tab: Pick<OpenApp, "title" | "labels">): string => tab.labels.length ? `${tab.title}: ${tab.labels.join(", ")}` : tab.title;
 
 export const appTabKey = (name: string, query?: string): string => `${name}\0${query ?? ""}`;
 
@@ -465,10 +470,12 @@ export class AppsModel {
     if (!url) return refused("Studio returned no address");
     const raw = out.value.params;
     if (out.value.name !== name || !raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) || typeof value !== "string")) return refused("Studio returned invalid launch values");
+    const labels: unknown = out.value.labels;
+    if (!Array.isArray(labels) || labels.length !== Object.keys(raw).length || !labels.every(label => typeof label === "string")) return refused("Studio returned invalid launch labels");
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, viewerSession: str(out.value.viewer_session), thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, labels, url, viewerSession: str(out.value.viewer_session), thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.data.operations.threadGet(this.data.threadContext(thread));
       if (got.ok) {
