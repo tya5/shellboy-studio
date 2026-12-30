@@ -5,6 +5,7 @@ use crate::{
     envelope::OwnerState,
     local_browser::{RequestKind, admit},
     owner::Owner,
+    page_reads::PAGE_READ,
     server::AppState,
 };
 use axum::{
@@ -17,8 +18,8 @@ use shellboy::protocol::{AttachmentListArgs, Command, ErrorCode, PROTOCOL_VERSIO
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
-    time::Duration,
 };
+use tokio::time::{Instant, timeout_at};
 
 struct Selection {
     instance: String,
@@ -98,7 +99,7 @@ const RASTER_FORMATS: &[RasterFormat] = &[
 ];
 
 /// Both routes: a local owner, the browser admission of `local_browser`, the selected owner
-/// before and after the read, one global permit and one bound on time.
+/// before and after the read, and one bound on time for the wait for a global permit and the read.
 async fn serve<O: Owner>(
     state: &AppState<O>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -130,8 +131,10 @@ async fn serve<O: Owner>(
     if !valid || q.instance.is_empty() || q.epoch.is_empty() {
         return (StatusCode::BAD_REQUEST, safe_headers).into_response();
     }
-    let Ok(_permit) = state.global.try_acquire() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, safe_headers).into_response();
+    let until = Instant::now() + PAGE_READ;
+    let _permit = match state.page_reads.permit(until).await {
+        Ok(permit) => permit,
+        Err(status) => return (status, safe_headers).into_response(),
     };
     let read = async {
         if !selected(state, q) {
@@ -140,7 +143,7 @@ async fn serve<O: Owner>(
         let path = target().await?;
         read(&path, || selected(state, q), read_local_file).await
     };
-    match tokio::time::timeout(Duration::from_secs(10), read).await {
+    match timeout_at(until, read).await {
         Ok(Ok((mime, bytes))) => {
             (safe_headers, [(header::CONTENT_TYPE, mime)], bytes).into_response()
         }
@@ -258,8 +261,10 @@ fn attachment_path<'a>(
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn no_auth_raster_reads_on_an_allowed_remote_host_use_the_shared_fetch_policy() {
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+    /// A bridge without auth whose selected owner is `instance`/`epoch`, with its files in `root`.
+    fn selected_state(root: &Path) -> AppState<crate::owner::IpcOwner> {
         use crate::{
             auth::Auth,
             envelope::OwnerEvent,
@@ -267,12 +272,6 @@ mod tests {
             owner::IpcOwner,
             server::{ServerConfig, Shared},
         };
-        use std::sync::Arc;
-        use tower::ServiceExt;
-        let root = crate::startup_attempt::ProgressTestDir::new();
-        let file = root.path().join("chart.png");
-        let bytes = b"\x89PNG\r\n\x1a\n";
-        std::fs::write(&file, bytes).unwrap();
         let hub = Hub::new();
         let mut selected = hub::connected(
             Some("instance".into()),
@@ -290,25 +289,98 @@ mod tests {
             vec![],
             Default::default(),
         );
-        let state = Shared::new(
-            Arc::new(IpcOwner::new(root.path().into())),
+        Shared::new(
+            std::sync::Arc::new(IpcOwner::new(root.into())),
             hub,
             Auth::disabled(),
             ServerConfig {
                 listen: "127.0.0.1:8751".parse().unwrap(),
                 extra_hosts: vec!["tail.test".into()],
                 debug: false,
-                data_dir: root.path().into(),
-                config_dir: root.path().into(),
+                data_dir: root.into(),
+                config_dir: root.into(),
             },
-        );
-        let router = crate::server::router(state);
+        )
+    }
+
+    fn image_url(file: &Path) -> String {
         let path = file
             .to_str()
             .unwrap()
             .bytes()
             .map(|byte| format!("%{byte:02X}"))
             .collect::<String>();
+        format!("/markdown-image/instance/epoch/{path}")
+    }
+
+    fn page_get(url: &str) -> axum::http::Request<axum::body::Body> {
+        axum::http::Request::get(url)
+            .header(header::HOST, "tail.test")
+            .header("sec-fetch-site", "same-origin")
+            .body(axum::body::Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn files_a_page_loads_while_every_permit_is_taken_all_arrive() {
+        use futures_util::{FutureExt, future::join_all};
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let state = selected_state(root.path());
+        let layouts = root.path().join("studio/layouts");
+        std::fs::create_dir_all(&layouts).unwrap();
+        std::fs::write(layouts.join("ten.json"), "{}").unwrap();
+        let mut urls = vec!["/layout-files".to_owned(), "/layout-files/ten".to_owned()];
+        for i in 0..10 {
+            let file = root.path().join(format!("chart-{i}.png"));
+            std::fs::write(&file, PNG).unwrap();
+            urls.push(image_url(&file));
+        }
+        let router = crate::server::router(state.clone());
+        let permits = u32::try_from(crate::server::GLOBAL_CALLS).unwrap();
+        let taken = state.global.try_acquire_many(permits).unwrap();
+        let mut loads: Vec<_> = urls
+            .iter()
+            .map(|url| Box::pin(router.clone().oneshot(page_get(url))))
+            .collect();
+        for (load, url) in loads.iter_mut().zip(&urls) {
+            assert!(
+                load.as_mut().now_or_never().is_none(),
+                "{url} must wait, not answer"
+            );
+        }
+        drop(taken);
+        for (response, url) in join_all(loads).await.into_iter().zip(&urls) {
+            assert_eq!(response.unwrap().status(), StatusCode::OK, "{url}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_image_spends_its_wait_and_its_read_from_one_time_limit() {
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let state = selected_state(root.path());
+        let router = crate::server::router(state.clone());
+        let permits = u32::try_from(crate::server::GLOBAL_CALLS).unwrap();
+        let _taken = state.global.try_acquire_many(permits).unwrap();
+        let from = Instant::now();
+        let response = router
+            .oneshot(page_get(&image_url(&root.path().join("chart.png"))))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+        assert_eq!(from.elapsed(), PAGE_READ);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+
+    #[tokio::test]
+    async fn no_auth_raster_reads_on_an_allowed_remote_host_use_the_shared_fetch_policy() {
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("chart.png");
+        std::fs::write(&file, PNG).unwrap();
+        let router = crate::server::router(selected_state(root.path()));
+        let url = image_url(&file);
         for (host, sites, origin, expected) in [
             ("tail.test", &["same-origin"][..], None, StatusCode::OK),
             ("tail.test", &["none"][..], None, StatusCode::OK),
@@ -338,9 +410,7 @@ mod tests {
                 StatusCode::FORBIDDEN,
             ),
         ] {
-            let mut request =
-                axum::http::Request::get(format!("/markdown-image/instance/epoch/{path}"))
-                    .header(header::HOST, host);
+            let mut request = axum::http::Request::get(&url).header(header::HOST, host);
             for site in sites {
                 request = request.header("sec-fetch-site", *site);
             }
@@ -359,7 +429,7 @@ mod tests {
                         .await
                         .unwrap()
                         .as_ref(),
-                    bytes
+                    PNG
                 );
             }
         }

@@ -1,6 +1,7 @@
 //! The bridge owns bounded file access, not Console layout semantics.
 use crate::{
     owner::Owner,
+    page_reads::PAGE_READ,
     server::{AppState, authorized},
 };
 use axum::{
@@ -15,6 +16,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
+use tokio::time::Instant;
 
 const MAX_BYTES: u64 = 32 * 1024;
 const MAX_ENTRIES: usize = 64;
@@ -82,8 +84,9 @@ pub(crate) async fn list<O: Owner>(
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(permit) = state.global.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    let permit = match state.page_reads.permit(Instant::now() + PAGE_READ).await {
+        Ok(permit) => permit,
+        Err(status) => return status.into_response(),
     };
     let data = state.config.data_dir.clone();
     match tokio::task::spawn_blocking(move || {
@@ -108,8 +111,9 @@ pub(crate) async fn file<O: Owner>(
     if !slug(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Ok(permit) = state.global.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    let permit = match state.page_reads.permit(Instant::now() + PAGE_READ).await {
+        Ok(permit) => permit,
+        Err(status) => return status.into_response(),
     };
     let data = state.config.data_dir.clone();
     match tokio::task::spawn_blocking(move || {

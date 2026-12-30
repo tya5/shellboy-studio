@@ -1,5 +1,5 @@
 //! Authenticated content for the exact owner-selected artifact version.
-use crate::{owner::Owner, server::AppState};
+use crate::{owner::Owner, page_reads::PAGE_READ, server::AppState};
 use axum::{
     Extension, Json,
     body::Body,
@@ -14,7 +14,10 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::{
+    io::{AsyncReadExt, AsyncSeekExt},
+    time::Instant,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -136,8 +139,18 @@ pub(crate) async fn content<O: Owner>(
     {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Ok(_permit) = state.global.clone().try_acquire_owned() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    let permit = match target.action {
+        Action::Preview => state.page_reads.permit(Instant::now() + PAGE_READ).await,
+        // A press: the person sees the refusal at once and can press again.
+        Action::Open => state
+            .global
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let _permit = match permit {
+        Ok(permit) => permit,
+        Err(status) => return status.into_response(),
     };
     let Some(version) = resolve(
         state.owner.as_ref(),
