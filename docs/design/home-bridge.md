@@ -40,7 +40,8 @@ Refusals are JSON `{ "kind": "refused", "reason": "…" }`: `unauthorized`
 paired phones use ordinary authentication. No page-context or Referer check.
 
 Keep/Reset compare and commit under one lock shared by bridge processes using
-this data directory. A contended lock returns `busy`; no wait queue or
+this data directory. Replacing the `studio` directory from outside Studio during
+a Keep or Reset is not supported. A contended lock returns `busy`; no wait queue or
 automatic write retry is added. Keep writes a temporary file and renames it over the
 selection; a pre-rename failure leaves the prior choice. A late write affects
 only the next read, not a page's route. After a lost reply, read the current

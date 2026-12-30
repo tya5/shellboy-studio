@@ -312,6 +312,27 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     )
     .await;
     assert_eq!(result(desktop).await, (StatusCode::OK, current));
+    let mut unavailable = keep(
+        "stale-phone",
+        revision,
+        &SOURCE.replace("usage", "schedule"),
+    );
+    unavailable["record"]["schedule_thread_id"] = json!("missing-thread");
+    assert_eq!(
+        result(post_a(unavailable.clone()).await).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"kind":"refused","reason":"stale","current":current})
+        )
+    );
+    unavailable["revision"] = current["revision"].clone();
+    assert_eq!(
+        result(post_a(unavailable).await).await,
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"kind":"refused","reason":"unavailable"})
+        )
+    );
     a.stop().await;
     b.stop().await;
 }
