@@ -3,7 +3,7 @@ import { refusalReason } from "../../../../ui-core/src/refusal-words";
 import { Heading } from "../heading-level";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
-import { displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
+import { clockTime, displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
 import { renderSpeakerFacts } from "./speaker";
 import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
@@ -64,10 +64,6 @@ function storageValue(value: NonNullable<ListRowSpec["storageValue"]>, t: Transl
     case "count-phrase": return <CountPhrase locale={language} pattern={value.pattern} facts={value.facts} />;
     case "clock-time": return <time dateTime={value.iso}>{formatClock(value.iso, false, value.localDate, language)}</time>;
   }
-}
-
-function clockTime(iso: string, language: string) {
-  return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
 /** The wide title track reserves a lane for title-line fields even when their values have not arrived. */
