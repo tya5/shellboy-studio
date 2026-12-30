@@ -248,7 +248,7 @@ describe("screen-owned thread-list focus", () => {
       } else {
         await act(async () => { t.drop(); });
         const failure = model.bandFeedback.peek().feedback.peek();
-        expect(failure).toMatch(/Trim.*(?:confirm|connection)/i);
+        expect(failure).toBe(model.t.value("refusal.kind.unconfirmed"));
         db.answered.add(read.id); db.answered.add(sent.id);
         await act(async () => {
           t.open();
@@ -453,7 +453,7 @@ describe("sidebar exact-set delete", () => {
   // #666: an unconfirmed delete is one record; Core is asked by the delete preview of its IDs when it is reachable again.
   it.each([["kept", false], ["deleted", true]] as const)("asks once on reconnect about an unconfirmed Delete whose Threads Core %s", async (_, applied) => {
     const { rig, open, button } = await setup();
-    const words = `${rig.model.t.value("refusal.action.thread.delete")} ${rig.model.t.value("refusal.threadDelete.unconfirmed")}`;
+    const words = rig.model.t.value("refusal.threadDelete.unconfirmed");
     const foot = () => rig.host.querySelector("#thread-sidebar .side-feedback");
     try {
       await open();
