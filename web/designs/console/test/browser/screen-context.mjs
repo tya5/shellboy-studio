@@ -13,10 +13,14 @@ mkdirSync(profile, { recursive: true });
 const api = readFileSync(resolve('../src/apps/api.js'), 'utf8');
 const css = readFileSync(resolve('designs/console/system/tokens/console.css'), 'utf8') + readFileSync(resolve('../src/apps/ui.css'), 'utf8');
 const app = subscribe => `<!doctype html><meta charset=utf-8><link rel=stylesheet href=/_shellboy/ui.css><script src=/_shellboy/api.js></script>
-<body style="padding:8px 12px"><h1 class=sb-group-label>On screen</h1><strong id=title></strong><p id=status></p>
+<body style="padding:8px 12px">${subscribe ? '<label>App draft <input id=draft autocomplete=off></label>' : ''}
+<h1 class=sb-group-label>On screen</h1><strong id=title></strong><p id=status></p>
 <script>
 const send = (packet) => parent.postMessage({screenWitness:packet}, '*');
 ${subscribe ? `const documentId = location.pathname;
+const loadId = crypto.randomUUID();
+const draft = document.querySelector('#draft');
+draft.addEventListener('focus', () => send({page:'draft-focus'}));
 const subscribe = () => shellboy.screen.onChange(screen => {
   title.textContent = screen.title || screen.state;
   const count = screen.awaiting;
@@ -31,7 +35,8 @@ addEventListener('message', event => {
   if (event.data.throwing) shellboy.screen.onChange(() => { throw new Error('Subscriber failed'); });
   const sample = shellboy.screen.onChange(screen => {
     sample();
-    send({page:'demo', document:documentId, sample:true, screen});
+    const { x, y, width, height } = draft.getBoundingClientRect();
+    send({page:'demo', document:documentId, sample:true, screen, loadId, draft:draft.value, field:{x,y,width,height}});
   });
   stop = subscribe();
 });` : `addEventListener('message', event => { if (event.data?.type === 'screen') send({page:'quiet', screen:event.data}); }); send({page:'quiet'});`}
@@ -44,7 +49,7 @@ const server = await createServer({ configFile: false, optimizeDeps: { noDiscove
       if (req.url === '/_shellboy/api.js') return send('text/javascript', api);
       if (req.url === '/_shellboy/ui.css') return send('text/css', css);
       if (/^\/a\/[a-f0-9]{32}\/index\.html$/.test(req.url)) return send('text/html', app(!req.url.startsWith('/a/' + 'b'.repeat(32))));
-      if (req.url !== '/witness') return next();
+      if (!['/witness', '/witness?compact'].includes(req.url)) return next();
       send('text/html', await s.transformIndexHtml(req.url, '<!doctype html><meta charset=utf-8><div id=app></div><script type=module src=/screen-witness.tsx></script>'));
     }); } }] });
 let browser;
@@ -148,4 +153,60 @@ try {
   assert.deepEqual((await screenAfter('witness.ownPage()', 'none')).screen, { state: 'none' });
   await dom(`document.querySelector('main.standalone-app iframe[title="Own page"]')`);
   console.log('Screen context: opening, tabs, counts, pane focus and folding, enrolled, quiet frame, reconnect, owner replacement, retained deleted tab, placed App unavailability after a listener throws, and own page passed.');
+
+  await call('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await call('Page.navigate', { url: `${server.resolvedUrls.local[0]}witness?compact` });
+  await evaluate('window.witnessReady');
+  await evaluate(`witness.admit('lead')`);
+  const button = label => `document.querySelector('button[aria-label="${label}"]')`;
+  const tap = async (x, y) => {
+    await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const press = async selector => {
+    await dom(`${selector}?.getBoundingClientRect().width`);
+    const [x, y] = await evaluate(`(() => { const r = (${selector}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await tap(x, y);
+  };
+  const sheet = `document.querySelector('.conversation-inspector dialog[open]')`;
+  const openSheet = async () => {
+    await press(button('Expand right panel'));
+    await dom(`${sheet}?.querySelector('iframe[title="On screen"]')?.getBoundingClientRect().width`);
+  };
+  const closeSheet = async () => {
+    await press(`${sheet}?.querySelector('button[aria-label="Close"]')`);
+    await dom(`!${sheet}`);
+  };
+  const readDraft = async expected => {
+    const sample = await evaluate('witness.sample()');
+    assert(sample.field.width > 0 && sample.field.height > 0, 'App draft field is visible');
+    assert.equal(sample.draft, expected);
+    return sample;
+  };
+  await openSheet();
+  await evaluate(`witness.visible(${predicate('ready', 'lead')})`);
+  const blank = await readDraft('');
+  assert(blank.loadId, 'App identifies its loaded document');
+  const [frameX, frameY] = await evaluate(`(() => { const r = ${sheet}.querySelector('iframe[title="On screen"]').getBoundingClientRect(); return [r.x, r.y]; })()`);
+  const { x, y, width, height } = blank.field;
+  await tap(frameX + x + width / 2, frameY + y + height / 2);
+  await evaluate(`witness.visible(event => event.page === 'draft-focus')`);
+  const draft = 'Draft typed in the App';
+  await call('Input.insertText', { text: draft });
+  assert.equal((await readDraft(draft)).loadId, blank.loadId);
+  await closeSheet();
+  await openSheet();
+  assert.equal((await readDraft(draft)).loadId, blank.loadId);
+  await closeSheet();
+  await press(button('Open thread list'));
+  await press(`document.querySelector('a[href="#/conversation/broken"]')`);
+  await dom(`!${sheet} && document.querySelector('[data-conversation-thread="broken"]')`);
+  await evaluate(`witness.admit('broken')`);
+  await dom(`!${sheet} && document.querySelector('[data-conversation-thread="broken"] [data-conversation-composer]')`);
+  await openSheet();
+  const switched = await readDraft(draft);
+  assert.equal(switched.loadId, blank.loadId);
+  assert.equal(switched.screen.thread_id, 'broken');
+  console.log('390 px sheet: the same App document and visible draft survive close/reopen and a conversation change while closed.');
 } finally { if (browser) await browser.close(); await server.close(); }

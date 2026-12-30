@@ -13,6 +13,7 @@ import { admitConsoleLayout } from '../../layout';
 import defaultLayout from '../../layout/default.json';
 
 const app = { part: 'app', name: 'screen-demo', threadId: 'lead', height: 'regular', params: {} };
+const compact = new URLSearchParams(location.search).has('compact');
 const quiet = { ...app, name: 'no-subscription' };
 const record = new ArrangementRecord(() => sessionStorage);
 record.write('/temp/owner-a', oneColumn(['lead', 'broken', 'hold'], 'lead'));
@@ -44,7 +45,9 @@ const fetchReal = globalThis.fetch.bind(globalThis);
 globalThis.fetch = (input, init) => {
   if (input === '/layout-files') return Promise.resolve(Response.json({ witness: revision }));
   if (input === '/layout-files/witness') return Promise.resolve(Response.json({ version: 1,
-    regions: { ...defaultLayout.regions, leftSidebar: [app, quiet, ...defaultLayout.regions.leftSidebar] } }, { headers: { etag: `"${revision}"` } }));
+    regions: { ...defaultLayout.regions, ...(compact
+      ? { rightSidebar: [app, ...defaultLayout.regions.rightSidebar] }
+      : { leftSidebar: [app, quiet, ...defaultLayout.regions.leftSidebar] }) } }, { headers: { etag: `"${revision}"` } }));
   return fetchReal(input, init);
 };
 const prefs = signal<Prefs>({ ...loadPrefs({ read: () => null, write: () => {} }, DESIGNS), lang: 'en' as const });
@@ -122,5 +125,9 @@ Object.assign(window, { witness });
 window.dispatchEvent(new Event('screen-witness-ready'));
 const host = document.querySelector('#app')! as HTMLElement;
 const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs, layoutFiles, submitToken: async () => false };
+// The fixture mounts Console directly, without the browser entrypoint's router.
+if (compact) window.addEventListener('hashchange', () => {
+  if (location.hash === '#/conversation/broken') witness.local();
+});
 const unmount = mount(host, context);
 await layoutFiles.select('witness', revision);
