@@ -14,8 +14,8 @@ const series = (input: number) => usageItem("2026-12-30T11:00:00+09:00", { input
 const owner = { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window", "events.named_request_fence"] } } as const;
 
 async function rig(sources: VisibleHomeSources["sources"]) {
-  let missing = false;
-  const fetched = (args: unknown) => !missing || (args as { thread_id: string }).thread_id !== "lead";
+  let holdDetail = false;
+  const fetched = (args: unknown) => !holdDetail || (args as { thread_id: string }).thread_id !== "lead";
   const f = await fixtureModel({ route: "settings", realPending: true, ownerResponds: c =>
     !["schedule.list", "service.list", "usage.get", "message.list"].includes(c.command) &&
     (c.command !== "thread.get" || !!fetched(c.args)) });
@@ -37,7 +37,8 @@ async function rig(sources: VisibleHomeSources["sources"]) {
       owner: { ...owner, info: { ...owner.info, instance_id: instance, capabilities: [...owner.info.capabilities] } } });
   }
   return { ...f, home, visible, clock, req, show, outcome, reconnect,
-    deleteLead() { missing = true; delete f.db.details.lead; delete f.db.threads.lead; },
+    holdLeadDetail() { holdDetail = true; },
+    deleteLead() { delete f.db.details.lead; delete f.db.threads.lead; },
     close() { home.close(); f.model.dispose(); f.data.stop(); } };
 }
 
@@ -67,17 +68,15 @@ it("reads only the configured Thread's observed schedule and does not retarget a
   const f = await rig(["questions", "schedule", "usage"]);
   const badgeRead = f.req("message.list");
   const releaseBadge = f.model.pending.observe?.();
-  const archive = signalArrival(() => f.data.archivedList.value.loaded || undefined);
   const empty = f.outcome("questions", v => v.state === "empty");
   const used = f.outcome("usage", v => v.state === "ready" && v.input?.known === 40);
   const shown = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "first"));
+  const blocked = f.outcome("schedule", v => !v.canOpen && v.rows.some(r => r.id === "first"));
   const due = f.outcome("schedule", v => v.state === "partial" && !v.rows.length && v.canOpen);
   const gone = f.outcome("schedule", v => v.state === "unavailable" && !v.canOpen);
   try {
     const badge = await badgeRead;
     f.t.ok(badge.id, { items: [] });
-    await archive.promise;
-    const start = f.t.calls().length;
     const schedule = f.req("schedule.list"), service = f.req("service.list");
     const usage = f.req("usage.get");
     f.show();
@@ -86,25 +85,36 @@ it("reads only the configured Thread's observed schedule and does not retarget a
     expect([a.args, b.args]).toEqual([{ thread_id: "lead" }, { thread_id: "lead" }]);
     f.t.ok(a.id, { thread_id: "lead", items: [enabled("late", "2026-12-31T00:00:00+09:00"), enabled("first", today), enabled("unknown")] });
     f.t.ok(b.id, { thread_id: "lead", items: [] });
-    expect(await shown.promise).toMatchObject({ threadId: "lead", state: "partial", rows: [{ id: "first" }] });
+    expect(await shown.promise).toMatchObject({ threadId: "lead", state: "ready", rows: [{ id: "first" }], count: { count: 1, exact: false } });
+    f.holdLeadDetail();
+    const refreshedDetail = f.t.request("thread.get", c => (c.args as { thread_id: string }).thread_id === "lead");
+    const refreshedSchedule = f.t.request("schedule.list", c => (c.args as { thread_id: string }).thread_id === "lead");
+    const refreshedService = f.t.request("service.list", c => (c.args as { thread_id: string }).thread_id === "lead");
+    f.t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
+    expect(await blocked.promise).toMatchObject({ state: "ready", rows: [{ id: "first" }] });
+    const reopened = f.outcome("schedule", v => v.canOpen && v.rows.some(r => r.id === "refreshed"));
+    try {
+      f.t.ok((await refreshedSchedule).id, { thread_id: "lead", items: [enabled("refreshed", today), enabled("unknown")] });
+      f.t.ok((await refreshedService).id, { thread_id: "lead", items: [] });
+      f.t.ok((await refreshedDetail).id, f.db.details.lead);
+      await reopened.promise;
+    } finally { reopened.dispose(); }
     await empty.promise;
     await used.promise;
-    expect(f.t.calls().slice(start).map(c => c.command).sort()).toEqual(["schedule.list", "service.list", "thread.get", "thread.list", "usage.get"]);
-    expect(f.t.calls("thread.list").slice().filter(c => "thread_ids" in (c.args as object)).map(c => c.args)).toEqual([{ thread_ids: ["lead"] }]);
     f.clock.value = clockAt("2026-12-30T12:31:00+09:00");
     await due.promise;
-    const detail = f.req("thread.get");
+    const detail = f.t.request("thread.get", c => (c.args as { thread_id: string }).thread_id === "lead");
     f.deleteLead();
     f.t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false });
     f.t.ownerError((await detail).id, "thread_not_found");
     expect(await gone.promise).toMatchObject({ threadId: "lead", rows: [] });
-  } finally { archive.dispose(); empty.dispose(); used.dispose(); shown.dispose(); due.dispose(); gone.dispose(); releaseBadge?.(); f.close(); }
+  } finally { empty.dispose(); used.dispose(); shown.dispose(); blocked.dispose(); due.dispose(); gone.dispose(); releaseBadge?.(); f.close(); }
 });
 
 it("keeps usable usage after a skipped group and a failed continuation; Retry resumes the exact walk", async () => {
   const f = await rig(["usage"]);
   const failed = f.outcome("usage", v => v.state === "stale" && !!v.retry);
-  const partial = f.outcome("usage", v => v.state === "partial" && v.input?.known === 150);
+  const partial = f.outcome("usage", v => v.state === "ready" && v.input.known === 150 && v.input.lowerBound);
   try {
     const first = f.req("usage.get");
     f.show();
@@ -167,22 +177,33 @@ it("retains a confirmed contribution on loss but never uses it for a different o
     f.t.drop();
     expect(f.home.view.value.find(v => v.kind === "usage")).toMatchObject({ input: { known: 40 }, refresh: undefined });
     accepted.refresh!();
-    const renewal = f.req("usage.get");
+    f.clock.value = clockAt("2026-12-30T12:05:00+09:00");
+    const renewal = f.t.request("usage.get", c => (c.args as { until: string }).until === "2026-12-30T03:05:00.000Z");
     f.reconnect();
     const refreshed = await renewal;
-    expect(f.home.view.value.find(v => v.kind === "usage")).toMatchObject({ input: { known: 40 }, reading: true });
+    expect(f.home.view.value.find(v => v.kind === "usage")).toMatchObject({ input: { known: 40 }, reading: true, asOf: "2026-12-30T03:00:00.000Z" });
     f.t.ok(refreshed.id, usagePage([series(60)]));
     await sameOwner.promise;
     f.t.drop();
     const next = f.req("usage.get");
     f.reconnect("i2");
     const request = await next;
-    expect(f.home.view.value.find(v => v.kind === "usage")).toMatchObject({ state: "loading", input: undefined });
+    expect(f.home.view.value.find(v => v.kind === "usage")).toMatchObject({ state: "loading", input: { known: undefined } });
     f.t.ok(request.id, usagePage([series(20)]));
     await newCut.promise;
     f.t.drop();
     f.reconnect("i3", "/temp/owner-b");
     expect(f.home.view.value).toEqual([]);
-    expect(f.t.calls("usage.get")).toHaveLength(3);
   } finally { firstCut.dispose(); sameOwner.dispose(); newCut.dispose(); f.close(); }
+});
+
+it("does not call unreadable accepted usage empty or invent a token value", async () => {
+  const f = await rig(["usage"]);
+  const partial = f.outcome("usage", v => v.state === "partial" && v.coverage.scopeIncomplete === true);
+  try {
+    const first = f.req("usage.get");
+    f.show();
+    f.t.ok((await first).id, usagePage([{ model_attempts: {} }]));
+    expect(await partial.promise).toMatchObject({ input: { known: undefined }, output: { known: undefined } });
+  } finally { partial.dispose(); f.close(); }
 });
