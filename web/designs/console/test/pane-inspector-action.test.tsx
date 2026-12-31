@@ -64,14 +64,15 @@ it("changes neither the pane nor the inspector when a kept pane action runs from
   const m = await mount(true);
   try {
     await m.when(() => tab(m.root) === "outputs", () => m.f.model.setPanelTab("outputs"));
-    // The held row of the pane that is not current, kept while the person goes Home.
-    const kept = m.row("lead");
+    // The held row of the current pane, kept while the person goes Home.
+    const kept = m.row("child");
     const panes = () => [...m.root.querySelectorAll(".convo[data-conversation-thread]")].map(node => [node.getAttribute("data-conversation-thread"), node.getAttribute("data-conversation-panel")]);
     const before = panes();
     expect(before).toEqual([["lead", "absent"], ["child", "docked"]]);
-    await m.when(() => !m.pane("lead"), () => m.f.model.navigate({ view: "home" }));
+    await m.when(() => !m.pane("child"), () => m.f.model.navigate({ view: "home" }));
     act(() => { m.click(kept); });
-    await m.when(() => !!m.composer("lead") && !!m.composer("child") && !!tab(m.root), () => m.f.model.navigate({ view: "conversation", threadId: "child" }));
+    // Back to the bare Conversation address: the arrangement decides which Thread is current.
+    await m.when(() => !!m.composer("lead") && !!m.composer("child") && !!tab(m.root), () => m.f.model.navigate({ view: "conversation" }));
     expect(panes()).toEqual(before);
     expect(tab(m.root)).toBe("outputs");
   } finally { m.stop(); }
