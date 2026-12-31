@@ -104,6 +104,9 @@ class Heights {
   }
 }
 
+/** The saved rows a cut shows: its History revision and saved range. Live text and Writing rows are not part of it. */
+const savedViewport = (snapshot: WindowAcceptedSnapshot): string => JSON.stringify([snapshot.revision, snapshot.range?.first, snapshot.range?.last]);
+
 function revisionRelation(candidate: number, current: number | undefined): "uninitialized" | "same" | "newer" | "older" {
   if (current === undefined) return "uninitialized";
   return candidate === current ? "same" : candidate > current ? "newer" : "older";
@@ -176,14 +179,19 @@ export class ConversationWindow {
     this.visibleRequestDemand.value = { generation: snapshot.generation, ids: next };
   }
 
-  /** The saved rows the viewport shows, named by History revision: a new cut that does not change them (a live frame) keeps it. */
-  private readonly branchRangeDemand = signal<import("./history-branch-marks").HistoryViewportRange>();
-  get measuredBranchRange() { return this.branchRangeDemand.value; }
+  /**
+   * The saved rows the viewport showed when measured, with the saved range of that cut. A publication that keeps the
+   * revision and the saved range (a live frame) keeps it; one that changes either retires it until the viewport is
+   * measured again (Studio issue 750).
+   */
+  private readonly branchRangeDemand = signal<{ saved: string; demand: import("./history-branch-marks").HistoryViewportRange }>();
+  get measuredBranchRange() { return this.branchRangeDemand.value?.demand; }
 
   setVisibleBranchRange(snapshot: WindowAcceptedSnapshot, demand: import("./history-branch-marks").HistoryViewportRange | undefined): void {
     if (!this.acceptedView.isCurrent(snapshot)) return;
-    if (JSON.stringify(this.branchRangeDemand.peek()) === JSON.stringify(demand)) return;
-    this.branchRangeDemand.value = demand;
+    const next = demand && { saved: savedViewport(snapshot), demand };
+    if (JSON.stringify(this.branchRangeDemand.peek()) === JSON.stringify(next)) return;
+    this.branchRangeDemand.value = next;
   }
 
   private restoringViewport?: SavedViewport & { recovery?: boolean };
@@ -510,6 +518,7 @@ export class ConversationWindow {
       this.currentThread = undefined;
       this.acceptedInput = undefined;
       this.visibleRequestDemand.value = undefined;
+      this.branchRangeDemand.value = undefined;
       this.reader = { read: async () => ({ ok: false, error: { kind: "cancelled", diagnosticText: "Reader disposed" } }) };
       for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
@@ -718,6 +727,7 @@ export class ConversationWindow {
         this.conversationCommit?.(snapshot);
       });
       const ref = this.acceptedView.peek();
+      if (published && this.branchRangeDemand.peek()?.saved !== savedViewport(ref)) this.branchRangeDemand.value = undefined;
       if (published && ref === publication.snapshot && publication.inputIdentity) this.acceptedInput = { ref, identity: publication.inputIdentity };
       if (!published) this.diagnostic.value = Object.freeze({ reason: 'publication-rejected', generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
     });

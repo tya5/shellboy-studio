@@ -32,9 +32,9 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, b
     const cut = win.acceptedView.current;
     win.acceptedView.currentCapability;
     const visible = win.measuredBranchRange;
-    // The read is named by committed facts only: the saved rows of this revision and a committed change. A new cut of the
-    // same revision (a live frame) changes neither, so it asks nothing (Studio issue 750).
-    if (!win.acceptedView.isCurrent(cut) || !visible || visible.revision !== cut.revision) return undefined;
+    // The read is named by committed facts only: the measured saved rows (the window retires them when the saved
+    // viewport changes) and a committed change. A live frame changes neither, so it asks nothing (Studio issue 750).
+    if (!win.acceptedView.isCurrent(cut) || !visible) return undefined;
     return JSON.stringify([key, cut.epoch, changed.value, visible]);
   });
   const unsubscribe = data.link.subscribe(event => {
