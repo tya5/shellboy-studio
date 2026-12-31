@@ -1221,15 +1221,16 @@ export class AppModel {
   /**
    * Where a started App goes: the pane pressed, while the view it was pressed in still shows and that pane still shows
    * the same document: `holds` is asked at the answer, before a tab is published; `place` shows it there, and at its
-   * address only when that pane is still the current one.
+   * address only when that pane is still the current one. A press in any other view has no pane: the App goes to its address.
    */
   captureAppPlacement(thread?: string): { holds(): boolean; place(tab: OpenApp): void } {
     const route = this.route.peek(), state = this.arrangementState.peek();
-    const pane = state && (panesOf(state).find(pane => pane.selected === thread && pane.key === state.current) ?? panesOf(state).find(pane => pane.selected === thread) ?? currentPane(state));
-    const shows = pane?.selected ?? route.threadId;
+    const inPlace = route.view === "conversation";
+    const pane = inPlace && state && (panesOf(state).find(pane => pane.selected === thread && pane.key === state.current) ?? panesOf(state).find(pane => pane.selected === thread) ?? currentPane(state));
+    const shows = pane ? pane.selected : route.threadId;
     const holds = () => {
       const now = this.arrangementState.peek();
-      return this.route.peek().view === route.view && (pane ? !!now && paneFor(now, pane.key)?.selected === shows : !now && this.route.peek().threadId === shows);
+      return this.route.peek().view === route.view && (!inPlace || (pane ? !!now && paneFor(now, pane.key)?.selected === shows : !now && this.route.peek().threadId === shows));
     };
     return { holds, place: tab => {
       const now = this.arrangementState.peek();

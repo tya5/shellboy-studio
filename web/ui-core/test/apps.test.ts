@@ -43,6 +43,22 @@ describe("where a started App goes", () => {
     expect(arrangementIds(model.arrangement.value).some(id => id.includes("second"))).toBe(false);
     model.dispose();
   });
+
+  it("shows an App pressed in the Inbox at its address, although its Thread stands in a pane that is not current", async () => {
+    const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true,
+      configure(db) { db.threads.b = summary("b"); db.details.b = details("b"); } });
+    model.setConversationSize({ width: 1200, height: 800 });
+    await settle(t, db);
+    model.conversationTabAct({ kind: "right", id: "b" });
+    model.applyRoute({ view: "inbox" });
+    const placement = model.captureAppPlacement("lead");
+    model.apps.showLaunch("board", "", false, placement.place, placement.holds);
+    await settle(t, db);
+    expect(model.route.value).toEqual({ view: "conversation", appName: "board", appQuery: "" });
+    const shown = model.conversationProjection.value!.panes.map(pane => pane.selected.selected);
+    expect(shown).toEqual(["lead", appDocument("board", "")]);
+    model.dispose();
+  });
 });
 
 describe("routes", () => {
