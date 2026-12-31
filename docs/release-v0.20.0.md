@@ -16,6 +16,7 @@ Changes since Studio v0.19.0.
 - On macOS, if Studio opens from `/`, a newly started Core starts in your home folder if it can open it.
 - The API-key form explains that a key is separate from a subscription and lists where to connect Claude Code and Codex.
 - Check connection tells you when the external agent command cannot be found or started.
+- Agents can now open the Studio guides on a fresh install, so they can look up how to make Apps, layouts and themes.
 
 ### Conversation tabs and panes
 
@@ -64,6 +65,7 @@ Studio v0.19.0 からの変更点です。
 - macOS で `/` から Studio を開くと、新しく起動する Core は、開ける場合はホームフォルダーを使います。
 - API キーの入力欄で、キーとサブスクリプションの違いと、Claude Code と Codex の接続先を案内します。
 - 外部エージェントのコマンドが見つからない場合や起動できない場合は、接続の確認で理由を表示します。
+- 新しくインストールした環境でも、エージェントが Studio のガイドを開いて、アプリ、レイアウト、テーマの作り方を調べられるようになりました。
 
 ### 会話をタブで開く・並べて開く
 
