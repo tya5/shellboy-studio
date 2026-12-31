@@ -108,10 +108,10 @@ with up to two container levels, including App leaves. Required parts remain
 unique. The default file keeps its existing sidebar and inspector controls.
 The shell owns sizing and scrolling: horizontal children share available width
 and stack in authored order on narrow frames; tabs retain keyboard navigation
-and never become stacks. Layouts cannot set sizes or resize handles. Panels stacked
-in the right sidebar, directly or inside `vertical` and `horizontal` containers, keep
-their own height, as does a tab group stacked among them, and the sidebar scrolls; a
-tab page scrolls itself (#733).
+and never become stacks. Layouts cannot set sizes or resize handles. A right
+sidebar whose panels sit in one tab group, however wrapped, is bounded: the tab page
+scrolls. Any other right sidebar is a stack: panels and tab groups keep their own
+height and the sidebar scrolls (#733).
 
 For a placed App, Conversation selection is screen context, not launch identity
 (#717). Left, main and footer places already live outside the Conversation. The
