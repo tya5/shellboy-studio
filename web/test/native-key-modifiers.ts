@@ -1,7 +1,7 @@
-// Happy DOM aliases AltGraph to Alt. Native KeyboardEvent keeps these separate.
-if (typeof KeyboardEvent !== "undefined") {
-  const getModifierState = KeyboardEvent.prototype.getModifierState;
-  KeyboardEvent.prototype.getModifierState = function (key: string) {
-    return key === "AltGraph" ? this.key === "AltGraph" : getModifierState.call(this, key);
-  };
+/** A browser Alt press, not the AltGraph press Happy DOM aliases it to. */
+export function altChord(init: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { ...init, altKey: true });
+  const native = event.getModifierState.bind(event);
+  event.getModifierState = key => key === "AltGraph" ? false : native(key);
+  return event;
 }

@@ -1,4 +1,5 @@
 import { CONNECTION_STATUS_ID } from '../screens/AppConnection';
+import { altChord } from "../../../test/native-key-modifiers";
 import { Section } from "../system/section/Section";
 import { domPublication } from "../../../test-support/dom-publication";
 import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
@@ -2183,7 +2184,7 @@ describe('right panel purpose',()=>{
 
  it.each([390, 1179])('opens Activity details by Alt+9 below the dock threshold at %ipx', async width => {
   const f=await setup(undefined, undefined, width === 390 ? "header" : "band");
-  const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));
+  const shortcut=()=>window.dispatchEvent(altChord({key:'9',code:'Digit9',bubbles:true,cancelable:true}));
   const sheet=()=>f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]');
   const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390
    ? '[data-conversation-header] .shell-toggle-panel' : '.status .shell-toggle-slot .shell-toggle-panel')!;
@@ -2351,7 +2352,7 @@ describe('right panel purpose',()=>{
  it('Alt+9 collapses to a counted icon rail and restores the stored state after remount',async()=>{
   const f=await setup();
   try{
-   await act(async()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));});
+   await act(async()=>{window.dispatchEvent(altChord({key:'9',code:'Digit9',bubbles:true,cancelable:true}));});
    expect(f.prefs.value.panelCollapsed).toBe(true);
    expect(f.host.querySelector('[data-panel-rail]')).not.toBeNull();
    expect(f.host.querySelectorAll('[data-panel-rail] [role=tab]')).toHaveLength(4);
@@ -2381,7 +2382,7 @@ describe('right panel purpose',()=>{
 it('does not route global shortcuts from Japanese IME, editors, or handled events', async () => {
  const f = await setup();
  const key = (target: EventTarget, options: KeyboardEventInit = {}) => {
-  const event = new KeyboardEvent('keydown', { key: '5', code: 'Digit5', altKey: true, bubbles: true, cancelable: true, ...options });
+  const event = altChord({ key: '5', code: 'Digit5', bubbles: true, cancelable: true, ...options });
   target.dispatchEvent(event);
   return event;
  };
@@ -2393,7 +2394,7 @@ it('does not route global shortcuts from Japanese IME, editors, or handled event
   expect(key(editor).defaultPrevented).toBe(false);
   expect(f.model.route.peek().view).toBe('conversation');
   editor.blur();
-  const handled = new KeyboardEvent('keydown', { key: '5', code: 'Digit5', altKey: true, cancelable: true });
+  const handled = altChord({ key: '5', code: 'Digit5', cancelable: true });
   handled.preventDefault();
   window.dispatchEvent(handled);
   expect(f.model.route.peek().view).toBe('conversation');

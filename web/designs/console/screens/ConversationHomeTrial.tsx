@@ -22,16 +22,16 @@ function TrialBar({ t, identity, back, children }: { t: AppModel["t"]["value"]; 
   return <ActionRow align="end"><Button variant="ghost" buttonRef={opener} onClick={back}>{t("home.return")}</Button>{children}</ActionRow>;
 }
 
-export function ConversationKeysTrial({ model }: { model: AppModel }) {
+export function ConversationKeysTrial({ model, sidebarAvailable }: { model: AppModel; sidebarAvailable: boolean }) {
   const keys = model.shortcuts!, trial = keys.trial.value!, t = model.t.value;
   return <div class="shortcuts-settings shortcut-trial"><PageHeader title={trial.record.label ?? trial.record.slug}
     actions={<TrialBar t={t} identity={trial} back={() => keys.back()}>
     <Button variant="primary" state={!keys.saved.value || keys.busy.value ? { kind: "unavailable", keepsFocus: true } : undefined}
       onClick={() => void keys.keep()}>{t("shortcuts.keep")}</Button>
   </TrialBar>} />
-  {keys.feedback.value && <ActionRow><span role="status">{t(keys.feedback.value === "unconfirmed" ? "home.unconfirmed" : keys.feedback.value === "stale" ? "shortcuts.stale" : "shortcuts.readFailed")}</span>
-    <Button variant="retry" onClick={() => void keys.read(true)}>{t("action.retry")}</Button></ActionRow>}
-  <ShortcutRows model={model} sidebarAvailable /></div>;
+  {keys.trialFeedback.value && <ActionRow><span role="status">{t(keys.trialFeedback.value === "unconfirmed" ? "home.unconfirmed" : keys.trialFeedback.value === "stale" ? "shortcuts.stale" : "shortcuts.readFailed")}</span>
+    <Button variant="retry" onClick={() => void keys.read(trial.id)}>{t("action.retry")}</Button></ActionRow>}
+  <ShortcutRows model={model} sidebarAvailable={sidebarAvailable} trial /></div>;
 }
 
 export function ConversationHomeTrial({ model, trial, fromPane, openSheet }: { model: AppModel; trial: Trial; fromPane(open: () => void): void; openSheet(): void }) {

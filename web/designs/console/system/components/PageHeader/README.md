@@ -13,7 +13,7 @@
 
 Styles: style.css in this directory
 
-Use `titleAction` for the one item-scoped menu adjacent to a detail title, or for the item's one state word beside it (Large Threads' Archived, Studio #671), never both. Keep page-wide actions in `actions` and navigation in `toolbar`; do not duplicate a detail action in those slots.
+Use `titleAction` for the one item-scoped menu adjacent to a detail title, or for the item's one state word beside it (Large Threads' Archived, Studio #671), or for the active shortcut set's name (a link when its conversation is known). Use only one at a time. Keep page-wide actions in `actions` and navigation in `toolbar`; do not duplicate a detail action in those slots.
 
 In a phone SubView, the title row takes the shared SectionNav opener first (#387); the description follows the fixed-height row. The separate actions toolbar and its keyboard behavior are unchanged.
 

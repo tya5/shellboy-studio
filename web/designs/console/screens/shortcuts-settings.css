@@ -3,3 +3,5 @@
 .shortcuts-announcement { position: absolute; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 
 .shortcut-trial { flex: 1; min-height: 0; overflow: auto; padding: var(--space-16) var(--space-24); }
+
+.shortcut-set-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

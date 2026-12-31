@@ -1,3 +1,4 @@
+import { PendingOffer } from "./pending-offer";
 import { ShortcutSelection, type TrialSlot } from "./shortcut-selection";
 import type { KeysClient } from "./kept-keys";
 import { homeSources } from "./home-sources";
@@ -550,6 +551,7 @@ export class AppModel {
 
   private readonly rescueConversation: boolean;
   readonly homeTrial?: HomeTrial;
+  readonly pendingOffer?: PendingOffer;
   readonly shortcuts?: ShortcutSelection;
   readonly homeSelection?: HomeSelection;
 
@@ -565,9 +567,18 @@ export class AppModel {
     this.source = options.data;
     this.data = options.data;
     const slot: TrialSlot = signal();
+    if (options.home || options.keys) {
+      const pending = this.pendingOffer = new PendingOffer(() => {
+        const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
+        return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
+          directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
+          connected: this.data.availability.value === "connected" };
+      });
+      this.disposers.push(() => pending.close());
+    }
     if (options.keys) {
       const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, slot, this.data.dataDir,
-        () => bridgeOpen(this.data), () => this.homeTrial?.cancel());
+        () => bridgeOpen(this.data), this.pendingOffer!);
       let directory: string | undefined;
       this.disposers.push(effect(() => {
         const next = this.data.dataDir.value, open = bridgeOpen(this.data);
@@ -579,12 +590,7 @@ export class AppModel {
     }
     if (options.home) {
       this.homeSelection = new HomeSelection(options.home, this.data.dataDir);
-      this.homeTrial = new HomeTrial(options.home, () => {
-        const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
-        return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
-          directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
-          connected: this.data.availability.value === "connected" };
-      }, slot, () => this.shortcuts?.cancelOffer());
+      this.homeTrial = new HomeTrial(options.home, this.pendingOffer!.host, slot, this.pendingOffer);
       this.disposers.push(() => this.homeTrial?.close());
     }
 

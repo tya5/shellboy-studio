@@ -70,7 +70,7 @@ it("runs the latest admitted Try and honors a Keep answer after Back", async () 
     expect(m.pending?.request).toEqual({ kind: "keep", revision: "standard", record: { version: 1, slug: "blue", digest, source, label: "blue", thread_id: "t" } });
     await m.when(() => !!m.button(m.label("blue")), () => m.button(m.t("home.return"))!.click());
     await m.when(() => !!m.button(m.t("home.reset")), m.settings);
-    await m.when(() => [...m.root.querySelectorAll("a")].some(a => a.textContent === m.t("shortcuts.origin")), () => m.save());
+    await m.when(() => [...m.root.querySelectorAll("a")].some(a => a.textContent === "blue"), () => m.save());
     await m.when(() => [...m.root.querySelectorAll("h1,h2")].some(h => h.textContent === m.t("view.apps")), () => { m.press("g"); m.press("a"); });
   } finally { m.close(); }
 });
@@ -104,6 +104,18 @@ it("retains an unconfirmed Keep until the person asks to read the exact saved re
     act(() => m.button(m.t("shortcuts.keep"))!.click());
     await m.when(() => m.root.textContent?.includes(m.t("home.unconfirmed")) === true, () => m.save(true));
     await m.when(() => !!m.button(m.label("blue")), () => m.button(m.t("action.retry"))!.click());
-    await m.when(() => [...m.root.querySelectorAll("a")].some(a => a.textContent === m.t("shortcuts.origin")), m.settings);
+    await m.when(() => [...m.root.querySelectorAll("a")].some(a => a.textContent === "blue"), m.settings);
+  } finally { m.close(); }
+});
+
+it("does not admit a held offer after leaving its conversation", async () => {
+  const m = await mounted();
+  try {
+    act(() => m.button(m.label("blue"))!.click());
+    await m.when(() => !!m.button(m.t("home.reset")), m.settings);
+    await act(async () => { m.proposal("blue"); });
+    act(() => { m.press("g"); m.press("a"); });
+    expect(m.button(m.t("home.reset"))).toBeDefined();
+    expect(m.root.textContent).not.toContain(m.t("shortcuts.custom"));
   } finally { m.close(); }
 });

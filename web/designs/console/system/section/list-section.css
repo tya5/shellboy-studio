@@ -89,3 +89,5 @@
 .section-shortcut-row[data-unavailable] { color: var(--muted); }
 .section-shortcut-source { grid-column: 2; color: var(--muted); font: var(--type-caption); }
 .section-shortcut-value { font: var(--type-code); white-space: nowrap; }
+
+.section-shortcut-row > .section-shortcut-winner { grid-column: 2; display: flex; align-items: center; gap: var(--space-4); color: var(--muted); font: var(--type-caption); }
