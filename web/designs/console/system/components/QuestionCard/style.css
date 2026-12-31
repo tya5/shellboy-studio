@@ -20,7 +20,7 @@
 .question-sample-name>span .btn-text{min-inline-size:0;margin-inline-start:calc(-1 * (var(--button-inline-padding) + var(--button-border-width)))}
 .question-sample-name>span .btn-text>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
 .question-sample-name>.btn{flex:none}
-.question-sample-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-8);block-size:var(--size-question-sample);overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--inset);color:var(--muted)}
+.question-sample-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-8);block-size:var(--size-question-sample);overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--stage);color:var(--muted);font:var(--type-body);text-align:center}
 /* The narrow box: a phone, or a caller's narrow place (the right panel's Decisions detail). */
 .question-sample[data-narrow] .question-sample-box{block-size:var(--size-question-sample-narrow)}
 @container app (max-width:899px){
