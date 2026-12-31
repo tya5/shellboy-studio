@@ -114,7 +114,9 @@ refresh cannot replace the admitted Conversation with a refusal.
 - **Sharing.** A handed-over app is a folder with no Thread inside; the receiving Thread registers it as its own artifact (redistribution conventions are #169 slice B).
 - **A real model** hasn't made an app. The flow is `shellboy artifact add --uri shellboy-app:./DIR` plus the guide at `shellboy docs get --id studio-guide/app-guide.md`; Core's Agent Guide names the `shellboy-app:` scheme.
 - **App sends are requests, not confirmations.** `thread.send` records the sender
-  kind `external_cli` and the self-asserted label `app:<artifact ID>`. Core puts
+  kind `external_cli` and the self-asserted label `app:<App title>`: the title of
+  the served version on one line, cut to Core's 64 characters, or `app` when it
+  is blank. It is saved as sent, so older rows keep their artifact ID. Core puts
   both before the unchanged message body in the model's input. When the label
   matches an App this Thread made, the agent should handle ordinary work already
   in scope, not refuse just because it came from outside. The label cannot verify

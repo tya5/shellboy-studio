@@ -626,7 +626,7 @@ impl<O: Owner> AppHost<O> {
             "thread.send" => {
                 let thread = self.bound(&args, latest);
                 let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
-                let mut send = json!({"thread_id": thread, "text": text, "sender_label": format!("app:{}", self.name)});
+                let mut send = json!({"thread_id": thread, "text": text, "sender_label": sender_label(&latest.title)});
                 if let Some(deliver) = args.get("deliver") {
                     send["deliver"] = deliver.clone();
                 }
@@ -665,6 +665,36 @@ impl<O: Owner> AppHost<O> {
             _ => Err(json!({"code": "unknown_call", "message": format!("No call named {op}")})),
         }
     }
+}
+
+/// Core's bound on a sender label, in Unicode characters.
+const SENDER_LABEL_CHARS: usize = 64;
+
+/// `app:<title>` of the served version, on one line and within Core's bound.
+/// The page cannot choose it; a blank title gives `app` (#731).
+fn sender_label(title: &str) -> String {
+    let line: String = title
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let label = match line.trim() {
+        "" => "app".to_owned(),
+        line => format!("app:{line}"),
+    };
+    if label.chars().count() <= SENDER_LABEL_CHARS {
+        return label;
+    }
+    label
+        .chars()
+        .take(SENDER_LABEL_CHARS - 1)
+        .chain(['…'])
+        .collect()
 }
 
 impl<O: Owner> AppHost<O> {

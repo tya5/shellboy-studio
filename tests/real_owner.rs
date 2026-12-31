@@ -3141,7 +3141,7 @@ async fn an_app_message_is_recorded_as_from_the_app() {
         }
     })
     .await;
-    assert_eq!(sender["label"], format!("app:{artifact}"), "{sender}");
+    assert_eq!(sender["label"], "app:Probe", "{sender}");
     assert_ne!(sender["kind"], "human", "{sender}");
 
     // The bound Thread goes: the owner's error reaches the page, and its own data still works.
