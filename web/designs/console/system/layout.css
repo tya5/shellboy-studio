@@ -2,7 +2,7 @@
    components work in any frame. Container queries can't read custom properties, so 900px and
    1179px are written here, once. */
 .app{container:app / inline-size;--visible-viewport-height:100dvh;height:min(100dvh,var(--visible-viewport-height));display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
-.shell{flex:1;min-height:0;display:grid;grid-template-columns:var(--size-sidebar) minmax(0,1fr)}
+.shell{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--size-sidebar) minmax(0,1fr)}
 
 .side{background:var(--panel);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 /* The column boundary ends at the shared bottom band; the band row has no vertical line. */
@@ -223,7 +223,6 @@
 
 .side-resize{display:none;pointer-events:none}
 @container app (min-width:900px){
-  .shell{position:relative}
   .side-resize{display:block;pointer-events:auto;position:absolute;z-index:5;top:0;bottom:0;left:calc(var(--size-sidebar) - var(--space-12) / 2);width:var(--space-12);min-height:0;padding:0;border:0;background:transparent;color:transparent;cursor:col-resize;}
   .side-resize:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-bg)}
   .side-resize span{display:block;width:1px;height:100%;margin:auto;background:var(--line)}
