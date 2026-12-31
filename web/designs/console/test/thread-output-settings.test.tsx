@@ -10,6 +10,8 @@ import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';
 import { App } from '../screens/App';
+import { ThreadSettingsPanel } from '../screens/ThreadSettingsPanel';
+import { details } from '../../../data/test/harness';
 it.each([true,false])('shows inherited output in Thread Settings with capability=%s',async capable=>{
  const r=await fixtureModel({capabilities:capable?['thread.settings']:[],configure(db){db.details.lead!.max_tokens=null;db.details.lead!.effective_max_tokens=8192;}});
  const host=document.createElement('div');document.body.append(host);
@@ -29,6 +31,17 @@ it.each([true,false])('shows inherited output in Thread Settings with capability
   }
   expect(r.t.calls('thread.set').map(call=>call.args)).toEqual(capable?[{thread_id:'lead',max_tokens:'4096'}]:[]);
  }finally{render(null,host);host.remove();r.model.dispose();r.data.stop();}
+});
+
+it.each([["not_sent", "未送信"], [undefined, "Unsent"]] as const)("shows a detail-only Thread title (%s)", async (title_fallback, label) => {
+ const r = await fixtureModel({ lang: "ja", ownerResponds: () => true });
+ const host = document.body.appendChild(document.createElement("div"));
+ const detail = details("detail-only", { title: "Unsent", title_fallback });
+ try {
+  act(() => render(<ThreadSettingsPanel model={r.model} details={detail} saved={{ ...detail, detail_revision: 0 }} readOnly />, host));
+  await domPublication(host, () => !!host.querySelector('[data-setting-id="thread.title"]')).promise;
+  expect(host.querySelector('[data-setting-id="thread.title"]')?.textContent).toContain(label);
+ } finally { render(null, host); host.remove(); r.model.dispose(); r.data.stop(); }
 });
 
 it('routes readback to the existing editor and sends an explicit title reset only from Rename', async () => {
