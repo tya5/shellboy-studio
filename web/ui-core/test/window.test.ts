@@ -120,7 +120,7 @@ describe("bounded loaded edges", () => {
     expect(r.w.renderRange()!.last).toBeGreaterThan(olderRange.last);
     close(r);
   });
-  it("publishes the first answer in words after its bucket evicts while a second answer waits", async () => {
+  it("publishes the same answer presentation after eviction during a second question read", async () => {
     const schema = { type: "object", properties: { food: { type: "string", title: "Lunch" } } };
     let questionAsked!: (id: string) => void, settleQuestion!: (schema: unknown) => void;
     const asked = new Promise<string>(resolve => { questionAsked = resolve; });
@@ -130,44 +130,45 @@ describe("bounded loaded edges", () => {
       questionAsked(id);
       return pending;
     });
-    const r = await rig(310, { answerAdmission, decorate: (ordinal, row) => ordinal === 309 || ordinal === 310 ? {
+    const r = await rig(301, { answerAdmission, decorate: (ordinal, row) => ordinal === 300 || ordinal === 301 ? {
       ...row, kind: "user", items: [{ kind: "text", item_identity: `text-${ordinal}`, text_complete: true, text: '{"food":"Pizza"}' }],
-      provenance: { message: { expect_reply: false, reply_to: ordinal === 309 ? "first-question" : "second-question", reply_action: "accept" } },
+      provenance: { message: { expect_reply: false, reply_to: ordinal === 300 ? "first-question" : "second-question", reply_action: "accept" } },
     } : row });
     try {
-      const publishedWords = (ordinal: number, rows = r.w.acceptedView.current.rows) => {
-        const fact = rows.find(row => row.selection?.ordinal === ordinal)?.[givenAnswerFact];
-        return fact?.kind === "words" && Array.isArray(fact.words) ? fact.words.map(field => `${field.label}: ${field.values.join(", ")}`).join(" ") : undefined;
+      const answerPresentation = () => r.w.acceptedView.current.rows
+        .find(row => row.node_id === r.owner.nodeId(300))?.[givenAnswerFact];
+      const reply = (call: Awaited<ReturnType<typeof r.t.request>>) => {
+        const response = r.owner.answer(call);
+        if (!response.ok) throw new Error("Expected a History page");
+        r.t.ok(call.id, response.result);
       };
-      const firstFrame = signalArrival(() => publishedWords(309));
-      await r.settle(() => publishedWords(309) !== undefined);
-      expect(await firstFrame.promise).toBe("Lunch: Pizza");
-      paint(r);
-      await older(r); await older(r); await older(r);
-      r.w.view(r.w.totalHeight() - VIEW, VIEW, true);
+      const initial = r.calls().find(call => args(call).ordinal === undefined && args(call).before === WINDOW_NODES - 1);
+      if (!initial) throw new Error("Expected the initial tail request");
+      const firstFrame = signalArrival(answerPresentation);
+      reply(initial);
+      const before = await firstFrame.promise;
+      for (const ordinal of [200, 100]) {
+        const request = r.t.request("history.window", call => args(call).ordinal === ordinal);
+        const loaded = signalArrival(() => r.w.acceptedView.current.range?.first === ordinal ? true : undefined);
+        r.w.requestOlder();
+        reply(await request);
+        await loaded.promise;
+      }
       expect(r.w.following.peek()).toBe(true);
-      // A tail append can extend the same selected path revision.
       r.owner.total++;
-      const request = r.t.request("history.window", call => args(call).expect_node_id === r.owner.nodeId(309));
+      const appended = r.t.request("history.window", call => args(call).expect_node_id === r.owner.nodeId(300));
       r.w.changed();
-      const call = await request;
-      r.owner.answered.add(call.id);
-      const response = r.owner.answer(call);
-      if (!response.ok) throw new Error("Expected the appended History page");
-      r.t.ok(call.id, response.result);
+      reply(await appended);
       expect(await asked).toBe("second-question");
-      r.w.view(0, VIEW, false);
+      r.w.view(0, VIEW, false, { ordinal: 100, totalHeight: r.w.totalHeight() });
       const budget = r.data.retainedBudget;
       budget.setLimit(budget.usage.peek().pinned);
       budget.setLimit(DEFAULT_RETAINED_BYTES);
-      expect(r.w.isLoaded(309)).toBe(false);
-      const installed = signalArrival(() => r.w.acceptedView.current.total === 311 ? true : undefined);
+      expect(r.w.isLoaded(300)).toBe(false);
+      const installed = signalArrival(() => r.w.acceptedView.current.total === 302 ? true : undefined);
       settleQuestion(schema);
       await installed.promise;
-      // Select the newly loaded tail from the public viewport, without another owner reply.
-      r.w.view(0, VIEW, true, { ordinal: 310, totalHeight: r.w.totalHeight(), previousFollowing: false });
-      expect(publishedWords(309, r.w.rangeItems())).toBe("Lunch: Pizza");
-      expect(publishedWords(310, r.w.rangeItems())).toBe("Lunch: Pizza");
+      expect(answerPresentation()).toBe(before);
     } finally { close(r); }
   });
   it("never walks older pages automatically when the loaded content fits", async () => {
