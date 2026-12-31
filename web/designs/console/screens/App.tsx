@@ -32,7 +32,7 @@ import { useThreadRows } from "./thread-rows";
 import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, commands, commandHint, invokeCommand, keyboardCommand, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -194,30 +194,21 @@ function AppSurface({ context }: { context: DesignContext }) {
 
 
 
+  const toggleNav = () => context.updatePrefs(prefs => ({ navCollapsed: !prefs.navCollapsed }));
+  const togglePanel = () => { if (panelKind === "sheet-closed") openPanelSheet(); else if (panelKind === "docked") model.togglePanel(); };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isImeKeydown(e)
-        || hasKeyboardLayer(document)) return;
+      if (hasKeyboardLayer(document)) return;
       const target = e.target instanceof Element ? e.target : document.activeElement;
       if (target?.closest('input,textarea,select,[role="textbox"]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
-      if (navShortcut(e) && (document.querySelector(".app")?.clientWidth ?? 0) >= 900) {
-        e.preventDefault();
-        const navCollapsed = !context.prefs.value.navCollapsed;
-        context.updatePrefs(() => ({ navCollapsed }));
-        return;
-      }
-      if (panelShortcut(e) && model.route.peek().view === "conversation" && model.binding.peek()?.handle) {
-        e.preventDefault();
-        if (panelKind === "sheet-closed") openPanelSheet();
-        else if (panelKind === "docked") model.togglePanel();
-        return;
-      }
-      const view = viewShortcut(e);
-      if (view) {
-        e.preventDefault();
-        model.showView(view);
-      }
+      const conversation = model.route.peek().view === "conversation" && !!model.binding.peek()?.handle;
+      const id = keyboardCommand(e, conversation ? "conversation" : "studio");
+      if (id && invokeCommand(id, {
+        showView: view => model.showView(view),
+        toggleNav: (document.querySelector(".app")?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
+        togglePanel,
+      })) e.preventDefault();
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -232,7 +223,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     }, SEARCH_DEBOUNCE_MS);
   }, [scheduler, model, query, filters, route.view]);
 
-  const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view || view === "conversation" && route.view === "enrolled", ...(count !== undefined ? { count } : {}) });
+  const nav = (view: Exclude<ViewName, "setup">, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(commands[`view.${view}`].name), current: route.view === view || view === "conversation" && route.view === "enrolled", ...(count !== undefined ? { count } : {}) });
   const conversationNav = nav("conversation", "nav.conversation");
   const homeNav = model.homeSelection?.choice.value?.kind === "kept" ? nav("home", "nav.home") : undefined;
   const inboxNav = nav("inbox", "nav.inbox", countFact(model.pendingCount.value));
@@ -380,7 +371,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
-    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth };
+    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel };
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
@@ -411,9 +402,9 @@ function AppThreadTools({ sidebar }: { sidebar: AppSidebarFacts }) {
   return <>
   <AppSidebarTools>
     <div class="side-controls">
-      <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
+      <Field ariaLabel={t(commands["threads.search"].name)} placeholder={t(commands["threads.search"].name)} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
       <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={countFact(activeFilters.length)} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
-      <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
+      <Button variant="ghost" icon label={t(commands["thread.create"].name)} title={t(commands["thread.create"].name)} onClick={() => invokeCommand("thread.create", { createThread: () => { setDrawer(false); void model.createThread(); } })}><Icon role="thread.create" size="small" /></Button>
     </div>
     <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
   </AppSidebarTools>
@@ -469,6 +460,7 @@ type AppShellFacts = {
   moveOpener: AppModel["threadActions"]["value"]["moveOpener"]; visibleSidebarTarget(target: HTMLElement | null | undefined): HTMLElement | null;
   move: AppModel["threadActions"]["value"]["move"]["value"];
   deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
+  toggleNav(): void; togglePanel(): void;
   appWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
 };
 
@@ -476,7 +468,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
-    shellRef, chrome, managedDesktop, sidebar, appWidth } = shell;
+    shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel } = shell;
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const [sidebarPreview, setSidebarPreview] = useState<number>();
@@ -498,7 +490,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         disabled={context.prefs.value.navCollapsed} onPreview={setSidebarPreview} onWidth={sidebarWidth => context.updatePrefs(() => ({ sidebarWidth }))} />}
         apps={sidebarAppSlots(layout, context)}
         feedback={listFailure ? <Notice tone="bad" actions={<IconButton glyph="settings.close" label={t("conn.noticeDismiss")} onClick={() => model.threadDelete.dismiss()} />}>{listFailure}</Notice> : undefined}
-        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} errorLabel={context.prefs.value.navCollapsed ? listFailure : undefined} label={context.prefs.value.navCollapsed ? listFailure ? `${t("nav.expand")}: ${listFailure}` : t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => { const navCollapsed = !context.prefs.value.navCollapsed; context.updatePrefs(() => ({ navCollapsed })); }} /></ShellFooter>}>
+        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} errorLabel={context.prefs.value.navCollapsed ? listFailure : undefined} label={context.prefs.value.navCollapsed ? listFailure ? `${t("nav.expand")}: ${listFailure}` : t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (${commandHint("nav.toggle")})`} onClick={() => invokeCommand("nav.toggle", { toggleNav })} /></ShellFooter>}>
         <ConsoleRegion name="leftSidebar" layout={layout} selection={<SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
@@ -514,7 +506,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         <ConsoleRegion name="main" layout={layout} context={context} footer={<AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}
           band={appBandNotice(context, model, conn, launcher, desktopDiagnostic)}
-          panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => model.togglePanel()} />
+          panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => invokeCommand("panel.toggle", { togglePanel })} />
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}

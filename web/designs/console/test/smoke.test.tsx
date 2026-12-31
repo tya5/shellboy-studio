@@ -1153,6 +1153,46 @@ describe("Frame", () => {
     }
   });
 
+  it("moves composer focus to History only after Japanese composition and the open layer are finished", async () => {
+    const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", lang: "ja", ownerResponds: () => true });
+    const page = draw(model, { lang: "ja" });
+    const editor = () => page.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${model.t.value("composer.label")}"]`);
+    const history = () => page.querySelector<HTMLElement>("[data-conversation-history]");
+    const ready = domPublication(page, () => !!editor() && !!history());
+    try {
+      await ready.promise;
+      const input = editor()!;
+      const press = (init: KeyboardEventInit = {}) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init })); });
+      act(() => { input.focus(); input.value = "下書き"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      press({ isComposing: true });
+      expect(document.activeElement).toBe(input);
+      act(() => {
+        const safari = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        Object.defineProperty(safari, "keyCode", { value: 229 });
+        input.dispatchEvent(safari);
+      });
+      expect(document.activeElement).toBe(input);
+      const settings = page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!;
+      act(() => { settings.click(); input.focus(); });
+      press();
+      expect(settings.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(settings);
+      input.focus();
+      press();
+      expect(document.activeElement).toBe(history());
+      expect(input.value).toBe("下書き");
+      const altInbox = (target: HTMLElement) => act(() => {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true }));
+      });
+      input.focus();
+      altInbox(input);
+      expect(document.activeElement).toBe(input);
+      press();
+      const inbox = domPublication(page, () => page.querySelector(".main > .top .crumb")?.textContent === model.t.value("view.inbox"));
+      try { altInbox(history()!); await inbox.promise; } finally { inbox.dispose(); }
+    } finally { ready.dispose(); model.dispose(); data.stop(); }
+  });
+
   it("blocks page shortcuts until the filter menu closes", async () => {
     const { model, data } = await fixtureModel({ route: "settings", threadId: "lead" });
     const page = draw(model);

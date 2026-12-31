@@ -2129,6 +2129,11 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop
+        focusHistory={() => {
+          const history = root.current?.querySelector<HTMLElement>("[data-conversation-history]");
+          history?.focus({ preventScroll: true });
+          return !!history && history.ownerDocument.activeElement === history;
+        }}
         configurationRecovery={<ConnectionRecovery model={model} />}
         start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={context.state === "agent" ? undefined : t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
