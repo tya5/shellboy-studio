@@ -235,7 +235,8 @@ export function offersSplit(before: Arrangement, after: Arrangement, anchor: num
 
 /**
  * The pane of the current Thread: the most recently current pane whose shown document is a Thread. Only it has the
- * composer, status, inspector and Thread commands; with no Thread shown there is none.
+ * inspector and the Thread commands; every visible Thread pane keeps its own composer, status and held rows. With no
+ * Thread shown there is none.
  */
 export function currentThreadPane(state: Arrangement, panes: readonly ProjectedPane[]): Pane | undefined {
   for (const key of state.activation) {

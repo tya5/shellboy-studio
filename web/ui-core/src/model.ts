@@ -357,6 +357,21 @@ export class AppModel {
     return { projection, current, threadPane, thread: projection ? threadPane?.selected : this.selectedId.value };
   }
 
+  /**
+   * An inspector action from inside a pane (Studio #734): while that pane still shows `thread`, it becomes the current
+   * pane. True only if `thread` is then the current Thread, so the action may open the inspector for it; otherwise
+   * nothing changes.
+   */
+  currentFromPane(pane: number | undefined, thread: string | undefined): boolean {
+    if (!thread) return false;
+    if (pane === undefined) return this.selectedId.peek() === thread;
+    const shown = this.conversationProjection.peek()?.panes.find(rect => rect.selected.key === pane)?.selected;
+    if (shown?.selected !== thread) return false;
+    if (this.arrangement.peek()?.current !== pane) this.conversationTabAct({ kind: "focus", pane });
+    const state = this.arrangement.peek(), projection = this.conversationProjection.peek();
+    return !!state && !!projection && currentThreadPane(state, projection.panes)?.selected === thread;
+  }
+
   private threadTitle(row: ThreadPresentation | undefined, detail: ThreadDetails | undefined) {
     return displayThreadTitle(this.t.value, row?.summary ?? detail);
   }
