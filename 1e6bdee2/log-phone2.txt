@@ -1,0 +1,18 @@
+archive {"protocol_version":148,"operation_id":"59aa829d-0b5e-45ad-900c-dda269efd31f.0:0e67f9a9-abef-4ac0-a705-7d9e5dfd6c5d","ok
+seeded 6d175ffc-fd76-4972-b181-42449f8a916c c1f2d11a-9b73-4a1d-8000-28e78e2b0099 {"counter":"e4c5741c-8c1f-46c1-aa74-f41e93427b03","board":"e2849685-2c83-4491-b6bd-1f789a5799ef","long":"df37b73e-f535-4dd8-8309-cf52f7351609","errors":"810fec1a-8ce5-4fcd-be82-2a92bef1eea4","faulty":"90f3e220-bddd-4e0b-93e0-510e31262c63","seats":"a4cdf09a-6432-4b3f-a7b9-d02a9d91acbb"}
+typed at 390 {"load":"v9pdmr","n":33,"text":"前列は車いす席に"} frame [0,48,390,694] same true iframes 1 pages 1 frameLoads 1 calls 52
+at 1440 {"load":"v9pdmr","n":45,"text":"前列は車いす席に"} frame [260,80,1180,784] same true iframes 1 pages 1 frameLoads 1 calls 52
+focus app:メモ
+back at 390 {"load":"v9pdmr","n":58,"text":"前列は車いす席に"} frame [0,48,390,694] same true iframes 1 pages 1 frameLoads 1 calls 52
+focus app:メモ
+WIDTH same page, text kept, counter running
+FORWARD from the App SPAN @conversation-tab-content > 接続中 @status > 受信箱 @tabbar > 会話 @tabbar > その他 @tabbar
+BACKWARD 会話 @tabbar > 受信箱 @tabbar > 接続中 @status > frame > app:メモ > SPAN @conversation-tab-content > スレッド行メニュー @top > 戻る @top > body
+pressed once {"hash":"#/conversation/6d175ffc-fd76-4972-b181-42449f8a916c","state":{"back":true},"header":[0,0,390,48],"names":[["スレッド一覧を開く",[8,2,44,44]],["春の発表会の準備",[64,13,112,22]],["右パネルを展開",[286,2,44,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","tablists":0,"rows":[],"popovers":[],"region":"春の発表会の準備","notice":[]} | focus 春の発表会の準備 @top
+one press {"hash":"#/conversation/6d175ffc-fd76-4972-b181-42449f8a916c","state":{"back":true},"header":[0,0,390,48],"names":[["スレッド一覧を開く",[8,2,44,44]],["春の発表会の準備",[64,13,112,22]],["右パネルを展開",[286,2,44,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","tablists":0,"rows":[],"popovers":[],"region":"春の発表会の準備","notice":[]} | focus 春の発表会の準備 @top
+two quick presses {"hash":"#/conversation/6d175ffc-fd76-4972-b181-42449f8a916c","state":{"back":true},"header":[0,0,390,48],"names":[["スレッド一覧を開く",[8,2,44,44]],["春の発表会の準備",[64,13,112,22]],["右パネルを展開",[286,2,44,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","tablists":0,"rows":[],"popovers":[],"region":"春の発表会の準備","notice":[]} | focus 春の発表会の準備 @top
+cold {"hash":"#/apps/e2849685-2c83-4491-b6bd-1f789a5799ef?","state":{"back":false},"header":[0,0,390,48],"names":[["戻る",[8,2,67,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","frame":[0,48,390,694],"tablists":0,"rows":[],"popovers":[],"region":"作業メモ","notice":[]} | focus body
+cold, reloaded {"hash":"#/apps/e2849685-2c83-4491-b6bd-1f789a5799ef?","state":{"back":false},"header":[0,0,390,48],"names":[["戻る",[8,2,67,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","frame":[0,48,390,694],"tablists":0,"rows":[],"popovers":[],"region":"作業メモ","notice":[]} | focus body
+Back at a start {"hash":"#/apps","state":{"back":false},"header":[0,0,390,48],"names":[["スレッド一覧を開く",[8,2,44,44]],["アプリ",[64,14,39,20]],["設定",[338,2,44,44]]],"tablists":0,"rows":[],"popovers":[],"region":"アプリ","notice":[]} | focus アプリ @top
+opened, reloaded {"hash":"#/apps/e2849685-2c83-4491-b6bd-1f789a5799ef?","state":{"back":true},"header":[0,0,390,48],"names":[["戻る",[8,2,67,44]],["スレッド行メニュー",[338,2,44,44]]],"menuColor":"rgb(22, 32, 43)","frame":[0,48,390,694],"tablists":0,"rows":[],"popovers":[],"region":"作業メモ","notice":[]} | focus body
+Back after a reload {"hash":"#/apps","state":{"back":false},"header":[0,0,390,48],"names":[["スレッド一覧を開く",[8,2,44,44]],["アプリ",[64,14,39,20]],["設定",[338,2,44,44]]],"tablists":0,"rows":[],"popovers":[],"region":"アプリ","notice":[]} | focus アプリ @top

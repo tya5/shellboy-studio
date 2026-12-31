@@ -1,0 +1,6 @@
+archive {"protocol_version":148,"operation_id":"47ad22d0-feae-47bb-9e6a-e2a79fecafc6.0:45739538-796c-486a-a6ad-64cbf1314030","ok
+seeded 11826afc-6e71-4858-a7f8-08620550fc48 9dfb3839-185a-40bb-b339-c256f3218ea4 {"counter":"b3fe01d6-235d-4565-a43c-eff2865b2f24","board":"d3328926-3d82-4ac9-b5bf-02d42a043d5b","long":"c8b235e3-716a-49a2-aeeb-73f468a9d01b","errors":"7778b3d9-8393-41e8-9261-479034b00c02","faulty":"04cbac21-1e7d-4dd6-ac41-1c0c86ea85c9","seats":"86826ff5-a717-4ea1-a212-1ba1802aac7e"}
+COLD 1440 #/apps/d3328926-3d82-4ac9-b5bf-02d42a043d5b? | 作業メモ | dialogs 0 ["apps.launch.spec","apps.open","apps.call"] {"src":"/a/4fe809a677b34a11975da431c017c240/index.html","rect":[260,80,1180,784],"same":false,"mainRegion":false,"signIn":false}
+shot cold 1440
+COLD 390 #/apps/d3328926-3d82-4ac9-b5bf-02d42a043d5b? |  | dialogs 0 ["apps.launch.spec","apps.open","apps.call"] {"src":"/a/93058839c86b47708d7af2c9684ffbe3/index.html","rect":[0,48,390,694],"same":false,"mainRegion":false,"signIn":false}
+shot cold 390
