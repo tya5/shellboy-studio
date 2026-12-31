@@ -3,7 +3,7 @@
 .shell-toggle:hover{background:var(--raised);color:var(--fg)}
 .shell-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .shell-toggle svg{display:block;width:var(--size-shell-toggle-icon);height:var(--size-shell-toggle-icon);fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:butt;stroke-linejoin:miter}
-.shell-toggle[aria-expanded="true"] .icon-panel-strip{fill:currentColor;stroke:currentColor}
+.shell-toggle[aria-expanded="true"]{--panel-strip-fill:currentColor}
 
 .shell-footer{box-sizing:border-box;flex:none;display:flex;align-items:center;height:var(--size-shell-footer);min-height:var(--size-shell-footer);border-top:1px solid var(--line);background:var(--panel)}
 .shell-footer-left{justify-content:flex-start}

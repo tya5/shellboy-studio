@@ -30,11 +30,11 @@ import { bridgeOpen, ownerInfo, ownerLacks } from "../../../ui-core/src/owner-co
 
 const ICONS: Record<SettingsSection, IconRole> = { home: "nav.home", general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core", shortcuts: "settings.shortcuts" };
 
-export function SettingsView({ context, shortcutAvailability }: { context: DesignContext; shortcutAvailability?: ShortcutAvailability }) {
+export function SettingsView({ context, shortcutAvailability }: { context: DesignContext; shortcutAvailability: ShortcutAvailability }) {
   return <SettingsScreen context={context} shortcutAvailability={shortcutAvailability} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
 }
 
-export function SettingsScreen({ context, canEdit, shortcutAvailability }: { context: DesignContext; canEdit: boolean; shortcutAvailability?: ShortcutAvailability }) {
+export function SettingsScreen({ context, canEdit, shortcutAvailability }: { context: DesignContext; canEdit: boolean; shortcutAvailability: ShortcutAvailability }) {
   const model = context.model;
   const t = model.t.value;
   const addConnection = useRef<HTMLButtonElement>(null);

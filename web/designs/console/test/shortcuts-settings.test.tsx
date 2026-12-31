@@ -19,7 +19,7 @@ it.each([1440, 390])("looks up a pressed default in the App at %d px without dis
   const viewport = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(width);
   const t = model.t.value;
   const press = (target: EventTarget, key: string, ctrlKey = false) =>
-    target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
+    target.dispatchEvent(new KeyboardEvent("keydown", { key, code: key === "b" ? "KeyV" : key, ctrlKey, bubbles: true, cancelable: true }));
   const when = async (published: () => boolean, action: () => void) => {
     const ready = domPublication(root, published);
     try { act(action); await ready.promise; } finally { ready.dispose(); }
