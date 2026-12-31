@@ -109,7 +109,7 @@ export interface Rig {
   producer: FixtureSemanticProducer;
 }
 
-export async function rig(total: number, options: { capability?: boolean; threadId?: string; decorate?: (i: number, item: Record<string, unknown>) => Record<string, unknown>; schedule?: Schedule } = {}): Promise<Rig> {
+export async function rig(total: number, options: { answerAdmission?: WindowOptions["answerAdmission"]; capability?: boolean; threadId?: string; decorate?: (i: number, item: Record<string, unknown>) => Record<string, unknown>; schedule?: Schedule } = {}): Promise<Rig> {
   const t = new FakeTransport();
   const liveQueue = new Set<() => void>();
   const schedule = options.schedule ?? ((callback: () => void) => {
@@ -128,6 +128,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
   const handle = mustOpen(data.openThread(data.threadContext(options.threadId ?? "t"), nextOrdinal()));
   let armed: (() => void) | undefined;
   const opts: WindowOptions = {
+    answerAdmission: options.answerAdmission,
     budget: data.retainedBudget,
     cache: data.reads,
     scope: handle.threadId,
