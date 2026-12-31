@@ -13,7 +13,7 @@ Changes since Studio v0.19.0.
 ### First launch
 
 - The macOS app is not signed with an Apple Developer ID and is not notarized.
-- When Studio opens from the desktop's default folder, a newly started Core uses your home folder if it can open it.
+- On macOS, if Studio opens from `/`, a newly started Core starts in your home folder if it can open it.
 - The API-key form explains that a key is separate from a subscription and lists where to connect Claude Code and Codex.
 - Check connection tells you when the external agent command cannot be found or started.
 
@@ -60,7 +60,7 @@ Studio v0.19.0 からの変更点です。
 ### 初回起動
 
 - macOS アプリには Apple の Developer ID による署名と公証はありません。
-- デスクトップの既定のフォルダーから Studio を開くと、新しく起動する Core は、開ける場合はホームフォルダーを使います。
+- macOS で `/` から Studio を開くと、新しく起動する Core は、開ける場合はホームフォルダーを使います。
 - API キーの入力欄で、キーとサブスクリプションの違いと、Claude Code と Codex の接続先を案内します。
 - 外部エージェントのコマンドが見つからない場合や起動できない場合は、接続の確認で理由を表示します。
 

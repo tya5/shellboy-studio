@@ -12,6 +12,8 @@ Download Studio for your platform from the [published releases](https://github.c
 
 The desktop app opens your default browser and signs in locally. It attaches to a Core instance already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start another Core instance for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
+On macOS, if Studio launches with `/` as its working folder, a bundled Core it starts uses your home folder if it can open it. Other launch folders stay unchanged.
+
 The macOS and Windows ZIPs and the Linux desktop AppImage include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
 
 ### Run the Linux desktop AppImage
@@ -416,6 +418,8 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 - **CLI（Linux x64 を含む）：** `shellboy serve` を起動するか、同じデータディレクトリを使用中の Shellboy TUI を使います。別のターミナルで `shellboy-studio` を実行し、表示された URL を開きます。URL のトークンは共有しないでください。既定の待ち受け先は `127.0.0.1:8751` です。Core のデータディレクトリを変更している場合は、Studio にも同じ `--data-dir DIR` または `SHELLBOY_DATA_DIR` を指定してください。
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中の Core がいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別の Core を起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
+
+macOS で Studio の起動フォルダが `/` の場合、Studio が起動する同梱の Core は、開ける場合はホームフォルダーを使います。それ以外の起動フォルダは変わりません。
 
 macOS・Windows のデスクトップ ZIP と Linux の AppImage には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
 

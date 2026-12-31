@@ -93,6 +93,7 @@ def main():
         unpack = root / "unpack"
         subprocess.run(["ditto", "-x", "-k", str(archive), str(unpack)], check=True)
         assert [p.name for p in unpack.iterdir()] == [app.name]
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", str(unpack / app.name)], check=True)
         contents = unpack / app.name / "Contents"
         notice_payload.verify(args.notices, lambda name: (contents / "Resources" / name).read_bytes())
         assert (contents / "Info.plist").read_bytes() == (app / "Contents/Info.plist").read_bytes()
