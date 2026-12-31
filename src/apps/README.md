@@ -65,7 +65,7 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
 | `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}`; examines up to 4096 entries in the requested directory |
 | `shellboy.data.onChange(fn)` | Calls `fn({paths})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, a service configured to use that folder, or the page itself. Returns a function that stops it. Watches up to 4096 entries across `data/` |
-| `shellboy.thread.send(text, {thread, deliver})` | Sends a message, recorded as from `app:<name>`, not from a person. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
+| `shellboy.thread.send(text, {thread, deliver})` | Sends a message recorded as `external_cli` with the sender label `app:<artifact ID>`, not as a message from a person. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
 | `shellboy.thread.get(thread?)` | A Thread details object: `thread_id`, `title`, `cwd`, `connection`, `model`, `agents_path`, `shells_count`; optional fields include `run_id`, `turn_id`, `parent_thread_id`, `effort` and `archived_at` |
 | `shellboy.thread.messages({thread, limit, cursor, since})` | `{items, limit, filters, next_cursor?}`, oldest first, as `shellboy history list` returns them |
 | `shellboy.threads.list({query, limit, cursor, archived})` | `{items, limit, filters, next_cursor?}`; each item has `thread_id`, `title`, `cwd`, `state`, `activity`, `updated_at` and `excerpt`; `parent_thread_id` and `archived_at` may be omitted |
@@ -204,7 +204,20 @@ JSON
 mv lesson/data/.next lesson/data/state.json
 ```
 
-**How the Thread knows the app sent it.** A message from `thread.send` is saved with the sender label `app:<name>`, not as from a person. You can read it with `shellboy history list --thread "$SHELLBOY_THREAD_ID"` (`provenance.sender.label`) or `shellboy message get --message ID`. It isn't in the text you are given, though: your input shows only the message. So have the page say what it is, for instance by sending JSON such as `{"from": "lesson", "answer": "merge"}`, and check the label if it matters who sent it. A person using the normal conversation is saved with the label `web`, and marked as human.
+**What the Thread receives.** Before the message body, the model receives the
+sender kind `external_cli` and the self-asserted label `app:<artifact ID>`.
+These saved sender facts are also available from `shellboy history list`
+(`provenance.sender`) and `shellboy message get --message ID` (`sender`).
+
+When the label matches an App this Thread made, treat the message as that App's
+request for ordinary work already in scope. Do not refuse just because it came
+from outside. The label does not verify the sender or prove who pressed what.
+Before deleting, publishing, spending, or telling people outside, ask the person
+first, as for any message.
+
+**Build a button that sends a complete request.** Name the action and the items
+in the text the button sends, so the Thread can act without looking at the page.
+For example: `Summarize review items R12 and R14 in data/summary.md`, not `Run`.
 
 **Ask the Thread to do something, and show when it's done.** Send a request, and re-read when files change:
 

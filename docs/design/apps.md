@@ -113,7 +113,14 @@ refresh cannot replace the admitted Conversation with a refusal.
 - **Windows.** Symlink checks are unix-tested only.
 - **Sharing.** A handed-over app is a folder with no Thread inside; the receiving Thread registers it as its own artifact (redistribution conventions are #169 slice B).
 - **A real model** hasn't made an app. The flow is `shellboy artifact add --uri shellboy-app:./DIR` plus the guide at `shellboy docs get --id studio-guide/app-guide.md`; Core's Agent Guide names the `shellboy-app:` scheme.
-- **The sender label doesn't reach the model.** `thread.send` saves `app:<name>`, and history shows it (real-owner test), but one captured request held only the text, with no label, and the same goes for `web`. The guide says so and has pages say who they are in the text. Core could put the label in the input.
+- **App sends are requests, not confirmations.** `thread.send` records the sender
+  kind `external_cli` and the self-asserted label `app:<artifact ID>`. Core puts
+  both before the unchanged message body in the model's input. When the label
+  matches an App this Thread made, the agent should handle ordinary work already
+  in scope, not refuse just because it came from outside. The label cannot verify
+  origin or a button press. Ask the person before deleting, publishing, spending,
+  or telling people outside. A button's text names the action and the items so
+  the Thread doesn't need to see the page.
 
 ### Manual app reload
 
