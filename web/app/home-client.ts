@@ -20,8 +20,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const matches = (pattern: RegExp, value: unknown): value is string => typeof value === "string" && pattern.test(value);
 const encoder = new TextEncoder();
 
-class BodyTooLarge extends Error {}
-async function boundedBody(response: Response, limit: number) {
+export class BodyTooLarge extends Error {}
+export async function boundedBody(response: Response, limit: number) {
   const bytes = new Uint8Array(limit);
   const reader = response.body?.getReader();
   let length = 0;
@@ -41,9 +41,9 @@ async function boundedBody(response: Response, limit: number) {
   }
   return bytes.subarray(0, length);
 }
-const decode = (bytes: Uint8Array<ArrayBuffer>) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+export const decode = (bytes: Uint8Array<ArrayBuffer>) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 const json = async (response: Response): Promise<unknown> => JSON.parse(decode(await boundedBody(response, maxResponseBytes)));
-function responseRefusal(value: unknown, code: number) {
+export function responseRefusal(value: unknown, code: number) {
   if (!isObject(value) || value.kind !== "refused" || typeof value.reason !== "string") return;
   const reason = value.reason as HomeRefusal;
   return Object.hasOwn(status, reason) && status[reason] === code ? refused(reason) : undefined;

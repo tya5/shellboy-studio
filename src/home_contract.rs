@@ -82,16 +82,16 @@ pub struct Record {
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Write {
-    Keep { revision: String, record: Record },
+pub enum Write<R> {
+    Keep { revision: String, record: R },
     Reset { revision: String },
 }
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Selection {
+pub enum Selection<R> {
     Standard { revision: String },
-    Kept { revision: String, record: Record },
+    Kept { revision: String, record: R },
     Broken { revision: String },
 }
 
