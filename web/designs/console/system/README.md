@@ -2,7 +2,7 @@ An engineer's console: dark navy surfaces, one accent, and monospace wherever th
 
 ## Content fundamentals
 
-- Write English by default; Japanese is a supported translation. Sentence case: "Awaiting you", "Open conversation".
+- Write source copy in English and provide Japanese translations. Until a language is chosen in Appearance, the UI follows the browser: Japanese for `ja` or `ja-…`, English otherwise. Sentence case: "Awaiting you", "Open conversation".
 - Name things by what the person sees: "Awaiting you", "Retry". Address the person as "you"; Shellboy's own messages use "I".
 - Show facts, not encouragement: `2.4s`, `exit 0`, `412k`. Never show an estimated number as if measured.
 - Never use text glyphs as marks, and never emoji. Use the `StatusMark` shapes and line icons.

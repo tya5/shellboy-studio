@@ -1,3 +1,4 @@
+import { entryLanguage } from './browser-language';
 import { render } from 'preact';
 import { BrandLogo } from '../designs/console/system/components/BrandLogo';
 import { PageHeader } from '../designs/console/system/components/PageHeader';
@@ -12,7 +13,7 @@ import { SessionCopy } from '../data/src/session-copy';
 
 const { entryState, identity, gateway, authMode } = document.body.dataset;
 const oidc = authMode === 'oidc';
-const ja = navigator.language.startsWith('ja');
+const ja = entryLanguage() === 'ja';
 const copy = ja ? ({
   oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト', retrySignOut: 'サインアウトを再試行', signingOut: 'サインアウトしています。',
   signed_out: ['チームのサインインページでサインイン', 'チームのサインインページでサインインしてから、このページに戻ってください。'],

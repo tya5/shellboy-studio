@@ -100,7 +100,7 @@ If there is no model connection, choose **Connect a model service**. Select your
 
 ## Find Threads and read a conversation
 
-The v2 interface uses consistent headings, links, action buttons, and loading and empty states. Change Studio's display language in **Settings > Appearance > Language**; this is separate from Core's terminal language. On desktop, global **Settings** keeps the Thread sidebar. Select a Thread there to leave Settings and open its conversation.
+The v2 interface uses consistent headings, links, action buttons, and loading and empty states. Studio starts in Japanese if the browser uses Japanese, and in English otherwise. Choose a language in **Settings > Appearance > Language** to keep it in this browser; other settings do not save a language. This is separate from Core's terminal language. On desktop, global **Settings** keeps the Thread sidebar. Select a Thread there to leave Settings and open its conversation.
 
 - Use **Pin** in a Thread's row menu to put it in **Pinned**, above **All**. Pinned can include older Threads outside the loaded **All** list. Core orders **Pinned**, **All**, and **Archived** by creation time, newest first, even with filters; entries without a creation time come last.
 - **All** lists only Threads without a live parent; every other Thread shows under its parent. The count beside **All** counts these rows. A child Thread whose parent is archived and that starts working again shows on its own in **All** while its parent stays in **Archived**. With search or a filter, the lists show the matching Threads flat.
@@ -502,7 +502,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 ### スレッド一覧と会話
 
-デザインシステム v2 では、見出し、移動リンク、操作ボタン、読み込み中・空の表示が各画面で統一されています。Studio の表示言語は **設定 > 外観 > 言語** で変更できます。Core のターミナル表示言語とは別です。デスクトップでは、全体の **設定** を開いてもスレッドのサイドバーが残ります。そこでスレッドを選ぶと、設定を離れてその会話を開きます。
+デザインシステム v2 では、見出し、移動リンク、操作ボタン、読み込み中・空の表示が各画面で統一されています。Studio は、ブラウザーの言語が日本語なら日本語で、それ以外なら英語で起動します。**設定 > 外観 > 言語** で選んだ言語は、このブラウザーに保存されます。ほかの設定を変更しても言語は保存されません。Core のターミナル表示言語とは別です。デスクトップでは、全体の **設定** を開いてもスレッドのサイドバーが残ります。そこでスレッドを選ぶと、設定を離れてその会話を開きます。
 
 - 行メニューの **ピン留め** で **すべて** の上にある **ピン留め** 欄に追加します。**すべて** の読み込み範囲外にある古いスレッドも表示されます。絞り込み中も、Core は **ピン留め**、**すべて**、**アーカイブ済み** を作成日時の新しい順に並べます。日時が不明なものは最後です。
 - **すべて** の下の **アーカイブ済み** にアーカイブしたスレッドが表示されます。**すべて** には表示されませんが、ピン留めの有無にかかわらず、アーカイブ済みスレッドは子としても **アーカイブ済み** にだけ表示されます。複数のスレッドを選択し、サイドバーの選択バーで **アーカイブ** を1回押します。選択したアーカイブ済みスレッドには **アーカイブ解除** を使えます。**子孫も含める** は子孫への適用を切り替えます。
