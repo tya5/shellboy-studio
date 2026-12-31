@@ -21,7 +21,7 @@ it('retains canonical record identity and explicit Work choice without an empty 
   expect(detail.querySelector('details,summary')).toBeNull();expect(group.open).toBe(true);
   await act(async()=>{await f.publish({nodes:[record,{node_id:'tool-node',kind:'assistant_response',items:[{kind:'tool_call',item_identity:'tool-id',execution_ids:['explicit-exec']}]}]});});
   const replaced=host.querySelector('[data-internal-records]')!;expect(replaced.closest('[data-item-key]')!.getAttribute('data-item-key')).toBe(key);
-  expect(replaced.querySelector('details,summary')).toBeNull();expect(replaced.closest<HTMLDetailsElement>('[data-work-group]')!.open).toBe(false);
+  expect(replaced.querySelector('details,summary')).toBeNull();expect(replaced.closest<HTMLDetailsElement>('[data-work-group]')!.open).toBe(true);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 it('omits retired retry chrome while retaining failed live text and overflow',async()=>{

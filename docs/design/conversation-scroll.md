@@ -84,9 +84,14 @@ A clicked tool heading takes priority during its own open/close operation.
 Following takes priority over heading anchoring, so opening a tool at the tail
 keeps the actual end in view.
 
-Group and inner-step expansion choices survive regrouping while their history
-remains held. They are pruned when the corresponding run/steps leave retention,
-and on a Thread change; they do not become a record of every tool ever visited.
+A Work group's expansion choice lives as long as its Conversation binding: only
+the person's next press on that group changes it. It is kept under what the
+group holds, so regrouping, a Turn that goes on or ends, and history that leaves
+the held range and comes back show the group as the person left it; when groups
+join, the latest press among them wins. Inner-step expansion choices survive
+regrouping while their history remains held. They are pruned when the
+corresponding steps leave retention, and on a Thread change; they do not become
+a record of every tool ever visited.
 
 An upward wheel, touch or key event alone does **not** detach. Actual upward
 scroll movement does, including a scrollbar move. Programmatic corrections and
@@ -142,7 +147,7 @@ keeps reading possible without treating an ineffective gesture as movement.
 | Requested/failed buckets | Current run plus adjacent edge | Prune on view change/eviction/reset |
 | Pause | One timer per reader; unchanged layout reports do not postpone an armed timer | Cancel on navigation/disposal |
 | Anchors | One model anchor, one reading anchor and one temporary clicked-heading anchor | Replace on view/measurement; component unmount |
-| Expansion choices | Groups of the rendered run; inner choices for held executions only | Prune with retention and Thread change; legacy choices pruned with its retained projection |
+| Expansion choices | Work group presses of this binding; inner choices for held executions only | Groups: end with the binding; steps: prune with retention and Thread change |
 
 History buckets live in the shared request cache. The window keeps bucket references, pins the viewport and its existing margin, and reads evicted buckets again on demand. Sidebar pages stay pinned while rendered; there is no Sidebar viewport tracking. Display pins count toward the budget and are admitted even if they exceed it. Pressure evicts only unpinned cached reads, in LRU order. Bodies, output and History buckets share the retained-data budget. The synthetic
 scroll suite needs no owner database, real conversation or provider API. The

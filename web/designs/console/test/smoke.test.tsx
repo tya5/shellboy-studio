@@ -847,7 +847,6 @@ describe("Conversation", () => {
     expect(text(el)).not.toContain("cargo test history::search");
     await act(async () => {
       const row=model.conversation.value.find(row=>row.type==='steps')!;
-      model.binding.peek()!.openToolGroups.value=new Set([row.id]);
       if(row.type==='steps')model.binding.peek()!.toolStepChoices.value=new Map(row.steps.map(step=>[step.executionId,true]));
       const group=el.querySelector<HTMLDetailsElement>('[data-work-group]');if(group){group.open=true;group.dispatchEvent(new Event('toggle'));}
       await flushPromises();
