@@ -399,7 +399,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
         if (row.family === "list") return null;
         if (row.value.kind === "shortcut") return <dl key={row.id} class="section-shortcut-row" data-unavailable={row.value.unavailable || undefined}>
           <dt><Icon role={row.value.icon} size="small" /><span>{row.label}</span>
-            <span class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : "shortcuts.default")}</span>
+            <span class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : row.value.custom ? "shortcuts.custom" : "shortcuts.default")}</span>
           </dt>
           <dd>{formatProperty(row.value, t, language, clock)}</dd>
         </dl>;

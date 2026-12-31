@@ -1,3 +1,5 @@
+import { PageHeader } from "../system/components/PageHeader";
+import { ShortcutRows } from "./ShortcutsSettings";
 import { signal } from "@preact/signals-core";
 import type { ComponentChildren } from "preact";
 import type { HomeProfile } from "../../../ui-core/src/home-profile";
@@ -14,9 +16,25 @@ import { panelFocusReturn } from "./SidePanelBinding";
 
 type Trial = NonNullable<NonNullable<AppModel["homeTrial"]>["shown"]["value"]>;
 
+function TrialBar({ t, identity, back, children }: { t: AppModel["t"]["value"]; identity: object; back(): void; children: ComponentChildren }) {
+  const opener = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { opener.current?.focus({ preventScroll: true }); }, [identity]);
+  return <ActionRow align="end"><Button variant="ghost" buttonRef={opener} onClick={back}>{t("home.return")}</Button>{children}</ActionRow>;
+}
+
+export function ConversationKeysTrial({ model }: { model: AppModel }) {
+  const keys = model.shortcuts!, trial = keys.trial.value!, t = model.t.value;
+  return <div class="shortcuts-settings shortcut-trial"><PageHeader title={trial.record.label ?? trial.record.slug}
+    actions={<TrialBar t={t} identity={trial} back={() => keys.back()}>
+    <Button variant="primary" state={!keys.saved.value || keys.busy.value ? { kind: "unavailable", keepsFocus: true } : undefined}
+      onClick={() => void keys.keep()}>{t("shortcuts.keep")}</Button>
+  </TrialBar>} />
+  {keys.feedback.value && <ActionRow><span role="status">{t(keys.feedback.value === "unconfirmed" ? "home.unconfirmed" : keys.feedback.value === "stale" ? "shortcuts.stale" : "shortcuts.readFailed")}</span>
+    <Button variant="retry" onClick={() => void keys.read(true)}>{t("action.retry")}</Button></ActionRow>}
+  <ShortcutRows model={model} sidebarAvailable /></div>;
+}
+
 export function ConversationHomeTrial({ model, trial, fromPane, openSheet }: { model: AppModel; trial: Trial; fromPane(open: () => void): void; openSheet(): void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { button.current?.focus({ preventScroll: true }); }, [trial]);
   const controller = model.homeTrial!;
   const selection = model.homeSelection;
   const revision = selection?.choice.value?.revision;
@@ -30,13 +48,13 @@ export function ConversationHomeTrial({ model, trial, fromPane, openSheet }: { m
         model.openInPanel({ kind: "schedule", id }, opener, true);
         openSheet();
       });
-    }} actions={<ActionRow align="end"><Button variant="ghost" buttonRef={button} onClick={() => controller.returnToHistory()}>{t("home.return")}</Button>
+    }} actions={<TrialBar t={t} identity={trial} back={() => controller.returnToHistory()}>
       {selection && <HomeWriteButton model={model} kind="keep" run={revision ? origin => {
         const record = { version: 1 as const, slug, digest, source, ...(profile.sources.includes("schedule") ? { schedule_thread_id: trial.binding.threadId } : {}) };
         void selection.write({ kind: "keep", directory: trial.directory, revision, record }, () => {
           if (controller.shown.peek() === trial) model.navigate({ view: "home" });
         }, origin);
-      } : undefined} />}</ActionRow>} />;
+      } : undefined} />}</TrialBar>} />;
 }
 
 export function HomeProjection({ model, directory, profile, thread, actions, openSchedule }: {

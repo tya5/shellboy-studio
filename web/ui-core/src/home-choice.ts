@@ -4,7 +4,7 @@ export const HOME_SLUG = /^[a-z0-9][a-z0-9-]{0,31}(?![\s\S])/;
 export const HOME_DIGEST = /^[a-f0-9]{64}(?![\s\S])/;
 export const MAX_HOME_SELECTION_BYTES = 16 * 1024;
 
-export type HomeOffer = Readonly<{ slug: string; digest: string; label: string }>;
+export type HomeOffer = Readonly<{ slug: string; digest: string; label: string; kind?: "keys" }>;
 export type HomeCandidate = Readonly<{ slug: string; digest: string; source: string; profile: HomeProfile }>;
 export type HomeRecord = Readonly<{
   version: 1; slug: string; digest: string; source: string; schedule_thread_id?: string;

@@ -14,7 +14,7 @@ function destinationKind(url: unknown): DestinationKind {
   const href = url.trim();
   if (/^https?:/i.test(href)) return "web";
   if (/^mailto:/i.test(href)) return "mail";
-  if (/^shellboy-home:/i.test(href)) return "home";
+  if (/^shellboy-(?:home|keys):/i.test(href)) return "home";
   if (/^shellboy-app:/i.test(href)) return "app";
   return fileDestination(href) === undefined ? "rejected" : "file";
 }

@@ -738,6 +738,16 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
     let (status, saved) = request(Method::POST, keep.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(saved["record"]["source"], source);
+    assert!(saved["record"].get("label").is_none());
+    assert!(saved["record"].get("thread_id").is_none());
+    let mut labeled = keep.clone();
+    labeled["revision"] = saved["revision"].clone();
+    labeled["record"]["label"] = json!("Work keys");
+    labeled["record"]["thread_id"] = json!("original-thread");
+    let (status, saved) = request(Method::POST, labeled).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["record"]["label"], "Work keys");
+    assert_eq!(saved["record"]["thread_id"], "original-thread");
     fs::write(&proposal, b"changed proposal").unwrap();
     assert_eq!(
         request(Method::POST, keep).await,

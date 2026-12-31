@@ -1,10 +1,24 @@
 import { commands, type CommandId } from "./commands";
+import type { HomeRefusal } from "./home-choice";
 import type { ViewName } from "./route";
 
 export const MAX_KEYS_BYTES = 4096;
 const views = ["home", "conversation", "inbox", "analytics", "settings", "branches", "apps"] as const satisfies readonly ViewName[];
 type Scope = "everywhere" | typeof views[number];
-type Row = { command: CommandId; scope: Scope; keys?: string[] };
+export type KeysRow = { command: CommandId; scope: Scope; keys?: string[] };
+export type KeysRecord = { version: 1; slug: string; digest: string; source: string; label?: string; thread_id?: string };
+export type KeptKeys = { kind: "kept"; revision: string; record: KeysRecord; rows: KeysRow[] };
+export type KeysChoice = KeptKeys | { kind: "standard"; revision: "standard" }
+  | { kind: "broken"; revision: string; reason?: string; validation?: { reason: string } };
+export type KeysWrite = { kind: "keep"; revision: string; record: KeysRecord } | { kind: "reset"; revision: string };
+type Refused = { kind: "refused"; reason: HomeRefusal };
+export interface KeysClient {
+  proposal(slug: string, digest?: string, signal?: AbortSignal): Promise<{ kind: "proposal"; record: KeysRecord; rows: KeysRow[] } | Refused | { kind: "invalid" }>;
+  read(directory: string): Promise<KeysChoice | Refused>;
+  write(directory: string, write: KeysWrite): Promise<{ kind: "saved"; choice: KeysChoice } | Refused
+    | { kind: "refused"; reason: "stale"; current: KeysChoice } | { kind: "unconfirmed" | "invalid" }>;
+}
+
 type RowRef = { field: "bindings" | "without"; index: number };
 type Diagnostic = RowRef & { reason: string; other?: RowRef | CommandId };
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -22,7 +36,7 @@ export function parseKeptKeys(source: string) {
   if (value.version !== 1) return fail("unsupported_version");
   if (Object.keys(value).length !== 3 || !Array.isArray(value.bindings) || !Array.isArray(value.without)) return fail("invalid_format");
   const diagnostics: Diagnostic[] = [];
-  const rows: (Row & { ref: RowRef })[] = [];
+  const rows: (KeysRow & { ref: RowRef })[] = [];
   for (const [field, entries] of [["bindings", value.bindings], ["without", value.without]] as const) {
     for (const [index, row] of entries.entries()) {
       const ref = { field, index };
@@ -61,5 +75,5 @@ export function parseKeptKeys(source: string) {
     if (b.ref) diagnostics.push({ ...b.ref, reason, other: a.owner });
   }
   return diagnostics.length ? { ok: false, reason: "invalid_rows", diagnostics } as const
-    : { ok: true, rows: rows.map(({ command, scope, keys }): Row => ({ command, scope, keys })) } as const;
+    : { ok: true, rows: rows.map(({ command, scope, keys }): KeysRow => ({ command, scope, keys })) } as const;
 }

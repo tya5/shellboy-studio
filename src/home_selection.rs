@@ -64,6 +64,10 @@ pub(crate) struct KeysRecord {
     slug: String,
     digest: String,
     source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thread_id: Option<String>,
 }
 
 impl KeptRecord for KeysRecord {
@@ -84,6 +88,17 @@ impl KeptRecord for KeysRecord {
         }
         if !slug(&self.slug) {
             return Err((Refusal::InvalidSlug, BrokenReason::Malformed));
+        }
+        if self
+            .label
+            .as_ref()
+            .is_some_and(|label| label.is_empty() || label.chars().count() > 64)
+            || self
+                .thread_id
+                .as_ref()
+                .is_some_and(|thread| thread.is_empty() || thread.len() > 256)
+        {
+            return Err((Refusal::InvalidFormat, BrokenReason::Malformed));
         }
         version_one(self.source.as_bytes()).map_err(|reason| (Refusal::InvalidFormat, reason))?;
         if self.digest != revision(self.source.as_bytes()) {
