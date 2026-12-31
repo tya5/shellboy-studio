@@ -2319,7 +2319,7 @@ describe("pinned set", () => {
     const budget = data.retainedBudget;
     budget.setLimit(budget.usage.peek().pinned);
     db.threads.inbox = summary("inbox", { title: "Needs a reply" });
-    db.replies = [{ message_id: "duty", asked_by: "inbox", sender: { kind: "model", thread_id: "inbox" }, recipient: { kind: "name", name: "human" }, excerpt: "Question", created_at: "2026-01-01T00:00:00Z" }];
+    db.replies = [{ message_id: "duty", thread_id: "inbox", asked_by: "inbox", sender: { kind: "model", thread_id: "inbox" }, recipient: { kind: "name", name: "human" }, excerpt: "Question", created_at: "2026-01-01T00:00:00Z" }];
     const inbox = new HumanInbox(data);
     inbox.observe();
     await settle(t, db);

@@ -25,7 +25,7 @@ async function fixture(owner: typeof connected = fenced) {
   const close = () => { unobserve(); inbox.close(); list.close(); data.stop(); };
   return { t, data, inbox, close, lastRead: () => reads.at(-1)! };
 }
-const human = (id: string, thread = "a") => ({ message_id: id, asked_by: thread, sender: { kind: "model", thread_id: thread }, recipient: { kind: "name", name: "human" }, excerpt: `Question ${id}`, created_at: "2026-01-01T00:00:00Z" });
+const human = (id: string, thread = "a") => ({ message_id: id, thread_id: thread, asked_by: thread, sender: { kind: "model", thread_id: thread }, recipient: { kind: "name", name: "human" }, excerpt: `Question ${id}`, created_at: "2026-01-01T00:00:00Z" });
 const replyResult = (call: { args?: unknown }) => {
   const args = call.args as { message_id: string };
   return { message_id: `answer-${args.message_id}`, reply_to: args.message_id };
@@ -78,7 +78,7 @@ describe("bounded named reply inbox", () => {
   });
   it("reads only its named page, preserves creation time and keysets", async () => {
     const f = await fixture(); await fill(f);
-    expect(f.inbox.items.value).toEqual([{ id: "h", threadId: "a", question: "Question h", askedAt: "2026-01-01T00:00:00Z" }]);
+    expect(f.inbox.items.value).toEqual([{ id: "h", threadId: "a", sender: human("h").sender, question: "Question h", askedAt: "2026-01-01T00:00:00Z" }]);
     expect(f.t.calls("thread.get")).toHaveLength(0);
     const more = f.inbox.more(); await flush(); await fill(f, "next-key"); await more;
     expect(f.t.calls("message.list")).toHaveLength(2);
