@@ -1,7 +1,7 @@
 import { parseLaunchQuery, formatLaunchQuery } from "./app-launch-route";
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
 export type ViewName = "conversation" | "home" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
-export const SETTINGS_SECTIONS = ["general", "home", "connections", "storage", "index", "instructions", "docs", "appearance", "studio", "core"] as const;
+export const SETTINGS_SECTIONS = ["general", "home", "connections", "storage", "index", "instructions", "docs", "appearance", "studio", "core", "shortcuts"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];

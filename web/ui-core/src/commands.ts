@@ -75,7 +75,7 @@ export function commandHint(id: CommandId): string | undefined {
 
 export function composerHint(t: Translate): string { return t("composer.hint", { send: composerSendKey }); }
 
-function matches(binding: Binding, e: KeyFacts): boolean {
+export function matchesCommandBinding(binding: Binding, e: KeyFacts): boolean {
   if (binding.kind === "escape") return e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
   if (binding.kind === "primary") return e.key.toUpperCase() === binding.key && !e.altKey && !e.shiftKey && !!e.ctrlKey !== !!e.metaKey;
   return e.code === `Digit${binding.digit}` && !!e.altKey && !e.ctrlKey && !e.metaKey && (binding.allowShift || !e.shiftKey);
@@ -85,7 +85,7 @@ export function keyboardCommand(e: KeyFacts, scope: Command["scope"], composing 
   if (e.defaultPrevented || isImeKeydown(e, composing)) return;
   return (Object.keys(commands) as CommandId[]).find(id => {
     const command = commands[id];
-    return (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matches(command.binding, e);
+    return (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matchesCommandBinding(command.binding, e);
   });
 }
 

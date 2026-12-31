@@ -62,3 +62,5 @@ Table continuations use the same cell inset as DataTable, resolved from its layo
 The property copy editor places its value and copy control in one centered line. It keeps the control's original target size and does not change the property-row spacing.
 
 A property row with the Indexing checkbox editor names its fieldset from the visible property label. Do not repeat that label as a second heading.
+
+A `shortcut` Property value shows a read-only catalogue key in a `kbd`, its semantic icon and the default or unavailable state. It is not a key editor or a command action.
