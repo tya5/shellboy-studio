@@ -80,7 +80,7 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
       forget?.();
       bodies.interests.delete(local);
       run.interests.delete(interest);
-      if (!run.interests.size) run.cancel.cancel();
+      if (!run.interests.size && store.reads.get(key) === run) run.cancel.cancel();
     };
     const local = { key, position, release };
     const interest = { view: bodies, onePage: !!onePage, current: () => current(run), release };
@@ -121,8 +121,12 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
       }
       const next = { text: (prefix?.text ?? "") + out.value.text, cwd: out.value.cwd ?? prefix?.cwd, continuation, loading: false, error: undefined };
       const more = continuation !== undefined && (run.manualAuthorized || [...run.interests].some(interest => !interest.onePage && interest.current()));
-      if (!store.set(key, more ? loadingState(next) : next, true)) { fail(translate()("work.textUnavailable"), true); return; }
-      prefix = next;
+      const accepted = batch(() => {
+        if (!store.set(key, more ? loadingState(next) : next, true)) return false;
+        prefix = next;
+        return true;
+      });
+      if (!accepted) { fail(translate()("work.textUnavailable"), true); return; }
       if (!more) return;
     }
   }).finally(finish);

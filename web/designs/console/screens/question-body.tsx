@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
 import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
@@ -7,7 +7,6 @@ import { Markdown } from "../system/components/Message";
 import { HELD, running } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
-import { MountedConversation } from "./conversation-host";
 
 export function useQuestionBody(model: AppModel | undefined, id?: string, threadId?: string | null, held?: string) {
   const data = model?.data;
@@ -38,8 +37,7 @@ export function QuestionBody({ model, excerpt, id, threadId, read, active = true
 }) {
   const t = model.t.value;
   const owner = ownerScope(model.data);
-  const mounted = useContext(MountedConversation);
-  const handle = mounted?.threadId === threadId ? mounted?.handle : undefined;
+  const handle = model.bindingFor(threadId ?? undefined)?.handle;
   const scope = useMemo(() => {
     let live = true;
     return { threadId: threadId ?? undefined, handle, retire: () => { live = false; }, capture: (check: () => boolean) => () => live && check() };
