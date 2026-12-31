@@ -232,7 +232,7 @@ export class ConversationWindow {
         this.diagnostic.value = Object.freeze({ reason: reason === "input-bound" || reason === "cyclic-input" ? reason : "invalid-input", generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
       }
       if (!out.ok || cancel.cancelled || !this.answerAdmission) return out;
-      const items = await this.answerAdmission.page(out.value.items, this.acceptedView.peek().rows, cancel);
+      const items = await this.answerAdmission.page(out.value.items, this.heldItems(), cancel);
       return { ...out, value: out.value.withItems(items) };
     } };
     this.setTimer = options.setTimer;
@@ -435,7 +435,7 @@ export class ConversationWindow {
     const end = offer.end;
     if (end ? end.outcome !== "adopted" || end.reply_id !== nodeId : prior.outstandingReplyId === nodeId) return false;
     if (prior.total - (prior.range?.first ?? 0) !== prior.rows.length) return false;
-    const row = this.answerAdmission ? this.answerAdmission.image(offer.row, prior.rows) : offer.row;
+    const row = this.answerAdmission ? this.answerAdmission.image(offer.row, this.heldItems()) : offer.row;
     if (!row) return false;
     const rows = Object.freeze([...prior.rows, row].slice(-MAX_HISTORY_ROWS));
     const first = prior.total + 1 - rows.length;
@@ -1055,7 +1055,7 @@ export class ConversationWindow {
       const ref = this.cache.find<Bucket>(this.scope, this.bucketKey(b));
       if (ref && (ref.peek()?.filled ?? 0) >= Math.min(WINDOW_NODES, this.total - b * WINDOW_NODES)) {
         const bucket = ref.peek()!;
-        const page = this.answerAdmission && await this.answerAdmission.page(bucket.items.filter(row => row !== undefined), this.acceptedView.peek().rows, cancel);
+        const page = this.answerAdmission && await this.answerAdmission.page(bucket.items.filter(row => row !== undefined), this.heldItems(), cancel);
         if (this.disposed || cancel.cancelled || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.inflight.get(b)?.cancel !== cancel) return;
         this.inflight.delete(b);
         if (page?.some(row => row !== bucket.items[ordinalOf(row)! % WINDOW_NODES])) {

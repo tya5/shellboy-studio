@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core v0.33.0 (IPC 147), paired with Services v0.15.0 for Studio v0.20.0.
+# Core v0.33.0 (IPC 148), paired with Services v0.15.0 for Studio v0.20.0.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "b18918f0b6bbb465b5f4677dfc99059b7ad3d0e7" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "b18918f0b6bbb465b5f4677dfc99059b7ad3d0e7" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
