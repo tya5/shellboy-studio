@@ -627,7 +627,8 @@ export type NotificationDescriptor =
   | { kind: 'shell_ended'; execution_id: string; state: 'exited' | 'failed' | 'stopped'; exit_code?: number };
 
 export type MessageProvenance =
-  | {expect_reply:false;reply_to?:string}
+  | {expect_reply:false;reply_to?:never;reply_action?:never}
+  | {expect_reply:false;reply_to:string;reply_action?:"accept"|"decline"}
   | ({expect_reply:true;/** The form a typed question asks for, as saved; absent on a plain question. */answer_schema?:Readonly<Record<string,unknown>>}&(
     | {reply_state?:never;reply_node_id?:never}
     | {reply_state:'pending'|'awaiting_own_ask'|'ignored'|'cancelled';reply_node_id?:never}
