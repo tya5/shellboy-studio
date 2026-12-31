@@ -14,7 +14,7 @@ interface LocalRoute {
   nodeId?: string;
   /** Conversation: the App document shown, instead of a Thread. */
   appName?: string;
-  /** Canonical launch query. An absent query requests the app card flow. */
+  /** Canonical launch query, or the text of an unreadable one. An absent query requests the app card flow. */
   appQuery?: string;
   appRouteInvalid?: boolean;
   /** Settings and Analytics. Absent means the first section. */
@@ -70,7 +70,8 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
       // A named App is a document of the conversation area; `#/apps` alone is the list of all Apps.
       if (match[2] === undefined) return { view: "conversation", appName };
       const parsed = parseLaunchQuery(match[2]);
-      if (!parsed.ok) return { view: "conversation", appName, appRouteInvalid: true };
+      // An unreadable address keeps its text: it names its own tab, and stays unreadable when tabs change.
+      if (!parsed.ok) return { view: "conversation", appName, appQuery: match[2], appRouteInvalid: true };
       return { view: "conversation", appName, appQuery: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
     } catch { return { view: "apps", appRouteInvalid: true }; }
   }

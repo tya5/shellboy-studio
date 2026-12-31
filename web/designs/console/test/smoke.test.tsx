@@ -2633,7 +2633,7 @@ describe("Apps", () => {
     const read = model.ops.appsLaunchSpec.bind(model.ops);
     let specResult: ReturnType<typeof read> | undefined;
     vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = read(name, options));
-    act(() => model.applyRoute({ view: "apps", appName: "board", appQuery: "view=retired" }));
+    act(() => model.applyRoute({ view: "conversation", appName: "board", appQuery: "view=retired" }));
     const opened = await open;
     await act(async () => { t.ownerError(opened.id, "invalid_params", "That choice is no longer offered", { parameter: "view" }); await spec; });
     const receipt = await spec;
@@ -2832,15 +2832,13 @@ describe("Apps", () => {
       model.apps.report("board", { kind: "script", message: "<b>boom</b>", where: "app.js:3" }, "");
     });
     const copy = model.t.value;
-    // The grid mark and the tab's name carry the count; the person opens the errors from the tab menu.
+    // The grid mark and the tab's name carry the count; the tab menu holds the last error and Send.
     expect(el.querySelector(`[role="tab"][aria-label="Board, ${copy("apps.errors", { n: 1 })}"]`)).toBeTruthy();
-    const errors = await tabMenu(el, copy("apps.errors", { n: 1 }));
-    act(() => errors.click());
-    expect(text(el)).toContain("<b>boom</b>");
-    expect(el.querySelector(".convo .notice b")).toBeNull();
+    const send = await tabMenu(el, "Send to the bound Thread");
+    expect(text(send.closest("[role=menu]")!)).toContain("<b>boom</b>");
+    expect(send.closest("[role=menu]")!.querySelector("b")).toBeNull();
     const originalAnswer=db.answer.bind(db);
     db.answer=call=>call.command==="message.send"?{ok:true,result:{message_id:"app-report",thread_id:(call.args as {thread_id:string}).thread_id}}:originalAnswer(call);
-    const send = [...el.querySelectorAll<HTMLButtonElement>(".convo .notice button")].find((b) => text(b) === "Send to the bound Thread")!;
     await act(async () => {
       send.click();
       await settle(t, db);
@@ -2861,13 +2859,13 @@ describe("Apps", () => {
     });
     expect(frame(el)).toBeTruthy();
     const tab = model.apps.tabs.value[0]!;
-    expect(text((await tabMenu(el, model.t.value("apps.boundMissing", { title: tab.threadTitle ?? tab.thread! }))).closest("[role=menu]")!)).toContain("no longer exists");
     await act(async () => {
       model.apps.report("board", { kind: "script", message: "x", where: undefined }, "");
     });
-    act(() => [...el.ownerDocument.querySelectorAll<HTMLElement>("[role=menuitem]")].find(entry => text(entry) === model.t.value("apps.errors", { n: 1 }))!.click());
-    expect(text(el.querySelector(".convo .notice")!)).toContain("x");
-    expect([...el.querySelectorAll(".convo .notice button")].some((b) => text(b) === "Send to the bound Thread")).toBe(false);
+    const menu = (await tabMenu(el, model.t.value("apps.boundMissing", { title: tab.threadTitle ?? tab.thread! }))).closest("[role=menu]")!;
+    expect(text(menu)).toContain("no longer exists");
+    // A Thread that no longer exists takes no report.
+    expect(text(menu)).not.toContain("Send to the bound Thread");
   });
 });
 

@@ -60,6 +60,10 @@ const canonicalQuery = (values: LaunchValues) => formatLaunchQuery(Object.keys(v
 
 export interface AppLaunchState {
   name: string;
+  /** With `name`, the address asked: its launch values, or the text of an unreadable one. */
+  query: string | undefined;
+  /** Open refused the address's own values: the pane says why, and Retry asks the same again. */
+  refused?: string;
   draft: LaunchValues;
   /** The App's declared launch values, shown in the sheet: the spec read's last accepted cut. */
   spec?: AppLaunchSpec;
@@ -95,8 +99,6 @@ export interface OpenApp {
   /** The bound Thread: the app stays readable either way. */
   threadState: "unbound" | "ok" | "archived" | "missing";
   errors: AppErrorReport[];
-  /** The person asked to see the errors in the App's pane. */
-  errorsOpen?: boolean;
   send: AppSendState;
 }
 
@@ -156,7 +158,7 @@ function formatErrorReport(app: Pick<OpenApp, "name" | "title">, errors: readonl
 type CataloguePage = AppPage & { cursor: string | undefined };
 
 /** One App route's detail: its spec read lives on `AppsModel`'s lifecycle; its Open actions end with `cancel`. */
-type LaunchScope = { name: string; query: string | undefined; malformed: boolean; activate(tab: OpenApp): void; cancel: Cancel; stop?: () => void };
+type LaunchScope = { name: string; query: string | undefined; malformed: boolean; activate(tab: OpenApp): void; admit?: () => boolean; cancel: Cancel; stop?: () => void };
 /**
  * What the route wants of its App, outside the read: its `spec`, to open it at once when it declares no launch values;
  * its launch `sheet`, with the draft; or the App open with these values, for each owner lifetime. `opening` is the
@@ -278,15 +280,18 @@ export class AppsModel {
     const { view } = shown, life = this.specLife.value;
     const failure = life.failure?.error;
     const spec = view.wants === "sheet" ? life.cut?.value : undefined;
-    return { name: shown.scope.name, draft: view.draft, spec,
+    const refused = typeof view.wants === "object" ? view.refusal?.message : undefined;
+    return { name: shown.scope.name, query: shown.scope.query, ...(refused !== undefined && { refused }), draft: view.draft, spec,
       opening: view.opening !== undefined, reading: readActivity(life, () => false).loading,
       confirmed: !!life.cut && !life.cut.unconfirmed && life.mode.readiness === "ready" && !failure,
       // An Open's refusal belongs to the form it refused, so it comes with the form.
       error: failure ? refusalWords(this.translate(), "read", failure) : spec && view.refusal?.message, readFailed: failure !== undefined, field: failure ? undefined : view.refusal?.field };
   });
 
-  leaveLaunch(): void {
+  /** Ends the launch, or only the one of this address. */
+  leaveLaunch(name?: string, query?: string): void {
     const scope = this.launchScope;
+    if (name !== undefined && (scope?.name !== name || scope.query !== query)) return;
     this.launchScope = undefined;
     scope?.cancel.cancel();
     if (scope) this.endSpec(scope);
@@ -294,11 +299,12 @@ export class AppsModel {
   }
 
   /** The open detail of an App route, asked again for each owner lifetime; a new route is a new scope. */
-  showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void): void {
+  /** `admit`: asked at the answer, before a new tab is published; false ends the session the answer made. */
+  showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void, admit?: () => boolean): void {
     const previous = this.launchScope;
     if (previous?.name !== name || previous.query !== query || previous.malformed !== malformed) {
       this.leaveLaunch();
-      const scope: LaunchScope = { name, query, malformed, activate, cancel: new Cancel() };
+      const scope: LaunchScope = { name, query, malformed, activate, admit, cancel: new Cancel() };
       this.launchScope = scope;
       const view = this.firstView(scope);
       this.launchView.value = { scope, view };
@@ -373,17 +379,26 @@ export class AppsModel {
   private async openLaunch(scope: LaunchScope, values: LaunchValues): Promise<void> {
     const opening = { owner: peekOwnerScope(this.data) };
     this.patchLaunch(scope, view => ({ ...view, opening, refusal: undefined }));
-    const result = await this.admitOpen(scope.name, values, scope.cancel);
+    const result = await this.admitOpen(scope.name, values, scope.cancel, undefined, scope.admit);
     // A later owner's Open, or the route starting over, has taken this one's place.
     if (this.launchScope !== scope || this.launchView.peek()?.view.opening !== opening) return;
     if (result.kind === "accepted") {
       this.patchLaunch(scope, view => ({ ...view, wants: { open: result.tab.params }, opening: undefined }));
       this.endSpec(scope);
       scope.activate(result.tab);
+    } else if (result.kind === "refused" && !result.refusal.field && scope.query !== undefined) {
+      // The address's own values were refused: its pane says why, and the sheet stays for choosing values.
+      this.patchLaunch(scope, view => ({ ...view, opening: undefined, refusal: result.refusal }));
     } else if (result.kind === "refused") {
       this.patchLaunch(scope, view => ({ ...view, wants: "sheet", opening: undefined, refusal: result.refusal }));
       this.demandSpec(scope);
     } else this.patchLaunch(scope, view => ({ ...view, opening: undefined }));
+  }
+
+  /** Retry of a refused address: the same Open again. */
+  retryLaunch(): void {
+    const scope = this.launchScope, view = this.launchView.peek()?.view;
+    if (scope && view && typeof view.wants === "object" && view.refusal && !view.opening) void this.openLaunch(scope, view.wants.open);
   }
 
   editLaunch(key: string, value: string): void {
@@ -424,10 +439,10 @@ export class AppsModel {
     return { kind: "failed", message: refusalWords(this.translate(), "read", out.error) } as const;
   }
 
-  openResolvedLink(owner: AppLinkOwner, target: AppLinkTarget, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
+  openResolvedLink(owner: AppLinkOwner, target: AppLinkTarget, values: LaunchValues, cancel: Cancel, admit?: () => boolean): Promise<LaunchSettlement> {
     const instance = scopeInfo(owner)?.instance_id;
     return instance && owner === peekOwnerScope(this.data) && !cancel.cancelled
-      ? this.admitOpen(target.name, values, cancel, { instance, folderKey: target.folderKey }) : Promise.resolve(retired);
+      ? this.admitOpen(target.name, values, cancel, { instance, folderKey: target.folderKey }, admit) : Promise.resolve(retired);
   }
 
   open(name: string, query?: string): Promise<LaunchSettlement> {
@@ -454,7 +469,7 @@ export class AppsModel {
     return settled;
   }
 
-  private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
+  private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel, portable?: { instance: string; folderKey: string }, admit?: () => boolean): Promise<LaunchSettlement> {
     const owner = peekOwnerScope(this.data);
     let query: string;
     try { query = canonicalQuery(values); }
@@ -479,6 +494,7 @@ export class AppsModel {
       }
       return await this.mint(owner, name, values, cancel, ++this.nextTabId, made => {
         const existing = find(made.query ?? "");
+        if (!existing && admit && !admit()) return retired;
         if (!existing) this.tabs.value = [...this.tabs.peek(), made];
         return { kind: "accepted", tab: existing ?? made };
       }, portable);
@@ -594,12 +610,9 @@ export class AppsModel {
     this.patch(name, (t) => ({ ...t, errors: [], send: t.send.kind === "sending" ? t.send : { kind: "idle" } }), query);
   }
 
-  /** The person shows the App's errors in its pane, or dismisses them with the result of their own Reload or Send. */
-  showErrors(id: number): void {
-    this.tabs.value = this.tabs.peek().map(t => t.id === id ? { ...t, errorsOpen: true } : t);
-  }
+  /** The person dismisses the result of their own Reload or Send. */
   dismissResult(id: number): void {
-    this.tabs.value = this.tabs.peek().map(t => t.id !== id ? t : { ...t, errorsOpen: false, launchRefusal: undefined, send: t.send.kind === "sending" ? t.send : { kind: "idle" } });
+    this.tabs.value = this.tabs.peek().map(t => t.id !== id ? t : { ...t, launchRefusal: undefined, send: t.send.kind === "sending" ? t.send : { kind: "idle" } });
   }
 
   /** On a person's press, so it's recorded as from them. */
