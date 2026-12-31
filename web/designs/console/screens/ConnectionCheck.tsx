@@ -1,3 +1,4 @@
+import { agentLaunchFailure } from "../../../data/src";
 import type { ConnectionAdmission, ConnectionReceipt, Translate } from "../../../ui-core/src";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import { Section } from "../system/section/Section";
@@ -17,7 +18,14 @@ function projectCheck(t: Translate, kind: CheckKind, receipt: ConnectionReceipt 
     case "expired": return fail(t("config.targetExpired"));
     case "notSent": return fail(t("config.notSent"));
     case "unconfirmed": return fail(t(kind === "reply" ? "agentConnection.reply.uncertain" : "config.sentUnconfirmed"));
-    case "rejected": return fail(t(kind === "reply" ? "agentConnection.reply.failed" : kind === "agent" ? "agentConnection.checkUnavailable" : "config.action.testUnavailable"));
+    case "rejected": {
+      if (kind === "agent") {
+        const reason = receipt.error?.kind === "owner" ? agentLaunchFailure(receipt.error.details) : undefined;
+        return fail(reason ? t("agentConnection.cannotStart", { explanation: agentLaunchExplanation(t, command, reason) })
+          : t("agentConnection.checkUnavailable"));
+      }
+      return fail(t(kind === "reply" ? "agentConnection.reply.failed" : "config.action.testUnavailable"));
+    }
     case "confirmed": break;
   }
   if (kind === "reply") {
