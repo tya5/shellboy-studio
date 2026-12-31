@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def local_links(root):
     checked = 0
     for path in [root / "README.md", root / "AGENTS.md", *sorted((root / "docs").rglob("*.md"))]:
-        text = re.sub(r"<!--.*?-->|```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
+        text = re.sub(r"<!--.*?-->|```.*?```|`[^`\n]*`", "", path.read_text(encoding="utf-8"), flags=re.S)
         for link in re.findall(r'!?\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)', text):
             url = urlsplit(link.strip("<>"))
             if url.scheme or url.netloc:
