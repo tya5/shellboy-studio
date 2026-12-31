@@ -2010,7 +2010,7 @@ async fn the_page_is_never_served_a_hidden_file() {
 }
 
 async fn app_response_framing(
-    length: Option<usize>,
+    framing: &'static str,
     reset: bool,
     hold_open_for_answer: bool,
 ) -> Value {
@@ -2040,7 +2040,6 @@ async fn app_response_framing(
             .parse::<usize>()
             .unwrap();
         stream.read_exact(&mut vec![0; size]).await.unwrap();
-        let framing = length.map_or_else(String::new, |n| format!("Content-Length: {n}\r\n"));
         let response = format!(
             "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n{framing}\r\n{{\"ok\":true}}"
         );
@@ -2071,7 +2070,7 @@ async fn app_response_framing(
 
 #[tokio::test]
 async fn app_proxy_uses_a_complete_framed_answer_without_waiting_for_peer_close() {
-    let out = app_response_framing(Some(11), true, true).await;
+    let out = app_response_framing("Content-Length: 11\r\n", true, true).await;
     assert_eq!(
         out,
         json!({"ok":true,"result":{"status":200,"body":{"ok":true}}})
@@ -2081,14 +2080,14 @@ async fn app_proxy_uses_a_complete_framed_answer_without_waiting_for_peer_close(
 #[tokio::test]
 async fn app_proxy_rejects_a_short_framed_answer_at_end_or_reset() {
     for reset in [false, true] {
-        let out = app_response_framing(Some(12), reset, false).await;
+        let out = app_response_framing("Content-Length: 12\r\n", reset, false).await;
         assert_eq!(out["error"]["code"], "backend_failed", "{out}");
     }
 }
 
 #[tokio::test]
 async fn app_proxy_uses_an_unframed_answer_at_normal_end() {
-    let out = app_response_framing(None, false, false).await;
+    let out = app_response_framing("", false, false).await;
     assert_eq!(
         out,
         json!({"ok":true,"result":{"status":200,"body":{"ok":true}}})
@@ -2097,6 +2096,17 @@ async fn app_proxy_uses_an_unframed_answer_at_normal_end() {
 
 #[tokio::test]
 async fn app_proxy_rejects_an_unframed_answer_at_reset() {
-    let out = app_response_framing(None, true, false).await;
+    let out = app_response_framing("", true, false).await;
     assert_eq!(out["error"]["code"], "backend_failed", "{out}");
+}
+
+#[tokio::test]
+async fn app_proxy_rejects_unsupported_transfer_encoding() {
+    for framing in [
+        "Transfer-Encoding: chunked\r\n",
+        "Content-Length: 11\r\ntransfer-encoding: chunked\r\n",
+    ] {
+        let out = app_response_framing(framing, false, false).await;
+        assert_eq!(out["error"]["code"], "backend_failed", "{out}");
+    }
 }

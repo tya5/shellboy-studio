@@ -148,6 +148,13 @@ async fn read_response(stream: tokio::net::TcpStream) -> Result<(Vec<u8>, usize)
         .skip(1)
         .filter_map(|line| line.split_once(':'))
     {
+        // App backends use plain HTTP/1.0; transfer coding cannot authorize either body mode.
+        if name.trim().eq_ignore_ascii_case("transfer-encoding") {
+            return Err((
+                "backend_failed",
+                "The backend used unsupported transfer encoding".to_owned(),
+            ));
+        }
         if name.eq_ignore_ascii_case("content-length") {
             let value = value.trim();
             if !value.bytes().all(|byte| byte.is_ascii_digit()) {
