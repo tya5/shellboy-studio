@@ -178,7 +178,7 @@ const en = {
   "home.asOf": "As of",
   "home.input": "Input tokens",
   "home.output": "Output tokens",
-  "home.try": "Try {label}",
+  "home.try": "Try Home",
   "home.offerChanged": "This Home proposal has changed. Ask for a new offer.",
   "home.offerMissing": "This Home proposal is missing.",
   "home.offerUnavailable": "Could not read this Home proposal.",

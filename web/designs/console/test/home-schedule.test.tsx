@@ -57,7 +57,7 @@ async function setup(placement: "header" | "band", from: "kept" | "trial") {
   const sheet = () => host.querySelector<HTMLElement>("[data-phone-panel]");
   close = () => { act(() => render(null, host)); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); };
   await act(async () => { render(<App context={context} />, host); });
-  if (from === "trial") await press("Try Morning check");
+  if (from === "trial") await press("Try Home");
   return { ...f, host, button, shown, press, sheet, hold() { held = []; return held; } };
 }
 
