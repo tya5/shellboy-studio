@@ -31,7 +31,10 @@ or pen contact), the writer's pass waits: Studio does not move the Conversation,
 so a press on a link or a text selection stays where it went down. The person's
 own native scroll is observed as usual. The pass runs once at the release, from
 the state the person left; pointer cancel, lost capture and the window losing
-focus are releases too, so the wait can never stay held. No timer and nothing on
+focus are releases too, so the wait can never stay held. A reveal asked during
+the hold waits with the pass (the latest one) and is applied at the release
+through the same priority if its row is still in History; otherwise the
+ordinary pass runs. No timer and nothing on
 the screen (Studio issue 752).
 
 The selected Thread, not the live owner session, owns the mounted window.

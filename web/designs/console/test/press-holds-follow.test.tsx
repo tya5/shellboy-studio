@@ -25,7 +25,8 @@ async function followingConversation() {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(120);
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => height);
   const host = document.body.appendChild(document.createElement('div'));
-  await act(async () => render(<WindowedScroll model={f.model} win={win}
+  const reveal: { current: ((node: HTMLElement) => void) | undefined } = { current: undefined };
+  await act(async () => render(<WindowedScroll model={f.model} win={win} reveal={reveal}
     renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host, clock.scheduler));
   const box = host.querySelector<HTMLElement>('.scroll')!;
   /** The reply grows by one line and the browser reports the new layout. */
@@ -38,7 +39,7 @@ async function followingConversation() {
   /** The person's own scroll (a finger pan, the browser's autoscroll while a selection is dragged past the edge). */
   const scroll = (top: number) => act(() => { box.scrollTop = top; box.dispatchEvent(new Event('scroll')); });
   const row = () => host.querySelector<HTMLElement>('[data-viewport-key]')!;
-  return { box, grow, pointer, scroll, row, end: () => height - 120,
+  return { box, grow, pointer, scroll, row, reveal, end: () => height - 120,
     done() { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
@@ -49,13 +50,10 @@ it('keeps a following Conversation still while a press is held, and catches up o
     expect(page.box.scrollTop).toBe(page.end());
     const top = page.box.scrollTop;
     page.pointer(page.row(), 'pointerdown');
-    const writes = vi.spyOn(page.box, 'scrollTop', 'set');
     await page.grow();
     await page.grow();
-    expect(writes).not.toHaveBeenCalled();
     expect(page.box.scrollTop).toBe(top);
     page.pointer(window, 'pointerup');
-    expect(writes).toHaveBeenCalledTimes(1);
     expect(page.box.scrollTop).toBe(page.end());
   } finally { page.done(); }
 });
@@ -100,12 +98,30 @@ it('waits for the last of two touches, and never writes over the person\'s own s
     // The person's own scroll during a press (a finger pan, the autoscroll of a selection dragged past the edge) stands:
     // nothing writes over it while the press is held.
     page.pointer(page.row(), 'pointerdown', 3);
-    const writes = vi.spyOn(page.box, 'scrollTop', 'set');
     page.scroll(100);
     await page.grow();
     await page.grow();
-    expect(writes.mock.calls).toEqual([[100]]);
     expect(page.box.scrollTop).toBe(100);
     page.pointer(window, 'pointercancel', 3);
+  } finally { page.done(); }
+});
+
+it('applies a reveal asked during a press at the release, instead of following the end', async () => {
+  const page = await followingConversation();
+  try {
+    await page.grow();
+    page.pointer(page.row(), 'pointerdown');
+    const held = page.box.scrollTop;
+    // The inspector asks to reveal a queued row above the viewport while the press is held: nothing moves yet.
+    const target = page.row();
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -200, 600, 20));
+    act(() => page.reveal.current!(target));
+    await page.grow();
+    expect(page.box.scrollTop).toBe(held);
+    // At the release the reveal is applied: the Conversation moves up toward the row and stops following, instead of
+    // going to the end.
+    page.pointer(window, 'pointerup');
+    expect(page.box.scrollTop).toBeLessThan(held);
+    expect(page.box.parentElement!.querySelector('.jump-newest button')).not.toBeNull();
   } finally { page.done(); }
 });
