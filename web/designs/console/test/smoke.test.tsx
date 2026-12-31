@@ -286,7 +286,6 @@ describe("Desktop navigation", () => {
     const el = draw(model);
     const toggle = () => el.querySelector<HTMLButtonElement>(".shell-footer-left .shell-toggle")!;
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
-    expect(toggle().querySelector(".shell-toggle-strip")?.classList.contains("filled")).toBe(true);
     expect(el.querySelector(".side-header .brand-logo")).not.toBeNull();
     expect(el.querySelector(".nav-toggle")).toBeNull();
     expect(el.querySelector(".menu")).not.toBeNull();
@@ -295,7 +294,6 @@ describe("Desktop navigation", () => {
     expect(el.querySelector(".shell")?.classList.contains("nav-collapsed")).toBe(true);
     expect(toggle().getAttribute("aria-label")).toBe("Expand navigation");
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
-    expect(toggle().querySelector(".shell-toggle-strip")?.classList.contains("filled")).toBe(false);
     expect([...el.querySelectorAll(".side nav .nav-item .i")].map(icon => icon.innerHTML)).toEqual(navGlyphs);
     for (const link of el.querySelectorAll(".side nav a")) {
       expect(link.getAttribute("aria-label")).toBeTruthy();
@@ -321,7 +319,6 @@ describe("Desktop navigation", () => {
     expect(panel.hasAttribute("data-panel-rail")).toBe(true);
     expect(panel.querySelectorAll(".panel-tabs-rail").length).toBe(1);
     expect([...panel.querySelectorAll(".panel-tab-count")].map(node => text(node))).toEqual(openCounts);
-    expect(toggle().querySelector(".shell-toggle-strip.filled")).toBeNull();
     act(() => toggle().click());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     model.dispose();

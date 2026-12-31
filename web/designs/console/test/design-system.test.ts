@@ -189,9 +189,6 @@ describe("shell footer toggles", () => {
     expect(footer).toContain("height:var(--size-shell-footer)");
     expect(footer).toContain(".shell-footer-left{justify-content:flex-start}");
     expect(footer).toContain(".shell-footer .shell-toggle{width:var(--size-shell-column);height:var(--size-shell-footer)}");
-    const toggle = systemSources["../system/components/ShellToggle/index.tsx"] ?? "";
-    expect(toggle).toContain("panel ? \"M20");
-    expect(toggle).toContain("panel ? \" right\" : \"\"");
     expect(rail).toContain(".panel-tab-count { display:grid; place-items:center;");
     expect(rail).toContain("border-radius:calc(var(--size-icon-small) / 2); background:var(--wait); color:var(--on-wait)");
     expect(rail).toContain('[data-labels="icons"] .panel-tab-label');

@@ -32,7 +32,7 @@ it.each([
       path: undefined, loaded: side, file: { ...side, valid, error: undefined }, credentialSet: {}, differs: false, differing: undefined, restartAll: false,
     } };
     render(<OverlayHost><SectionLayoutContext.Provider value={{ ...context, narrow: false, t: model.t.value }}>
-      <SettingsScreen context={context} canEdit />
+      <SettingsScreen context={context} canEdit shortcutAvailability={{ offered: new Set(), sidebar: false, conversation: false, panel: false }} />
     </SectionLayoutContext.Provider></OverlayHost>, host);
   });
   const row = () => host.querySelector(`[data-setting-id="${settingId}"]`);
