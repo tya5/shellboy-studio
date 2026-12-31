@@ -62,6 +62,7 @@ it("keeps the running Turn's opened group open, with the same rows, while the Tu
     expect(terminal()).toBe(true);
     const read = call("a2", "c2", "Read");
     await m.save([...saved, read], () => row(m.host, "a2")?.querySelector(".work-element-row__content")?.textContent === "Read");
+    expect(row(m.host, "a1")!.compareDocumentPosition(row(m.host, "a2")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(m.group()!.open).toBe(true);
     // The Turn ends.
     await m.end();
