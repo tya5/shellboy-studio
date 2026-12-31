@@ -258,7 +258,6 @@ export class AppModel {
   /** The page-owned error slot outlives same-directory Core replacement (Studio 641). */
   readonly bandFeedback = signal(new BandFeedback());
   readonly pending: PendingAdapter;
-  readonly inboxCurrentQuestion = signal<string>();
   readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.binding.value?.handle?.panelReads ?? this.emptyPanelReads).replies; }
@@ -1321,18 +1320,6 @@ export class AppModel {
       this.selection.value = selectAddress(this.selection.peek(), route);
       this.onNavigate?.(formatRoute(route), route, "push");
     });
-  }
-
-  openNextQuestion(): boolean {
-    if (!this.pending.canAct.peek()) return false;
-    const route = this.route.peek();
-    const items = this.pending.items.peek();
-    const current = route.view === "inbox" ? this.inboxCurrentQuestion.peek() ?? route.messageId : undefined;
-    const offset = items.findIndex(item => item.id === current);
-    const next = items[offset + 1];
-    if (!next) return false;
-    this.navigate({ view: "inbox", messageId: next.id });
-    return true;
   }
 
   showView(view: ViewName): void {

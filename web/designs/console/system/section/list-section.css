@@ -79,7 +79,7 @@
   grid-template-columns: minmax(0, 1fr) max-content;
   gap: var(--space-12);
   margin: 0;
-  padding: var(--space-8);
+  padding-block: var(--space-8);
   font: var(--type-label);
 }
 .section-shortcut-row + .section-shortcut-row { border-block-start: thin solid var(--line); }
