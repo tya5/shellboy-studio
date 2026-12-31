@@ -8,7 +8,11 @@ const freezeApp = (app: LayoutApp): LayoutApp => Object.freeze({ ...app, params:
 
 /** The header and the footer take no containers: the fixed parts in order, then Apps where the region has them. */
 function admitFlat<T extends LayoutPart>(nodes: readonly LayoutNode[], required: readonly T[], apps: boolean, at: string): readonly (T | LayoutApp)[] | LayoutEntryRejection {
-  if (!apps && nodes.length > required.length) return refusedEntry(at, { kind: "tooManyItems", limit: required.length });
+  if (!apps && nodes.length > required.length) {
+    // Name the extra entry: the first one that is not the permitted part standing where it may stay.
+    const kept = nodes.findIndex(node => "part" in node && node.part === required[0]);
+    return refusedEntry(`${at}[${kept > 0 ? 0 : required.length}]`, { kind: "tooManyItems", limit: required.length });
+  }
   const result: (T | LayoutApp)[] = [];
   for (const [index, node] of nodes.entries()) {
     const here = `${at}[${index}]`;
