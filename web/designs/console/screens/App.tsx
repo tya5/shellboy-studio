@@ -61,7 +61,7 @@ import { Setup } from "./Setup";
 import { SettingsView } from "./SettingsView";
 import { AuthPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
-import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
+import { layoutWidthStyle, rightPanelReservation, shellWidths, type ShellFacts } from "../system/layout";
 import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 import { panelPageState, readFailed } from "../../../ui-core/src/accepted-page";
 
@@ -476,6 +476,8 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const widths = shellWidths(context.prefs.value, facts);
   const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
     rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
+  const inspectorReserve = rightPanelReservation({ ...preview, panelCollapsed: context.prefs.value.panelCollapsed }, facts,
+    !remote && route.view === "conversation" && panelPlacement === "dock");
   const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
@@ -515,7 +517,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} inspectorReserve={inspectorReserve} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
           </>}
         </section>
         </ConsoleRegion>

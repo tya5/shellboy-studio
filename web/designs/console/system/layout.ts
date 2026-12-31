@@ -41,10 +41,20 @@ export function shellWidths(prefs: Pick<Prefs, "sidebarWidth" | "rightPanelWidth
   };
 }
 
+/**
+ * What the docked right panel takes beside the conversation as rendered: the width being dragged, else the saved one, or
+ * the rail when collapsed; none where the panel does not dock. The conversation's panes are fitted to what is left whether
+ * or not the panel shows a Thread, so showing or hiding it never moves them.
+ */
+export function rightPanelReservation(prefs: Pick<Prefs, "sidebarWidth" | "rightPanelWidth" | "panelCollapsed">, facts: Omit<ShellFacts, "rightPanel">, docks: boolean): number {
+  if (!docks) return 0;
+  return prefs.panelCollapsed ? SHELL_RAIL_WIDTH : shellWidths(prefs, { ...facts, rightPanel: "expanded" }).right.width;
+}
+
 export function layoutWidthStyle(prefs: Pick<Prefs, "sidebarWidth" | "rightPanelWidth">, facts: ShellFacts) {
   const { sidebar, right } = shellWidths(prefs, facts);
   return {
     ...(Number.isFinite(prefs.sidebarWidth) && { "--size-sidebar": `${sidebar.width}px` }),
-    ...(Number.isFinite(prefs.rightPanelWidth) && { "--size-right-panel": `${right.width}px` }),
+    ...((Number.isFinite(prefs.rightPanelWidth) || facts.rightPanel === "expanded") && { "--size-right-panel": `${right.width}px` }),
   };
 }
