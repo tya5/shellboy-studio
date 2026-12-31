@@ -2,7 +2,7 @@ import { homeSources } from "./home-sources";
 import { HomeTrial } from "./home-trial";
 import { HomeSelection } from "./home-selection";
 import type { HomeClient } from "./home-choice";
-import { arrangementIds, currentPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
+import { arrangementIds, arrangementThreads, currentPane, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -269,7 +269,7 @@ export class AppModel {
   readonly conversationTabRows: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>> = (() => {
     // Construct lazily: the data source is assigned by the constructor.
     let rows: ReturnType<typeof rowsOf> | undefined;
-    return computed(() => (rows ??= rowsOf(this.source, () => arrangementIds(this.arrangementState.value))).value);
+    return computed(() => (rows ??= rowsOf(this.source, () => arrangementThreads(this.arrangementState.value))).value);
   })();
   tabDeleted(id: string): boolean { return this.deletedTabIds.value.has(id); }
   canPlaceConversationTab(id: string, anchor?: number): boolean {
@@ -344,11 +344,16 @@ export class AppModel {
     const state = this.arrangement.value;
     return state && project(state, this.conversationSize.value);
   });
-  /** The surface rendered as current, independent of the address and retained pane geometry. */
+  /**
+   * The surface rendered as current, independent of the address and retained pane geometry: the current pane, and the
+   * pane of the current Thread, which alone has the composer, status, inspector and Thread commands.
+   */
   conversationView(narrow: boolean) {
     const projection = narrow ? undefined : this.conversationProjection.value;
-    const current = projection?.panes.find(group => group.selected.key === this.arrangement.value?.current)?.selected;
-    return { projection, current, thread: projection ? current?.selected : this.selectedId.value };
+    const state = this.arrangement.value;
+    const current = projection?.panes.find(group => group.selected.key === state?.current)?.selected;
+    const threadPane = projection && state && currentThreadPane(state, projection.panes);
+    return { projection, current, threadPane, thread: projection ? threadPane?.selected : this.selectedId.value };
   }
 
   private threadTitle(row: ThreadPresentation | undefined, detail: ThreadDetails | undefined) {
@@ -1135,8 +1140,8 @@ export class AppModel {
     if (before === state) return;
     if (!state || !before) this.arrangementLifetime++;
     this.arrangementState.value = state;
-    const ids = arrangementIds(state);
-    for (const id of arrangementIds(before)) if (!ids.includes(id)) this.retireBinding(id, "removed");
+    const ids = arrangementThreads(state);
+    for (const id of arrangementThreads(before)) if (!ids.includes(id)) this.retireBinding(id, "removed");
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
