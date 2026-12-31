@@ -47,9 +47,11 @@
 .layout-tabs>.panel-pages:not([hidden]),.inspector-region:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:hidden}
 .layout-tabs>.panel-pages>[role=tabpanel]:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:auto}
 .inspector-region[data-stock]:not([hidden]),.inspector-region[data-stock]>.layout-tabs{display:contents}
-/* Panels stacked without tabs keep their own height and the sidebar scrolls (Studio issue 733). */
+/* A sidebar that stacks panels, directly or in containers, owns the one scroll: everything outside a tab page keeps its own height, and so does
+   a tab group stacked among them. A tab page scrolls itself (Studio issue 733). */
 .inspector-region:not([data-stock]):not([hidden]){overflow:auto}
-.inspector-region:not([data-stock])>:is(.panel-list-frame,.panel-detail):not([hidden]){flex:none}
+.inspector-region:not([data-stock]) :is(.layout-vertical,.layout-horizontal,.layout-vertical>.layout-cell,.panel-list-frame,.panel-detail):not(.layout-tabs *){flex:none}
+.inspector-region:not([data-stock]):has(.panel-list-frame:not(.layout-tabs *)) .layout-tabs:not(.layout-tabs *){flex:1 0 auto}
 .main-region{display:flex;flex-direction:column;flex:1;min-block-size:0;min-inline-size:0;overflow:auto}
 @container app (width < 900px){
 .layout-horizontal{flex-direction:column}
