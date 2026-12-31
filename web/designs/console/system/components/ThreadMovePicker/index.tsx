@@ -49,7 +49,10 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     choice={choice && <span role="status">{choice.title}</span>}
     input={<Field autoFocus ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={event => { setFilter(event.currentTarget.value); candidates.search(event.currentTarget.value); }} />}
     results={<><PickerOption title={noParent} result selected={parent === ""} onSelect={() => setChoice({ id: "", title: noParent })} />
-      {page.items.map(row => row.thread_id === move.threadId ? null : <PickerOption key={row.thread_id} title={displayThreadTitle(t, row) ?? row.thread_id} result disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={parent === row.thread_id} onSelect={() => setChoice({ id: row.thread_id, title: displayThreadTitle(t, row) ?? row.thread_id })} />)}
+      {page.items.filter(row => row.thread_id !== move.threadId).map(row => {
+        const candidate = { id: row.thread_id, title: displayThreadTitle(t, row) ?? row.thread_id };
+        return <PickerOption key={candidate.id} title={candidate.title} result disabled={move.kind === "picking" && move.parentId === candidate.id} selected={parent === candidate.id} onSelect={() => setChoice(candidate)} />;
+      })}
       {page.loading && !page.loaded ? <LoadingRows label={t("common.loadingRows")} /> : null}
       {page.error ? <Notice tone="bad" actions={<Button variant="retry" onClick={() => candidates.retry()}>{t("action.retry")}</Button>}>{refusalWords(t, "read", page.error)}</Notice>
         : page.cursor !== undefined ? <Button variant="list-action" {...control(pageBlock(pageContinuationBlock(page), t("common.loadingRows")), connectionStatus)} onClick={() => candidates.more()}>{t("threads.more")}</Button> : null}</>} />;

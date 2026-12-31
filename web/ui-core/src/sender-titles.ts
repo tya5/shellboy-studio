@@ -5,13 +5,15 @@ import { Cancel, type Operations, type OwnerContext, type ThreadSummary } from '
 import { RetainedBudget, RetainedMap, retainedStringBytes } from '../../data/src/retained-budget';
 
 type TitleFact = Pick<ThreadSummary, 'title' | 'title_fallback'>;
-export type SenderTitle = ({ state: 'ready' } & TitleFact) | { state: 'unresolved' | 'loading'; title?: undefined };
+type PendingTitle = { state: 'unresolved' | 'loading'; title?: undefined };
+export type SenderTitle = { state: 'ready'; title: string } | PendingTitle;
+type ReadyFact = TitleFact & { state: 'ready' };
 type Flight = { id: string; lifetime: number; cancel: Cancel };
 
 /** ADR-A285: one store-lived title cache and one serial reader for wanted IDs. */
 export class SenderTitles {
-  readonly values = signal<ReadonlyMap<string, SenderTitle>>(new Map());
-  private readonly titles: RetainedMap<string, TitleFact>;
+  readonly values = signal<ReadonlyMap<string, ReadyFact | PendingTitle>>(new Map());
+  private readonly titles: RetainedMap<string, ReadyFact>;
   private wanted = new Set<string>();
   private readonly concluded = new Set<string>();
   private directory?: string;
@@ -49,7 +51,7 @@ export class SenderTitles {
 
   display(id: string, t: Translate): SenderTitle | undefined {
     const fact = this.values.value.get(id);
-    return fact?.state === 'ready' ? { ...fact, title: displayThreadTitle(t, fact)! } : fact;
+    return fact?.state === 'ready' ? { state: 'ready', title: displayThreadTitle(t, fact) ?? fact.title } : fact;
   }
 
   close(): void {
@@ -63,7 +65,8 @@ export class SenderTitles {
   private keep(id: string, { title, title_fallback }: TitleFact): void {
     const old = this.titles.peek(id);
     if (old?.title === title && old.title_fallback === title_fallback) return;
-    this.titles.set(id, { title, ...(title_fallback && { title_fallback }) }, 96 + retainedStringBytes(id) + retainedStringBytes(title));
+    this.titles.set(id, { state: 'ready', title, ...(title_fallback && { title_fallback }) },
+      64 + retainedStringBytes(id) + retainedStringBytes(title) + (title_fallback ? retainedStringBytes(title_fallback) : 0));
   }
 
   private valid(flight: Flight): boolean {
@@ -93,10 +96,10 @@ export class SenderTitles {
   }
 
   private publish(): void {
-    const next = new Map<string, SenderTitle>();
+    const next = new Map<string, ReadyFact | PendingTitle>();
     for (const id of this.wanted) {
       const title = this.titles.peek(id);
-      if (title !== undefined) next.set(id, { state: 'ready', ...title });
+      if (title !== undefined) next.set(id, title);
       else next.set(id, { state: this.flight?.id === id && this.valid(this.flight) ? 'loading' : 'unresolved' });
     }
     this.values.value = next;

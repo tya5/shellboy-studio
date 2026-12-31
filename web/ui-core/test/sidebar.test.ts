@@ -5,7 +5,7 @@ import { fixtureModel, settle } from "./fixture";
 import { activeCursor, summary } from "../../data/test/harness";
 import { childPageKey, type ChildPageState, type ListedMember } from "../../data/src/store";
 import { listedMember } from "../../data/src/store-index";
-import { canCreateFirstThread, firstSidebarThread, sidebarTree, type SidebarOccurrence } from "../src/sidebar";
+import { firstSidebarThread, sidebarTree, type SidebarOccurrence } from "../src/sidebar";
 import { projectThread, threadAttention } from "../src/threads";
 
 it("uses the exact accepted child scope without admitting the pinned parent in All", () => {
@@ -178,19 +178,6 @@ it("names the sidebar's first Thread in the order the bands are shown, and only 
   expect(firstSidebarThread(data([], all([]), all([archived])))).toBe("archived");
   // Every band answered and none has a row: there is none.
   expect(firstSidebarThread(data([], all([]), all([])))).toBeNull();
-});
-
-it("requires the live empty decision from both unfiltered bands, not the held empty rows", () => {
-  const empty = { members: [], complete: true, filter: {}, emptyAllowed: true };
-  const data = (list = empty, archive = empty) => ({
-    listMembership: signal(list), archiveMembership: signal(archive),
-    pinSetAccepted: signal(true), pinnedError: signal(undefined),
-    pinnedMembership: signal([]), pinnedThreadIds: signal([]),
-  }) as unknown as Parameters<typeof canCreateFirstThread>[0];
-  expect(canCreateFirstThread(data())).toBe(true);
-  expect(canCreateFirstThread(data({ ...empty, emptyAllowed: false }))).toBe(false);
-  expect(canCreateFirstThread(data(empty, { ...empty, emptyAllowed: false }))).toBe(false);
-  expect(canCreateFirstThread(data({ ...empty, filter: { query: "no match" } }))).toBe(false);
 });
 
 it("seeds each Thread's unread marker once, when any read first brings its row", async () => {

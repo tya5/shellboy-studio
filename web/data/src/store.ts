@@ -732,6 +732,7 @@ export class ShellboyData {
   readonly pinnedRetryPending: ReadonlySignal<boolean>;
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
   readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "complete">>;
+  readonly noThreads: ReadonlySignal<boolean>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   /** The main list as the sidebar places it: membership and read state, unchanged by row content (Studio issue 593). */
   readonly listMembership: HeldPlaces<ListMembership>;
@@ -809,6 +810,8 @@ export class ShellboyData {
     };
     this.threadList = computed(() => ({ ...rowsOf(this.listSig.value), action: this.listPages.action.value.action, actionBusy: this.listPages.action.value.busy }));
     this.archivedList = computed(() => ({ ...rowsOf(this.archivePages.state.value), action: this.archivePages.action.value.action, actionBusy: this.archivePages.action.value.busy }));
+    this.noThreads = computed(() => sameListFilter(this.filterSig.value, {}) &&
+      [this.listSig.value, this.archivePages.state.value].every(cut => cut.emptyAllowed && !cut.loading && sameListFilter(cut.filter, {})));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed }: ShellboyData["threadList"]["value"]): ListMembership =>
       ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed });

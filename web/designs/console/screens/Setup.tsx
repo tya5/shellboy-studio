@@ -19,7 +19,7 @@ import { blocked, control, running } from "../system/connection-status";
 const MODELS_SHOWN = 50;
 
 function SavedNext({ model, secondary }: { model: AppModel; secondary: boolean }) {
-  const [first] = useState(() => model.canCreateFirstThread());
+  const [first] = useState(() => model.data.noThreads.peek());
   const pending = useSignal(false);
   const t = model.t.value;
   const href = formatRoute({ view: "conversation" });
