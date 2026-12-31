@@ -248,12 +248,12 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
     };
     return () => { nextQuestion.current = undefined; };
   });
-  const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} buttonRef={node => { if (node) humanButtons.current.set(row.id, node); else humanButtons.current.delete(row.id); }} onClick={row.pick} />;
-  const renderRow = (p: typeof visible[number]) => {
+  const questionRow = (row: InboxRow, buttonRef?: (node: HTMLButtonElement | null) => void) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} buttonRef={buttonRef} onClick={row.pick} />;
+  const renderRow = (p: typeof visible[number], buttonRef?: (node: HTMLButtonElement | null) => void) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
     const title = threadTitle(p.sender && p.sender.kind !== "model" ? undefined : p.sender?.thread_id ?? p.threadId, p.sender?.label) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
-    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => pick(p.id) });
+    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => pick(p.id) }, buttonRef);
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
   const showHumanSection = !humanEmpty || readFailed(pending.error);
@@ -276,7 +276,10 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
             state={retryState(pending.loading || pending.moreBlocked === "busy", t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
             <span id={failureId}>{!pending.loaded && pending.error ? refusalWords(t, "read", pending.error) : failureMessage(t("inbox.readQuestions"), pending.loaded)}</span>
           </Notice> : null}
-          {visible.filter(p => p.recipient === "human").map(renderRow)}
+          {pending.items.map(p => renderRow(p, node => {
+            if (node) humanButtons.current.set(p.id, node);
+            else humanButtons.current.delete(p.id);
+          }))}
           {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
 
           {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
@@ -286,7 +289,7 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
           {!state?.loaded && state?.loading && !state.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
           {state && readFailed(state.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(state.loading || state.refreshing, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryGroup", name: row.name })}>{t("action.retry")}</Button>}>
             {failureMessage(t("inbox.readQuestions"), state.loaded)}</Notice> : null}
-          {items.map(renderRow)}
+          {items.map(p => renderRow(p))}
           {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
         </div>) : null}
         {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
