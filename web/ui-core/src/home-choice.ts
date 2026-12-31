@@ -13,12 +13,12 @@ export type HomeChoice =
   | { kind: "standard"; revision: "standard" }
   | { kind: "broken"; revision: string }
   | { kind: "kept"; revision: string; record: HomeRecord; profile: HomeProfile };
-/** `directory` is the data directory the person decided for; a bridge serving another one refuses the write as stale. */
+/** `directory` is the data directory the person decided for; a bridge serving another one refuses it unread. */
 export type HomeWrite =
   | Readonly<{ kind: "keep"; directory: string; revision: string; record: HomeRecord }>
   | Readonly<{ kind: "reset"; directory: string; revision: string }>;
 export type HomeRefusal = "unauthorized" | "forbidden" | "invalid_slug" | "missing" | "too_large"
-  | "invalid_format" | "invalid_digest" | "invalid_thread" | "unavailable" | "busy";
+  | "invalid_format" | "invalid_digest" | "invalid_thread" | "unavailable" | "busy" | "other_directory";
 export type HomeRead<T> = { kind: "read"; value: T } | { kind: "refused"; reason: HomeRefusal };
 export type HomeWriteResult =
   | { kind: "saved"; choice: HomeChoice }
@@ -27,6 +27,6 @@ export type HomeWriteResult =
   | { kind: "observed"; read: HomeRead<HomeChoice> };
 export interface HomeClient {
   tryOffer(offer: HomeOffer, signal?: AbortSignal): Promise<HomeRead<HomeCandidate>>;
-  read(signal?: AbortSignal): Promise<HomeRead<HomeChoice>>;
+  read(directory: string, signal?: AbortSignal): Promise<HomeRead<HomeChoice>>;
   write(write: HomeWrite, signal?: AbortSignal): Promise<HomeWriteResult>;
 }

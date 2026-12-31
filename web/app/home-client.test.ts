@@ -5,6 +5,7 @@ import source from "../test/fixtures/home/valid/three.json?raw";
 const hash = async (text: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
   byte => byte.toString(16).padStart(2, "0")).join("");
 const standard = { kind: "standard", revision: "standard" } as const;
+const inA = "/home-selection?directory=%2Fdata%2Fa";
 const broken = { kind: "broken", revision: "unreadable" } as const;
 const kept = async () => {
   const record = { version: 1, slug: "morning", digest: await hash(source), source, schedule_thread_id: "thread-id" } as const;
@@ -24,9 +25,10 @@ it("gets and admits the offered exact bytes, and posts the same bytes on Keep", 
   const write = { kind: "keep", directory: "/data/a", revision: standard.revision, record: { ...current.record, source: trial.value.source } } as const;
   expect(await client.write(write)).toMatchObject({ kind: "saved", choice: current });
   expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method ?? "GET", init?.cache])).toEqual([
-    ["/home-files/morning", "GET", "no-store"], ["/home-selection", "POST", "no-store"],
+    ["/home-files/morning", "GET", "no-store"], [inA, "POST", "no-store"],
   ]);
-  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual(write);
+  const { directory: _, ...body } = write;
+  expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual(body);
 });
 
 it.each(['"different"', undefined])("refuses a nonmatching or missing bridge ETag (%s)", async tag => {
@@ -62,12 +64,20 @@ it.each([false, true])("observes the current selection once after a lost write r
   else fetcher.mockResolvedValueOnce(Response.json(standard));
   const result = await createHomeClient(fetcher).write({ kind: "reset", directory: "/data/a", revision: "unreadable" });
   expect(result).toEqual({ kind: "observed", read: failed ? { kind: "refused", reason: "unavailable" } : { kind: "read", value: standard } });
-  expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method ?? "GET"])).toEqual([["/home-selection", "POST"], ["/home-selection", "GET"]]);
+  expect(fetcher.mock.calls.map(([path, init]) => [path, init?.method ?? "GET"])).toEqual([[inA, "POST"], [inA, "GET"]]);
 });
 
 it("reads a kept choice without reading the proposal again", async () => {
   const current = await kept();
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(current));
-  expect(await createHomeClient(fetcher).read()).toMatchObject({ kind: "read", value: current });
-  expect(fetcher.mock.calls.map(([path]) => path)).toEqual(["/home-selection"]);
+  expect(await createHomeClient(fetcher).read("/data/a")).toMatchObject({ kind: "read", value: current });
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual([inA]);
+});
+
+it("takes another directory's refusal as an answer, not as a lost reply", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ kind: "refused", reason: "other_directory" }, { status: 409 }));
+  const client = createHomeClient(fetcher);
+  expect(await client.write({ kind: "reset", directory: "/data/a", revision: "unreadable" })).toEqual({ kind: "refused", reason: "other_directory" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(await client.read("/data/a")).toEqual({ kind: "refused", reason: "other_directory" });
 });

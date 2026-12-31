@@ -24,7 +24,7 @@ export interface ObservationState {
   definitionRefs: number;
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
-  /** The change hint at which each accepted definition read began: an older one is owed a read, and shows as it is (#720). */
+  /** The change hint each accepted definition answered: an older one is owed a read, and shows as it is (#720). */
   definitionHints: Partial<Record<DefinitionKind, number>>;
   detailHint: number;
   /** Retires History cuts in flight: a change that may have moved the selected path (#554). */
@@ -143,7 +143,9 @@ export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt
   if (!canReadDefinitions(s, now) || s.definitionGeneration !== receipt.demand || !sameScope(receipt, now)) return undefined;
   const { kind } = receipt;
   const previous = s.definitions[kind];
-  const rows = out.ok ? { ...accepted(out.value), stale: previous.stale && receipt.hint !== s.detailHint }
+  // An answer the Thread has changed under ends its attempt only: the read queued by that change, or the next reader, settles it.
+  if (receipt.hint !== s.detailHint) return { state: { ...s, definitions: { ...s.definitions, [kind]: { ...previous, loading: false } } }, display: false };
+  const rows = out.ok ? accepted(out.value)
     : { ...previous, loading: false, stale: true, error: out.error.kind === "cancelled" ? previous.error : out.error };
   const definitionHints = out.ok ? { ...s.definitionHints, [kind]: receipt.hint } : s.definitionHints;
   return { state: { ...s, definitions: { ...s.definitions, [kind]: rows }, definitionHints }, display: out.ok };

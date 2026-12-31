@@ -18,6 +18,8 @@ pub enum Refusal {
     InvalidDigest,
     InvalidThread,
     Stale,
+    /// The request names a data directory this bridge does not serve.
+    OtherDirectory,
     Unavailable,
     Busy,
 }
@@ -79,15 +81,8 @@ pub struct Record {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Write {
-    Keep {
-        directory: String,
-        revision: String,
-        record: Record,
-    },
-    Reset {
-        directory: String,
-        revision: String,
-    },
+    Keep { revision: String, record: Record },
+    Reset { revision: String },
 }
 
 #[derive(Debug, Serialize)]

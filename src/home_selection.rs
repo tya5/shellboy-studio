@@ -13,7 +13,7 @@ use axum::{
     Json,
     body::to_bytes,
     extract::{Path as RoutePath, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
@@ -27,12 +27,8 @@ use std::{
 const FILE: &str = "home.json";
 // The compact Keep envelope is larger than Reset; the longest revision is SHA-256 hex.
 const MAX_REVISION_BYTES: usize = 64;
-// A data directory path as JSON: 4096 bytes, each at most doubled by an escape.
-const MAX_DIRECTORY_BYTES: usize = 8 * 1024;
-const MAX_WRITE_BYTES: usize = MAX_SELECTION_BYTES
-    + MAX_REVISION_BYTES
-    + MAX_DIRECTORY_BYTES
-    + br#"{"kind":"keep","directory":"","revision":"","record":}"#.len();
+const MAX_WRITE_BYTES: usize =
+    MAX_SELECTION_BYTES + MAX_REVISION_BYTES + br#"{"kind":"keep","revision":"","record":}"#.len();
 
 fn refused(reason: Refusal) -> Response {
     reply(
@@ -129,11 +125,24 @@ pub(crate) async fn file<O: Owner>(
         .unwrap_or_else(refused)
 }
 
+/// The page names the directory it was admitted to exactly as this bridge's hello did.
+fn admit_directory(data: &Path, uri: &Uri) -> Result<(), Refusal> {
+    let query = uri.query().unwrap_or_default();
+    let own = data.display().to_string();
+    url::form_urlencoded::parse(query.as_bytes())
+        .any(|(key, value)| key == "directory" && value == own)
+        .then_some(())
+        .ok_or(Refusal::OtherDirectory)
+}
+
 pub(crate) async fn get<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
+    uri: Uri,
 ) -> Response {
-    let permit = match studio_files::authorized_permit(&state, &headers, None) {
+    let permit = match studio_files::authorized_permit(&state, &headers, None)
+        .and_then(|permit| admit_directory(&state.config.data_dir, &uri).map(|()| permit))
+    {
         Ok(permit) => permit,
         Err(error) => return refused(error),
     };
@@ -159,6 +168,9 @@ pub(crate) async fn post<O: Owner>(state: AppState<O>, team: bool, request: Requ
         Ok(_) => {}
         Err(AdmissionRefusal::Unauthorized) => return refused(Refusal::Unauthorized),
         Err(AdmissionRefusal::Forbidden) => return refused(Refusal::Forbidden),
+    }
+    if let Err(error) = admit_directory(&state.config.data_dir, request.uri()) {
+        return refused(error);
     }
     let Ok(permit) = state.global.clone().try_acquire_owned() else {
         return refused(Refusal::Busy);
@@ -233,19 +245,8 @@ fn commit(
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
     let current = observe(data, &dir)?;
-    let (directory, seen) = match &write {
-        Write::Keep {
-            directory,
-            revision,
-            ..
-        }
-        | Write::Reset {
-            directory,
-            revision,
-        } => (directory, revision),
-    };
-    // The page names the directory as this bridge's hello does.
-    if *directory != data.display().to_string() || seen != &current.revision {
+    let (Write::Keep { revision: seen, .. } | Write::Reset { revision: seen }) = &write;
+    if seen != &current.revision {
         return Ok((false, current.describe()));
     }
     verification?;

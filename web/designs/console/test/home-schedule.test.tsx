@@ -69,8 +69,8 @@ it.each(["away", "other"] as const)("opens no sheet later when the person leaves
   await f.press("Check the roster");
   await f.shown(() => f.model.route.value.view === "conversation");
   expect(held).not.toHaveLength(0);
-  act(() => f.model.navigate(elsewhere[to]));
-  act(() => f.model.navigate({ view: "conversation", threadId: "t" }));
+  // Back at the same Thread before anything is drawn: another navigation, which asked for no sheet.
+  act(() => { f.model.navigate(elsewhere[to]); f.model.navigate({ view: "conversation", threadId: "t" }); });
   const opened = signalArrival(() => f.model.binding.value?.handle.detail.value.value);
   const answer = (call: CallFrame) => f.t.ok(call.id, details((call.args as { thread_id: string }).thread_id));
   held.forEach(answer);
@@ -79,6 +79,37 @@ it.each(["away", "other"] as const)("opens no sheet later when the person leaves
   await act(async () => {});
   expect(f.button("Check the roster")).toBeUndefined();
   expect(f.sheet()).toBeNull();
+});
+
+it("drops the request when the Thread fails to open: a normal open shows no sheet, another press does", async () => {
+  const f = await setup("header", "kept");
+  const detail = () => f.model.binding.value?.handle.detail.value;
+  const home = async () => { act(() => f.model.navigate({ view: "home" })); await f.shown(() => !!f.button("Check the roster")); };
+  const settles = async (go: () => unknown, settled: () => unknown) => {
+    const arrival = signalArrival(() => settled() || undefined);
+    try { await go(); await arrival.promise; } finally { arrival.dispose(); }
+    await act(async () => {});
+  };
+  const open = () => act(() => f.model.navigate({ view: "conversation", threadId: "t" }));
+  await f.shown(() => !!f.button("Check the roster"));
+  await settles(open, () => detail()?.value);
+  // What was read before stays held beside each failure.
+  const held = f.hold();
+  held.push = call => { queueMicrotask(() => f.t.ownerError(call.id, "storage", "The Thread could not be read")); return 0; };
+  await settles(() => f.t.push({ t: "changed", thread_ids: ["t"], list: false, config_changed: false }), () => detail()?.error);
+  const before = detail()!.error;
+  await home();
+  await settles(() => f.press("Check the roster"), () => { const error = detail()?.error; return error && error !== before; });
+  expect(f.sheet()).toBeNull();
+
+  held.push = call => { queueMicrotask(() => f.t.ok(call.id, details((call.args as { thread_id: string }).thread_id))); return 0; };
+  await home();
+  await settles(open, () => detail()?.value && !detail()!.error);
+  expect(f.sheet()).toBeNull();
+
+  await home();
+  await f.press("Check the roster");
+  await f.shown(() => !!f.sheet()?.textContent!.includes("python3 roster.py"));
 });
 
 it.each([["header", "kept"], ["band", "kept"], ["header", "trial"], ["band", "trial"]] as const)("shows the pressed schedule in the sheet (%s, %s)", async (placement, from) => {

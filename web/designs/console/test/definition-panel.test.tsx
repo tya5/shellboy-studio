@@ -34,7 +34,10 @@ it.each(["service", "schedule"] as const)("renders accepted %s facts without cal
     const first = issue();
     expect(status()).toBe(t("common.loading"));
     act(() => { observation.value = transitionObservation(observation.peek(), "invalidateReads"); });
+    // An answer from before that change says nothing about the list now.
     first({ ok: true, value: new Map() });
+    expect(root.textContent).not.toContain(t("panel.emptyList"));
+    issue()({ ok: true, value: new Map() });
     expect(root.textContent).toContain(t("panel.emptyList"));
     expect(status()).toBeUndefined();
     issue()({ ok: false, error: { kind: "cancelled", diagnosticText: "retired locally" } });

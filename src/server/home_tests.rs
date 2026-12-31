@@ -123,7 +123,7 @@ impl Server {
 async fn http(
     addr: SocketAddr,
     method: reqwest::Method,
-    path: &str,
+    path: impl AsRef<str>,
     host: &str,
     cookie: Option<&str>,
     body: Value,
@@ -132,7 +132,7 @@ async fn http(
         .no_proxy()
         .build()
         .unwrap()
-        .request(method, format!("http://{addr}{path}"))
+        .request(method, format!("http://{addr}{}", path.as_ref()))
         .header(header::HOST, host)
         .header(header::ORIGIN, format!("https://{host}"));
     let request = match cookie {
@@ -140,7 +140,7 @@ async fn http(
         None => request,
     };
     guard(
-        path,
+        path.as_ref(),
         request
             .header(header::CONTENT_TYPE, "application/json")
             .body(body.to_string())
@@ -181,8 +181,16 @@ async fn result(response: reqwest::Response) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
-fn keep(data: &Path, slug: &str, revision: &str, source: &str) -> Value {
-    json!({"kind":"keep", "directory":data.display().to_string(), "revision":revision,
+/// The Home choice as asked by a page admitted to `data`.
+fn selection(data: &Path) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("directory", &data.display().to_string())
+        .finish();
+    format!("/home-selection?{query}")
+}
+
+fn keep(slug: &str, revision: &str, source: &str) -> Value {
+    json!({"kind":"keep", "revision":revision,
         "record":{"version":1,"slug":slug,"digest":crate::studio_files::revision(source.as_bytes()),"source":source}})
 }
 
@@ -199,7 +207,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
         http(
             a.addr,
             reqwest::Method::POST,
-            "/home-selection",
+            selection(&root.0),
             &a_host,
             Some(&a_cookie),
             body,
@@ -209,15 +217,15 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
         http(
             b.addr,
             reqwest::Method::POST,
-            "/home-selection",
+            selection(&root.0),
             &b_host,
             Some(&b_cookie),
             body,
         )
     };
     let (one, two) = tokio::join!(
-        post_a(keep(&root.0, "a", "standard", SOURCE)),
-        post_b(keep(&root.0, "b", "standard", SOURCE))
+        post_a(keep("a", "standard", SOURCE)),
+        post_b(keep("b", "standard", SOURCE))
     );
     let (one_status, one) = result(one).await;
     let (two_status, two) = result(two).await;
@@ -229,7 +237,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     };
     assert!(matches!(loser["reason"].as_str(), Some("busy" | "stale")));
     assert_eq!(winner["record"]["source"], SOURCE);
-    let stale = result(post_b(json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":"standard"})).await).await;
+    let stale = result(post_b(json!({"kind":"reset", "revision":"standard"})).await).await;
     assert_eq!(
         stale,
         (
@@ -267,17 +275,12 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     assert_eq!(phone.status(), StatusCode::NO_CONTENT);
     let phone_cookie = cookie(&phone);
     let revision = winner["revision"].as_str().unwrap();
-    let mut scheduled = keep(
-        &root.0,
-        "phone",
-        revision,
-        &SOURCE.replace("usage", "schedule"),
-    );
+    let mut scheduled = keep("phone", revision, &SOURCE.replace("usage", "schedule"));
     scheduled["record"]["schedule_thread_id"] = json!("fixture-thread");
     let phone = http(
         b.addr,
         reqwest::Method::POST,
-        "/home-selection",
+        selection(&root.0),
         PHONE,
         Some(&phone_cookie),
         scheduled,
@@ -289,7 +292,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     let desktop = http(
         a.addr,
         reqwest::Method::GET,
-        "/home-selection",
+        selection(&root.0),
         &a_host,
         Some(&a_cookie),
         Value::Null,
@@ -297,7 +300,6 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     .await;
     assert_eq!(result(desktop).await, (StatusCode::OK, current.clone()));
     let mut unavailable = keep(
-        &root.0,
         "stale-phone",
         revision,
         &SOURCE.replace("usage", "schedule"),
@@ -325,7 +327,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
 async fn local_request(
     app: Router,
     method: axum::http::Method,
-    path: &str,
+    path: impl AsRef<str>,
     origin: &str,
     body: Value,
 ) -> (StatusCode, Value) {
@@ -333,7 +335,7 @@ async fn local_request(
         .oneshot(
             Request::builder()
                 .method(method)
-                .uri(path)
+                .uri(path.as_ref())
                 .header(header::HOST, "127.0.0.1:8751")
                 .header(header::ORIGIN, origin)
                 .body(Body::from(body.to_string()))
@@ -349,9 +351,13 @@ async fn local_request(
 }
 
 fn local(root: &Temp, team: bool) -> Router {
+    local_with(OwnerFixture, root, team)
+}
+
+fn local_with(owner: impl Owner, root: &Temp, team: bool) -> Router {
     bridge_router(
         Shared::new(
-            Arc::new(OwnerFixture),
+            Arc::new(owner),
             Hub::new(),
             Auth::disabled(),
             ServerConfig {
@@ -376,7 +382,7 @@ async fn home_http_broken_reset_and_server_refusals() {
         local_request(
             app.clone(),
             method,
-            "/home-selection",
+            selection(&root.0),
             "http://127.0.0.1:8751",
             body,
         )
@@ -386,7 +392,7 @@ async fn home_http_broken_reset_and_server_refusals() {
     let (status, broken) = local(Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(broken["kind"], "broken");
-    let reset = json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":broken["revision"]});
+    let reset = json!({"kind":"reset", "revision":broken["revision"]});
     fs::write(&file, b"changed broken JSON\n").unwrap();
     let (status, changed) = local(Method::GET, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
@@ -402,7 +408,7 @@ async fn home_http_broken_reset_and_server_refusals() {
     assert_eq!(
         local(
             Method::POST,
-            json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":changed["revision"]})
+            json!({"kind":"reset", "revision":changed["revision"]})
         )
         .await,
         (
@@ -411,29 +417,18 @@ async fn home_http_broken_reset_and_server_refusals() {
         )
     );
     assert!(!file.exists());
-    let mut record = keep(
-        &root.0,
-        "old",
-        "standard",
-        &SOURCE.replace("usage", "schedule"),
-    )["record"]
-        .take();
+    let mut record = keep("old", "standard", &SOURCE.replace("usage", "schedule"))["record"].take();
     record["schedule_thread_id"] = json!("");
     fs::write(&file, record.to_string()).unwrap();
     let (_, no_thread) = local(Method::GET, Value::Null).await;
     assert_eq!(no_thread["kind"], "broken");
-    let recover = json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":no_thread["revision"]});
+    let recover = json!({"kind":"reset", "revision":no_thread["revision"]});
     assert_eq!(local(Method::POST, recover).await.0, StatusCode::OK);
     assert!(!file.exists());
     fs::write(&file, original).unwrap();
     let too_new = local(
         Method::POST,
-        keep(
-            &root.0,
-            "kept",
-            broken["revision"].as_str().unwrap(),
-            SOURCE,
-        ),
+        keep("kept", broken["revision"].as_str().unwrap(), SOURCE),
     )
     .await;
     assert_eq!(too_new.0, StatusCode::OK);
@@ -447,8 +442,7 @@ async fn home_http_broken_reset_and_server_refusals() {
         local(Method::GET, Value::Null).await.1,
         json!({"kind":"broken","revision":"unreadable"})
     );
-    let reset =
-        json!({"kind":"reset", "directory":root.0.display().to_string(), "revision":"unreadable"});
+    let reset = json!({"kind":"reset", "revision":"unreadable"});
     assert_eq!(
         local(Method::POST, reset.clone()).await.1,
         json!({"kind":"standard","revision":"standard"})
@@ -470,12 +464,12 @@ async fn home_http_broken_reset_and_server_refusals() {
         assert!(fs::symlink_metadata(&file).is_err());
         assert_eq!(fs::read(target).unwrap(), b"not a selection");
     }
-    let blocked = keep(&root.0, "blocked", "standard", SOURCE);
+    let blocked = keep("blocked", "standard", SOURCE);
     assert_eq!(
         local_request(
             app,
             Method::POST,
-            "/home-selection",
+            selection(&root.0),
             "null",
             blocked.clone()
         )
@@ -487,7 +481,7 @@ async fn home_http_broken_reset_and_server_refusals() {
         local_request(
             self::local(&root, true),
             Method::POST,
-            "/home-selection",
+            selection(&root.0),
             "http://127.0.0.1:8751",
             blocked
         )
@@ -498,36 +492,52 @@ async fn home_http_broken_reset_and_server_refusals() {
     assert!(!file.exists());
 }
 
+struct UnaskedOwner;
+impl Owner for UnaskedOwner {
+    async fn call(
+        &self,
+        command: Command,
+        _: Option<String>,
+        _: Option<Origin>,
+    ) -> Result<OwnerReply<Value>, ApiError> {
+        panic!("another directory's request reached the Core: {command:?}")
+    }
+}
+
 #[tokio::test]
-async fn home_http_refuses_a_write_decided_for_another_directory() {
+async fn home_http_refuses_another_directory_before_core_or_file_work() {
     use axum::http::Method;
     let (first, root) = (Temp::new(), Temp::new());
-    let file = root.0.join("studio/home.json");
-    let post = |body| {
-        local_request(
-            local(&root, false),
-            Method::POST,
-            "/home-selection",
-            "http://127.0.0.1:8751",
-            body,
-        )
+    let studio = root.0.join("studio");
+    fs::remove_dir(&studio).unwrap();
+    let ask = |method, path: String, body| {
+        let app = local_with(UnaskedOwner, &root, false);
+        async move { local_request(app, method, path, "http://127.0.0.1:8751", body).await }
     };
-    let stale = |current: &Value| {
+    let mut scheduled = keep("first", "standard", &SOURCE.replace("usage", "schedule"));
+    scheduled["record"]["schedule_thread_id"] = json!("fixture-thread");
+    let reset = json!({"kind":"reset", "revision":"standard"});
+    let other = (
+        StatusCode::CONFLICT,
+        json!({"kind":"refused","reason":"other_directory"}),
+    );
+    for path in [selection(&first.0), "/home-selection".into()] {
+        assert_eq!(ask(Method::GET, path.clone(), Value::Null).await, other);
+        assert_eq!(
+            ask(Method::POST, path.clone(), scheduled.clone()).await,
+            other
+        );
+        assert_eq!(ask(Method::POST, path, reset.clone()).await, other);
+    }
+    assert!(!studio.exists());
+    let own = ask(Method::GET, selection(&root.0), Value::Null).await;
+    assert_eq!(
+        own,
         (
-            StatusCode::CONFLICT,
-            json!({"kind":"refused","reason":"stale","current":current}),
+            StatusCode::OK,
+            json!({"kind":"standard","revision":"standard"})
         )
-    };
-    let standard = json!({"kind":"standard","revision":"standard"});
-    let other = keep(&first.0, "first", "standard", SOURCE);
-    assert_eq!(post(other).await, stale(&standard));
-    assert!(!file.exists());
-    let (status, kept) = post(keep(&root.0, "second", "standard", SOURCE)).await;
-    assert_eq!(status, StatusCode::OK);
-    let bytes = fs::read(&file).unwrap();
-    let reset = json!({"kind":"reset", "directory":first.0.display().to_string(), "revision":kept["revision"]});
-    assert_eq!(post(reset).await, stale(&kept));
-    assert_eq!(fs::read(&file).unwrap(), bytes);
+    );
 }
 
 #[cfg(unix)]
@@ -542,23 +552,18 @@ async fn home_http_failure_before_rename_leaves_the_old_choice() {
         local_request(
             app.clone(),
             method,
-            "/home-selection",
+            selection(&root.0),
             "http://127.0.0.1:8751",
             body,
         )
     };
-    let (status, saved) = request(Method::POST, keep(&root.0, "first", "standard", SOURCE)).await;
+    let (status, saved) = request(Method::POST, keep("first", "standard", SOURCE)).await;
     assert_eq!(status, StatusCode::OK);
     let writable = fs::metadata(&studio).unwrap().permissions();
     fs::set_permissions(&studio, fs::Permissions::from_mode(0o500)).unwrap();
     let (failed, reason) = request(
         Method::POST,
-        keep(
-            &root.0,
-            "second",
-            saved["revision"].as_str().unwrap(),
-            SOURCE,
-        ),
+        keep("second", saved["revision"].as_str().unwrap(), SOURCE),
     )
     .await;
     fs::set_permissions(&studio, writable).unwrap();

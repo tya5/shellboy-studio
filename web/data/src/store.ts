@@ -2050,9 +2050,12 @@ export class ShellboyData {
       const off = cancel.add(() => lease.close());
       // Retire unfinished cache writes with the demand even if the wire call is still running.
       entry.observation.value = issued.state;
-      const out = await this.operations.definitions(kind, entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
+      // The answer tells of every change up to its sending; a later one queues its own read.
+      let { receipt } = issued;
+      const sent = () => { receipt = { ...receipt, hint: entry.observation.peek().detailHint }; onSent(); };
+      const out = await this.operations.definitions(kind, entry.context, { onSent: sent, cancel, retain: { scope: entry.id, lease } });
       off();
-      const settled = settleDefinition(entry.observation.peek(), issued.receipt, this.entryScope(entry, entry.definitionLeases), out);
+      const settled = settleDefinition(entry.observation.peek(), receipt, this.entryScope(entry, entry.definitionLeases), out);
       if (settled?.display) entry.display(kind, lease);
       else lease.close();
       if (settled) entry.observation.value = settled.state;
