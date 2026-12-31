@@ -94,7 +94,7 @@ Ask in a conversation for a Home that shows your waiting questions, today's sche
 
 ## Connect a model
 
-If there is no model connection, choose **Connect a model service**. Select your provider or proxy, verify the address and API format, and provide a key if required. An API key is separate from a Claude or ChatGPT subscription. Claude Code and Codex are connected under External agent. Supported presets can offer to use a key already in the Core's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same card or enter its exact ID. Testing writes nothing; only Save writes the connection. Then select **Save and use this connection** and **Go to Conversation**. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.
+If there is no model connection, choose **Connect a model service**. Select your provider or proxy, verify the address and API format, and provide a key if required. An API key is separate from a Claude or ChatGPT subscription. Claude Code and Codex are connected under External agent. Supported presets can offer to use a key already in the Core's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same card or enter its exact ID. Testing writes nothing; only Save writes the connection. Then select **Save and use this connection**. On the saved screen, choose **New thread** to open the composer when there are no Threads yet, or **Go to Conversation** if that is what the screen shows. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.
 
 ## Find Threads and read a conversation
 
@@ -488,7 +488,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 ### モデルの初期設定
 
-接続がなければ **モデルのサービスに接続** を選びます。サービスやプロキシを選び、接続先と API 形式を確認して、必要な場合はキーを入力します。APIキーは、ClaudeやChatGPTのサブスクリプションとは別のものです。Claude CodeとCodexは「外部エージェント」で接続します。一部のサービスでは Coreの環境にあるキーを使えます。**接続を確認** はモデル一覧の取得で、会話は送らず、キーが提供元で検証されたとは限りません。同じカードで一覧からモデルを選ぶか、正確な ID を入力します。接続の確認では書き込まず、保存時に接続を記録します。**保存してこの接続を使う**、**会話へ進む** の順に進みます。埋め込みは任意です。共有用の TOML がある場合は **設定を取り込む** を選べます。
+接続がなければ **モデルのサービスに接続** を選びます。サービスやプロキシを選び、接続先と API 形式を確認して、必要な場合はキーを入力します。APIキーは、ClaudeやChatGPTのサブスクリプションとは別のものです。Claude CodeとCodexは「外部エージェント」で接続します。一部のサービスでは Coreの環境にあるキーを使えます。**接続を確認** はモデル一覧の取得で、会話は送らず、キーが提供元で検証されたとは限りません。同じカードで一覧からモデルを選ぶか、正確な ID を入力します。接続の確認では書き込まず、保存時に接続を記録します。**保存してこの接続を使う** を選びます。保存後、スレッドがまだない場合は **新しいスレッド** で入力欄を開きます。**会話へ進む** が表示されている場合は、そちらを選びます。埋め込みは任意です。共有用の TOML がある場合は **設定を取り込む** を選べます。
 
 ### スレッド一覧と会話
 

@@ -1,7 +1,7 @@
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { returnFocusAfterCommit, visibleFocusTarget } from "../../focus";
 import { useId, useMemo, useRef } from "preact/hooks";
-import { rowsOf } from "../../../../../ui-core/src/threads";
+import { displayThreadTitle, rowsOf } from "../../../../../ui-core/src/threads";
 import { DELETE_SET_LIMIT } from "../../../../../data/src";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Tooltip } from "../Tooltip";
@@ -87,7 +87,7 @@ export function SidebarSelectionDialog({ selection }: Props) {
   return reviewing ? <ThreadDeleteDialog model={model} actions={actions} target={{
     threadIds: [...selected.keys()],
     session,
-    titleOf: id => shown?.get(id)?.summary.title ?? selected.get(id)?.title,
+    titleOf: id => displayThreadTitle(model.t.value, shown?.get(id)?.summary) ?? selected.get(id)?.title,
     claimClosedFailure: () => actions.deleteOutcome.claim(),
   }} getReturnFocusTarget={() => visibleFocusTarget(opener.current) ?? getHeading()}
     onClose={() => actions.reviewSelectedDelete(session, false)} /> : null;

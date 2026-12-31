@@ -1,9 +1,19 @@
+import type { Translate } from "./i18n";
 // Facts of one saved Thread row. No visual assumptions (row counts, colours).
 import { computed, type ReadonlySignal } from "@preact/signals-core";
 import type { ShellboyData, ThreadSummary } from "../../data/src";
 import { type ActivityStatus } from "../../data/src";
 import type { CountEvidence } from "./accepted-page";
 import { threadCategory, type StatusKey } from "./status";
+
+export function displayThreadTitle(t: Translate, row: Pick<ThreadSummary, "title" | "title_fallback"> | undefined): string | undefined {
+  switch (row?.title_fallback) {
+    case "not_sent": return t("threads.unsent");
+    case "untitled": return t("threads.untitled");
+    case "limited": return t("threads.titleLimited");
+    default: return row?.title;
+  }
+}
 
 /**
  * Per-Thread attention from the Thread's own summary (Studio issue 558, fact #1 and #3). The awaiting

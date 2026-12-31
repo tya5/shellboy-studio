@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "./threads";
 import { refusalWords } from "./refusal-words";
 import type { Translate as RefusalTranslate } from "./i18n";
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
@@ -55,7 +56,7 @@ export class LargeThreadReview {
       const rows = new Map<string, LargeThreadRow>();
       for (const item of state.value.items) {
         const disposition = dispositions.get(item.thread_id)?.kind;
-        if (disposition !== "missing") rows.set(item.thread_id, { thread_id: item.thread_id, title: item.title, archived: disposition === "archived" || !!item.archived_at });
+        if (disposition !== "missing") rows.set(item.thread_id, { thread_id: item.thread_id, title: displayThreadTitle(this.translate(), item) ?? item.title, archived: disposition === "archived" || !!item.archived_at });
       }
       return rows;
     });

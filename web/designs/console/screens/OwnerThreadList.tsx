@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { useComputed, useSignal } from "@preact/signals";
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRef } from "preact/hooks";
@@ -89,7 +90,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, h
     });
   };
   const failureId = `thread-tree-failure-${encodeURIComponent(node.occurrence)}`;
-  const group = node.expanded ? <div role="group" aria-label={presentation?.summary.title} aria-busy={node.busy || undefined}>
+  const group = node.expanded ? <div role="group" aria-label={displayThreadTitle(t, presentation?.summary)} aria-busy={node.busy || undefined}>
     {node.readRetryPosition && <Notice lane="tree" tone="bad" treeAction actions={<Button variant="retry" role="treeitem"
       aria-describedby={`${failureId}-read`} aria-level={node.depth + 2} aria-setsize={node.readRetryPosition.setsize} aria-posinset={node.readRetryPosition.posinset} tabIndex={-1}
       state={node.page?.readRetryBlocked ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : node.page?.readRetryBusy ? running(labels.loading) : undefined}
@@ -193,7 +194,7 @@ export function OwnerThreadList({ value }: { value: OwnerListValue }) {
     const live = presentation.summary, id = live.thread_id, unread = value.unread?.(live) ?? false;
     return <AppSidebarOccurrence key={node.occurrence} node={node} presentation={presentation} firstLoading={firstLoading} selected={value.selected} t={t} lang={lang}
       unread={unread} shellLeading={node.occurrence === value.leading} group={group} age={sidebarAge(pane.visible ? value.clock : undefined, live.updated_at)}
-      beforeLink={value.selection?.selecting ? <SidebarSelectionCheckbox selection={value.selection} id={id} title={live.title} archived={live.archived_at !== undefined} /> : undefined}
+      beforeLink={value.selection?.selecting ? <SidebarSelectionCheckbox selection={value.selection} id={id} title={displayThreadTitle(value.t, live) ?? id} archived={live.archived_at !== undefined} /> : undefined}
       onFold={open => tree?.fold(node.occurrence, open)} blockedBy={blockedBy}
       command={navigation.kind === "command" ? navigation.open : undefined}
       onSelect={navigation.kind === "route" ? navigation.after : undefined}

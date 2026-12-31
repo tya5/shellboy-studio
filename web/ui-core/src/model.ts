@@ -33,7 +33,7 @@ import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
 import type { UnreadPreferences } from "./prefs";
-import { firstSidebarThread, threadAncestry } from "./sidebar";
+import { canCreateFirstThread, firstSidebarThread, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendAtTail } from "./own-send-presentation";
@@ -63,7 +63,7 @@ import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
-import { projectThread, rowsOf, type ThreadPresentation } from "./threads"
+import { displayThreadTitle, projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
@@ -352,7 +352,7 @@ export class AppModel {
   }
 
   private threadTitle(row: ThreadPresentation | undefined, detail: ThreadDetails | undefined) {
-    return row?.summary.title ?? detail?.title;
+    return displayThreadTitle(this.t.value, row?.summary ?? detail);
   }
 
   appScreen(narrow: boolean): AppScreen {
@@ -1995,12 +1995,14 @@ export class AppModel {
     return result;
   }
 
-  async createThread(): Promise<void> {
+  canCreateFirstThread(): boolean { return canCreateFirstThread(this.source); }
+
+  async createThread(stillHere = () => true): Promise<void> {
     const cwd = this.details.value?.cwd;
     const claim = this.claimReport();
     const out = await this.ops.threadCreate(cwd !== undefined ? { cwd } : {});
     claim.settle(this.failure("thread.create", out));
-    if (out.ok) this.openThread(out.value.thread_id);
+    if (out.ok && stillHere()) this.openThread(out.value.thread_id);
   }
 
   private claimReport(): FeedbackClaim { return this.bandFeedback.peek().claim(); }
