@@ -88,9 +88,11 @@ Context commands are experimental. The **Context commands** group is also under 
 
 ## Try and keep a Home
 
-Ask in a conversation for a Home that shows your waiting questions, today's schedule for that Thread, or today's conversation usage. Use the action under the saved answer to try it in the conversation; your composer stays available. **Back to conversation** leaves the trial without saving it.
+Ask in a conversation for a Home. A Home shows the sections you ask for: **Waiting for your reply**, **Today’s schedule** for that Thread, or **Today’s usage**; open Apps from **Apps** (**More → Apps** on a phone).
 
-**Keep as Home** saves the version you tried. Home appears in navigation and opens on a bare launch of this Studio, including on a paired phone. An explicit address, Back, or a notification takes precedence. To remove the saved choice, use **Restore default** in **Settings → Home**. This does not remove the proposal.
+1. Select **Try Home** under the saved answer. The composer stays available. **Back to conversation** leaves the trial without saving it.
+2. Select **Keep as Home** to save the version you tried. **Home** appears in navigation and opens when you launch Studio without a specific address, including on a paired phone. An explicit address, Back, or a notification takes precedence.
+3. To restore the default on desktop, open **Settings → Home** and select **Restore default**. On a phone, tap **More → Settings**, then tap **Show sections**, the icon below the Thread list icon on the left. Choose **Home** in the sections list and tap **Restore default**. **Home** at the bottom opens Home itself, not its setting. Restoring the default does not remove the proposal.
 
 ## Connect a model
 
@@ -485,6 +487,14 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 **スレッドパネル > 作業** を開きます。**実行中** に現在の作業と送信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**前面** は Turn がシェルを待つ状態、**裏** は独立して実行する状態です。**スレッド** にある **スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**作業** タブを選びます。行を開くと実行時刻、コマンド、**作業フォルダ**、直近の出力を確認でき、**作業** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
 
 コンテキストコマンドは実験的な機能です。**スレッド** に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。読み込みが完了していない場合、項目が表示されなくても保存済みのコマンドがないとは限りません。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
+
+### ホームを試して保存する
+
+会話でホームの作成を頼みます。ホームには、頼んだ項目が表示されます。項目は **未回答の質問**、そのスレッドの **今日の予定**、**今日の使用量** です。アプリは **アプリ**（スマートフォンでは **その他 → アプリ**）から開きます。
+
+1. 保存された回答の下にある **ホームを試す** を選びます。入力欄はそのまま使えます。保存せずに試用を終えるには **会話に戻る** を選びます。
+2. **ホームにする** を選ぶと、試したホームが保存されます。メニューに **ホーム** が加わります。画面を指定せずに Studio を起動すると、ペアリングしたスマートフォンでもホームが開きます。画面を指定したアドレス、ブラウザーの戻る操作、通知から開く画面が優先されます。
+3. パソコンでは **設定 → ホーム** を開き、**既定に戻す** を選びます。スマートフォンでは **その他 → 設定** を開きます。左のスレッド一覧アイコンの下にある **セクションを開く** を押します。セクションの一覧で **ホーム** を選び、**既定に戻す** を押します。画面下の **ホーム** はホームを開くボタンで、設定は開きません。既定に戻しても、試したホームの提案は消えません。
 
 ### モデルの初期設定
 
