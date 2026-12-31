@@ -124,6 +124,8 @@ shellboy service add --thread "$SHELLBOY_THREAD_ID" --name tracker --cwd ./track
 
 The service listens on loopback, chooses a free port and authenticates requests with its per-start token. Core provides a private runtime endpoint file through `SHELLBOY_SERVICE_ENDPOINT_FILE`; the service writes its `{port, token}` there. Core keeps that endpoint scoped to the named service and removes it when the service stops, is disabled or removed. Studio asks Core for the endpoint of the named service belonging to this app's Thread, and forwards the call with its token. Neither the service endpoint nor its token is placed in the artifact folder or exposed to the page.
 
+Read the whole POST request body before answering, even if the handler does not use it. Send a `Content-Length` header with the exact number of bytes in the response body. Closing a connection with an unread request body can reset it. Studio does not retry a POST.
+
 Hidden files and folders (names starting with `.`, such as `.env` and `.git`) are never served to the page. Keep credentials out of the artifact folder: read them from the service's environment or a file the person put elsewhere. The service's output stays in Core (`shellboy shell read`), and it can use `shellboy message ask` and waits. Periodic work uses `shellboy schedule`.
 
 ## Redistributing an app
@@ -272,10 +274,13 @@ def loop():
 wake = threading.Event()
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if len(self.rfile.read(size)) != size:
+            return
         if self.headers.get("Authorization") != "Bearer " + token:
-            self.send_response(401); self.end_headers(); return
+            self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path not in ("/issues", "/refresh"):
-            self.send_response(404); self.end_headers(); return
+            self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
         try:
             with lock:
                 if self.path == "/refresh":
@@ -286,7 +291,7 @@ class H(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             code, body = 502, {"ok": False, "error": str(e)}
         out = json.dumps(body).encode()
-        self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(out)
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
 with open(os.environ["SHELLBOY_SERVICE_ENDPOINT_FILE"], "w", encoding="utf-8") as f:
     json.dump({"port": srv.server_port, "token": token}, f)
