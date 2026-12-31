@@ -146,11 +146,14 @@ pub(crate) async fn get<O: Owner>(
     } else {
         Err(Refusal::Unauthorized)
     };
-    let permit =
-        match admitted.and_then(|()| studio_files::authorized_permit(&state, &headers, None)) {
-            Ok(permit) => permit,
-            Err(error) => return refused(error),
-        };
+    let permit = match admitted {
+        Ok(()) => studio_files::authorized_permit(&state, &headers, None).await,
+        Err(error) => Err(error),
+    };
+    let permit = match permit {
+        Ok(permit) => permit,
+        Err(error) => return refused(error),
+    };
     let data = state.config.data_dir.clone();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;

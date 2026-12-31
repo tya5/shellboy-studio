@@ -44,7 +44,9 @@ Refusals are JSON `{ "kind": "refused", "reason": "…" }`: `unauthorized`
 (401), `forbidden` (403, including Team writes), `invalid_slug` (400),
 `missing` (404), `too_large` (413), `invalid_format`, `invalid_digest`, and
 `invalid_thread` (422), `stale` (409, includes `current`), `other_directory` (409), `unavailable` and
-`busy` (503). Write admission uses existing Studio authorization/origin checks;
+`busy` (503), `timed_out` (504). A read of the choice or of an offer is a page's own load: it waits
+for a shared permit like a layout file (`studio_files::authorized_permit`, `page_reads`) and answers
+`timed_out` after that wait. Write admission uses existing Studio authorization/origin checks;
 paired phones use ordinary authentication. No page-context or Referer check.
 
 Keep/Reset compare and commit under one lock shared by bridge processes using

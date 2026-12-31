@@ -22,6 +22,8 @@ pub enum Refusal {
     OtherDirectory,
     Unavailable,
     Busy,
+    /// A page's own load waited its whole time for a shared permit.
+    TimedOut,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]

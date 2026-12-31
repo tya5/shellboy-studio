@@ -34,7 +34,7 @@ pub(crate) async fn list<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Response {
-    let permit = match authorized_permit(&state, &headers, None) {
+    let permit = match authorized_permit(&state, &headers, None).await {
         Ok(permit) => permit,
         Err(error) => return status(error).into_response(),
     };

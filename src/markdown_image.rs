@@ -322,15 +322,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn files_a_page_loads_while_every_permit_is_taken_all_arrive() {
+    async fn images_a_page_loads_while_every_permit_is_taken_all_arrive() {
         use futures_util::{FutureExt, future::join_all};
         use tower::ServiceExt;
         let root = crate::startup_attempt::ProgressTestDir::new();
         let state = selected_state(root.path());
-        let layouts = root.path().join("studio/layouts");
-        std::fs::create_dir_all(&layouts).unwrap();
-        std::fs::write(layouts.join("ten.json"), "{}").unwrap();
-        let mut urls = vec!["/layout-files".to_owned(), "/layout-files/ten".to_owned()];
+        let mut urls = Vec::new();
         for i in 0..10 {
             let file = root.path().join(format!("chart-{i}.png"));
             std::fs::write(&file, PNG).unwrap();
