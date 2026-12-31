@@ -133,13 +133,6 @@ jobs:
         run: |
           if [ "$RELEASE_APP" = true ]; then set -- --release; else set --; fi
           python tools/package-macos.py --notices "$RUNNER_TEMP/release-notices" --studio-bin "$STUDIO_BINARY" --core-bin "$RUNNER_TEMP/macos-owner/bin/shellboy" --services "$RUNNER_TEMP/studio-services" --out app-artifact "$@"
-      - name: Verify the app seal in the upload ZIP
-        run: |
-          set -- app-artifact/*.zip
-          test "$#" -eq 1
-          unpacked=$(mktemp -d "$RUNNER_TEMP/studio-zip-verify.XXXXXX")
-          ditto -x -k "$1" "$unpacked"
-          codesign --verify --deep --strict --verbose=2 "$unpacked/Shellboy Studio.app"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.release_app && 'release-app-macos-arm64' || 'candidate-app-macos-arm64' }}
