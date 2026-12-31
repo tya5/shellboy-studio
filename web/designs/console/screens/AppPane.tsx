@@ -23,7 +23,6 @@ export function appTab(model: AppModel, id: string): DocumentTab {
 }
 
 /** An App's entries in its tab menu: its Thread when that is archived or deleted, its errors, Reload or Reopen, and its own window. */
-// The errors' state row: their count, and the last one as its reason.
 export function appTabEntries(model: AppModel, id: string): MenuEntry[] {
   const t = model.t.value, apps = model.apps, tab = openApp(model, id);
   if (!tab) return [];
@@ -32,6 +31,7 @@ export function appTabEntries(model: AppModel, id: string): MenuEntry[] {
     ...(thread && tab.threadState === "archived" ? [{ key: "app-thread", icon: "nav.conversation" as const, label: t("apps.boundArchived", { title }),
       onSelect: () => model.navigate({ view: "conversation", threadId: thread }) }] : []),
     ...(tab.threadState === "missing" ? [{ key: "app-thread", icon: "nav.conversation" as const, label: t("apps.boundMissing", { title }), disabled: true, disabledReason: t("apps.threadMissing") }] : []),
+    // The errors' state row: their count, and the last one as its reason.
     ...(tab.errors.length ? [{ key: "app-errors", icon: "status.error" as const, label: t("apps.errors", { n: tab.errors.length }), disabled: true, disabledReason: tab.errors.at(-1)!.message },
       ...(thread && tab.threadState === "ok" ? [{ key: "app-send", icon: "composer.send" as const, label: t("apps.sendErrors"), disabled: tab.send.kind === "sending", disabledReason: t("activity.actionPending"), onSelect: () => void apps.sendErrors(tab.name, tab.query) }] : []),
       { key: "app-clear", icon: "action.delete" as const, label: t("apps.dismissErrors"), onSelect: () => apps.dismissErrors(tab.name, tab.query) }] : []),
@@ -47,16 +47,17 @@ export function AppPane({ model, id, paneId, geometry, activate, tabStrip, tabPa
   const tab = openApp(model, id);
   // The fixed slot: the result of the person's own Reload or Send, until they dismiss it.
   const result = tab && (tab.launchRefusal?.message ?? (tab.send.kind === "failed" ? tab.send.message : tab.send.kind === "sent" ? t("apps.sent") : undefined));
-  // An address is asked, live or refused; only its own launch speaks for it.
+  // An address is live, asked or refused by its own launch, or neither: the one launch is another's, and Open asks again.
   const { appName, appQuery } = documentRoute(id), launch = model.apps.launch.value;
-  const refused = !tab && launch && launch.name === appName && launch.query === appQuery ? launch.refused : undefined;
+  const mine = !tab && !!launch && launch.name === appName && launch.query === appQuery;
   return <div id={paneId} class="convo" style={geometry} onPointerDownCapture={activate} onFocusCapture={activate}>
     {tabStrip}
     <DocumentTabPanel {...tabPanel} owns={tab && appFrameId(tab.id)}>
       {result && <Notice tone={tab.send.kind === "sent" ? undefined : "bad"} actions={<IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => model.apps.dismissResult(tab.id)} />}>{result}</Notice>}
-      {tab ? <AppFrameSlot key={tab.id} id={tab.id} /> : refused === undefined ? <LoadingRows label={t("common.loading")} />
-        : <Notice tone="bad" actions={<><Button variant="retry" onClick={() => model.apps.retryLaunch()}>{t("action.retry")}</Button>
-          <Button variant="ghost" onClick={() => model.closeDocument(id)}>{t("convo.closeTab")}</Button></>}>{refused}</Notice>}
+      {tab ? <AppFrameSlot key={tab.id} id={tab.id} /> : mine && launch.refused === undefined ? <LoadingRows label={t("common.loading")} />
+        : <Notice tone={mine ? "bad" : undefined} actions={<>{mine ? <Button variant="retry" onClick={() => model.apps.retryLaunch()}>{t("action.retry")}</Button>
+          : <Button variant="primary" onClick={() => model.navigate(documentRoute(id))}>{t("apps.open")}</Button>}
+          <Button variant="ghost" onClick={() => model.closeDocument(id)}>{t("convo.closeTab")}</Button></>}>{mine ? launch.refused : null}</Notice>}
     </DocumentTabPanel>
   </div>;
 }

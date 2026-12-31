@@ -63,7 +63,7 @@ it("opens an App by its address as a tab beside its Thread, shows it through a s
   }
 });
 
-it("says in its pane why an address was refused, asks the same again on Retry, and closes its tab", async () => {
+it("says in its pane why an address was refused, asks the same again on Retry, and offers Open once another App has the launch", async () => {
   let refuse = true;
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true, configure(db) {
     db.threads = { lead: summary("lead", { title: "Attendance" }) };
@@ -84,9 +84,14 @@ it("says in its pane why an address was refused, asks the same again on Retry, a
     await when(() => !!root.querySelector("[data-conversation-composer]"), () => render(<App context={context} />, root));
     await when(() => !!button("Retry") && !!button("Close tab"), () => f.model.applyRoute(parseRoute("#/apps/board?note=one")));
     expect(root.ownerDocument.querySelector("dialog[open]")).toBeNull();
+    const asked = f.t.calls("apps.open").length;
+    await when(() => f.t.calls("apps.open").length > asked && !!button("Retry"), () => button("Retry")!.click());
+    // Another App started in the next pane takes the one launch: the refused pane offers Open, which asks again.
+    act(() => { f.model.conversationTabAct({ kind: "right", id: "lead" }); });
     refuse = false;
-    await when(() => !!root.querySelector(".app-frames iframe:not(.off)"), () => button("Retry")!.click());
-    expect(f.t.calls("apps.open")).toHaveLength(2);
+    await when(() => !!root.querySelector(".app-frames iframe:not(.off)") && !!button("Open"), () => f.model.applyRoute(parseRoute("#/apps/second?")));
+    expect(button("Close tab")).toBeTruthy();
+    await when(() => root.querySelectorAll(".app-frames iframe:not(.off)").length === 2, () => button("Open")!.click());
   } finally {
     act(() => render(null, root));
     root.remove();
