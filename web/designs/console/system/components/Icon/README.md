@@ -51,7 +51,7 @@ The module-private glyph registry pairs each factory with the artwork’s left i
 | `nav.settings` | Navigate to Settings from the More menu. | Lucide `settings` (`icons/settings.svg`) |
 | `nav.openThreadList` | Open the phone Thread-list drawer. | Lucide `menu` (`icons/menu.svg`) |
 | `nav.more` | Open the phone More navigation menu. | Lucide `menu` (`icons/menu.svg`) |
-| `panel.back` | Return from panel detail to its tab list. | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
+| `panel.back` | Return to the screen before: from panel detail to its tab list, from a phone's Branches comparison, from an App's page on a phone. | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
 | `panel.work` | Open conversation activity. | Lucide `squareTerminal` (`icons/square-terminal.svg`) |
 | `panel.reply_needed` | Identify a request this Thread should answer. | Lucide `inbox` (`icons/reply.svg`) |
 | `panel.awaiting_reply` | Identify a request awaiting another recipient. | Lucide `send` (`icons/hourglass.svg`) |
