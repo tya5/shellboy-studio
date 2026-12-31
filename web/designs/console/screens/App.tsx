@@ -11,7 +11,7 @@ import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
 import { AppFrame, AppSidebar, AppSidebarTools, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
-import { OverlayHost } from "../system/components/OverlayHost";
+import { hasKeyboardLayer, OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
 import { type ComponentProps, type ComponentType, type RefObject } from "preact";
@@ -183,7 +183,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isImeKeydown(e)
-        || document.querySelector('dialog:modal, dialog[open][aria-modal="true"], [role="dialog"][aria-modal="true"]:not(dialog):not([hidden])')) return;
+        || hasKeyboardLayer(document)) return;
       const target = e.target instanceof Element ? e.target : document.activeElement;
       if (target?.closest('input,textarea,select,[role="textbox"]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;

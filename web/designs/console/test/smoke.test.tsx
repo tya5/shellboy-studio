@@ -1122,6 +1122,44 @@ describe("Frame", () => {
     await act(async () => { await settle(t, db); });
     expect(text(el)).toContain(model.t.value("inbox.emptyTitle"));
   });
+  it("leaves Settings only on the second Escape when quick Settings is open", async () => {
+    const { model, data } = await fixtureModel({ route: "settings", threadId: "lead" });
+    const url = location.href;
+    history.replaceState(null, "", "#/settings/general");
+    const page = draw(model);
+    try {
+      const toggle = page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!;
+      act(() => toggle.click());
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      const press = () => act(() => toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+      press();
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(location.hash).toBe("#/settings/general");
+      press();
+      expect(location.hash).toBe("#/conversation/lead");
+    } finally { history.replaceState(null, "", url); model.dispose(); data.stop(); }
+  });
+
+  it("blocks page shortcuts until the filter menu closes", async () => {
+    const { model, data } = await fixtureModel({ route: "settings", threadId: "lead" });
+    const page = draw(model);
+    try {
+      const trigger = page.querySelector<HTMLButtonElement>(".filter-menu-trigger")!;
+      act(() => trigger.click());
+      const menu = page.querySelector<HTMLElement>('[role="menu"]')!;
+      expect(menu).not.toBeNull();
+      const goInbox = (target: HTMLElement) => act(() => target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true })));
+      const crumb = () => page.querySelector(".main > .top .crumb")?.textContent;
+      goInbox(menu);
+      expect(crumb()).toBe(model.t.value("view.settings"));
+      expect(page.querySelector('[role="menu"]')).not.toBeNull();
+      act(() => menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+      expect(page.querySelector('[role="menu"]')).toBeNull();
+      goInbox(trigger);
+      expect(crumb()).toBe(model.t.value("view.inbox"));
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("settings closes on Escape and on a press outside, and stays open for a press inside", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead" });
     const el = draw(model);

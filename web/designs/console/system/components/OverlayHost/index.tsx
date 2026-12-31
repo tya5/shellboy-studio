@@ -9,6 +9,13 @@ import "./style.css";
 type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElement | null };
 const modalSelector = 'dialog[data-overlay-modal][open]';
 
+const keyboardLayerSelector = 'dialog[open], [role="dialog"][aria-modal="true"]:not(dialog):not([hidden]), [data-keyboard-layer]';
+
+/** Page keys are suspended by an open layer, even when its focus target disappears. */
+export function hasKeyboardLayer(document: Document, except?: Element | null): boolean {
+  return Array.from(document.querySelectorAll(keyboardLayerSelector)).some(layer => layer !== except);
+}
+
 function createOwner() {
   type Layer = Child & { scope: Element | null };
   const layers: Layer[] = [];

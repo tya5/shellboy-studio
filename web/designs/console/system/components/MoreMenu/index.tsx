@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { isImeKeydown } from "../../../../../ui-core/src";
 import { Icon, type IconRole } from "../Icon";
 
 /** The last phone tab: views that don't earn a tab of their own. */
@@ -13,7 +14,8 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
+      event.preventDefault();
       setOpen(false);
       trigger.current?.focus();
     };
@@ -25,7 +27,7 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
     };
   }, [open]);
   return (
-    <div class="more-tab" ref={root} onFocusOut={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) setOpen(false); }}>
+    <div class="more-tab" data-keyboard-layer={open || undefined} ref={root} onFocusOut={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) setOpen(false); }}>
       <button ref={trigger} type="button" class="nav-item" aria-controls={panelId} aria-expanded={open} aria-current={items.some((item) => item.current) ? "page" : undefined} onClick={() => setOpen(!open)}>
         <Icon role="nav.more" />
         {label}

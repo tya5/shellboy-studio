@@ -1,3 +1,4 @@
+import { hasKeyboardLayer } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
 import { DetailActionMenu } from "../DetailActionMenu";
 import { MenuSurface, type MenuEntry } from "../Menu";
@@ -10,7 +11,7 @@ import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 export type DocumentTab = { id: string; name: string; description?: string; mark?: "running" | "awaiting" | "error"; deleted?: boolean };
 
 const modifiedKey = (event: JSX.TargetedKeyboardEvent<HTMLElement>) =>
-  event.isComposing || event.keyCode === 229 || document.activeElement?.closest("[data-overlay-root], [data-overlay-slot], dialog[open]") != null || event.altKey || event.ctrlKey || event.metaKey;
+  event.isComposing || event.keyCode === 229 || hasKeyboardLayer(document) || event.altKey || event.ctrlKey || event.metaKey;
 
 function Face({ tab, current, panel, identify, select, close, end, dragging }: { dragging: boolean; tab: DocumentTab; current: boolean; panel: string;
   identify: (id: string) => string; select(id: string): void; close(id: string): void; end?: ComponentChildren }) {

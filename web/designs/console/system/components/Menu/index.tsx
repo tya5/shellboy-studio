@@ -1,3 +1,4 @@
+import { isImeKeydown } from "../../../../../ui-core/src";
 import { focusByPrefix } from "../../typeahead";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { ComponentChildren, ComponentProps } from "preact";
@@ -79,6 +80,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
       const index = items().indexOf(node);
       focused.current = index < 0 ? undefined : { node, index };
     }} onKeyDown={(event) => {
+      if (event.defaultPrevented || isImeKeydown(event)) return;
       if (event.key === "Tab" && tabExit) {
         const next = tabExit(event.shiftKey);
         if (next) {
@@ -93,7 +95,10 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
       else if (event.key === "Home" || event.key === "PageUp") { event.preventDefault(); items()[0]?.focus(); }
       else if (event.key === "End" || event.key === "PageDown") { event.preventDefault(); items().at(-1)?.focus(); }
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); (document.activeElement as HTMLElement)?.click(); }
-      else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) typeTo(event.key);
+      else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        typeTo(event.key);
+      }
     }}>
       {available.map(entry => {
         if (isSeparator(entry)) return <div key={entry.key} class="menu-separator" role="separator" />;
