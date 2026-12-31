@@ -14,13 +14,15 @@ it("mounts Markdown and parses each stable live block once", async () => {
   const base = createRenderer();
   const renderer = () => (text: string) => { parsed.push(text); return base(text); };
   try {
+    await act(async () => render(<Markdown {...props} text={"First paragraph"} live renderer={renderer} />, host));
+    const first = host.querySelector("p");
     await act(async () => render(<Markdown {...props} text={"First paragraph\n\nSecond"} live renderer={renderer} />, host));
     expect(parsed).toEqual(["First paragraph", "Second"]);
+    expect(host.querySelector("p")).toBe(first);
     await act(async () => render(<Markdown {...props} text={"First paragraph\n\nSecond grows"} live renderer={renderer} />, host));
     expect(parsed).toEqual(["First paragraph", "Second", "Second grows"]);
     await act(async () => render(<Markdown {...props} text={"First paragraph\n\nSecond grows\n\nThird"} live renderer={renderer} />, host));
-    expect(parsed).toEqual(["First paragraph", "Second", "Second grows", "Second grows", "Third"]);
-    expect(parsed.filter(text => text === "First paragraph")).toHaveLength(1);
+    expect(parsed).toEqual(["First paragraph", "Second", "Second grows", "Third"]);
   } finally { render(null, host); }
 });
 
@@ -43,7 +45,7 @@ it("does not commit an uncertain paragraph, list, or reference block while strea
   expect(splitStableMarkdown("paragraph\n\n    continuation").stable).toEqual([]);
   expect(splitStableMarkdown("[guide]: https://example.test\n\nUse [guide]").stable).toEqual([]);
   expect(splitStableMarkdown("- one\n\n- two\n\nplain tail").stable).toEqual([]);
-  expect(splitStableMarkdown("plain one\n\nplain two\n\nopen").stable).toEqual(["plain one", "plain two"]);
+  expect(splitStableMarkdown("plain one\n\nplain two\n\nopen").stable).toEqual([{ start: 0, text: "plain one" }, { start: 2, text: "plain two" }]);
 });
 
 

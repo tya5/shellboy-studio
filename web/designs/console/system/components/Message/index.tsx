@@ -16,8 +16,10 @@ type Create = typeof createRenderer;
 type OfferAction = (offer: HomeOffer) => ComponentChildren;
 export const MessageExternalImages = createContext(true);
 
-export function splitStableMarkdown(text: string): { stable: string[]; tail: string } {
-  const stable: string[] = [];
+/** A block is where it starts in the message (its first line): appended text never moves it (Studio issue 749). */
+export type MarkdownSpan = { start: number; text: string };
+export function splitStableMarkdown(text: string): { stable: MarkdownSpan[]; tail: MarkdownSpan } {
+  const stable: MarkdownSpan[] = [];
   const lines = text.split("\n");
   let start = 0;
   let fence: string | undefined;
@@ -31,9 +33,9 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
     const unsafe = /^(?: {4}|\t|\s*(?:[-+*]\s|\d+[.)]\s)|\s*\[[^\]]+\]:)/m.test(block)
       || /\[[^\]]+\](?:\[[^\]]*\])?/.test(block)
       || (next !== undefined && /^(?: {4}|\t|\s*(?:[-+*]\s|\d+[.)]\s)|\s*\[[^\]]+\]:)/.test(next));
-    if (block && !unsafe) { stable.push(block); start = i + 1; }
+    if (block && !unsafe) { stable.push({ start, text: block }); start = i + 1; }
   }
-  return { stable, tail: lines.slice(start).join("\n") };
+  return { stable, tail: { start, text: lines.slice(start).join("\n") } };
 }
 
 type AppLinkRenderer = (destination: string, children: ComponentChildren) => ComponentChild;
@@ -151,11 +153,10 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   // One rendering of a message body (Studio 579): the renderer is part of this module, so the first
   // committed frame is final. A lazily loaded renderer made every row reflow once after load.
   const create = renderer ?? createRenderer;
-  const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: text }, [live, text]);
+  const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: { start: 0, text } }, [live, text]);
   const viewer = useContext(ImageViewerHost);
-  const occurrences = new Map<string, number>();
-  const keyed = (block: string) => { const occurrence = occurrences.get(block) ?? 0; occurrences.set(block, occurrence + 1); return `markdown:${block}:${occurrence}`; };
-  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} offerAction={!live ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
+  // Keyed by place, never by text: a growing block, and what a person holds in it (a press, focus, a selection), stays.
+  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{[...blocks.stable, blocks.tail].map(block => block.text ? <MarkdownBlock key={`markdown:${block.start}`} text={block.text} offerAction={!live && block === blocks.tail ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null)}</div>;
 }
 
 export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, offerAction, children }: { offerAction?: OfferAction; reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
