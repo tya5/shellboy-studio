@@ -1,11 +1,9 @@
 import { HOME_DIGEST, HOME_SLUG } from "../ui-core/src/home-choice";
-import { MAX_KEYS_BYTES, parseKeptKeys } from "../ui-core/src/kept-keys";
+import { MAX_KEYS_BYTES, parseKeptKeys, type KeysRecord, type KeysWrite } from "../ui-core/src/kept-keys";
 import { BodyTooLarge, boundedBody, decode, responseRefusal } from "./home-client";
 
 const LIMIT = 32 * 1024;
 const RESPONSE_LIMIT = LIMIT + 64 + '{"kind":"refused","reason":"stale","current":{"kind":"kept","revision":"","record":}}'.length;
-type Record = { version: 1; slug: string; digest: string; source: string };
-type Write = { kind: "keep"; revision: string; record: Record } | { kind: "reset"; revision: string };
 const object = (v: unknown): v is { [key: string]: unknown } => v !== null && typeof v === "object" && !Array.isArray(v);
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 const validRevision = (v: unknown): v is string => typeof v === "string" && HOME_DIGEST.test(v);
@@ -17,11 +15,13 @@ function choice(value: unknown) {
   if (kind === "broken" && (revision === "unreadable" || validRevision(revision)) &&
     (reason === "too_large" || reason === "version" || reason === "malformed" || reason === "not_a_file")) return { kind, revision, reason } as const;
   if (kind !== "kept" || !validRevision(revision) || !object(record)) return;
-  const { version, slug, digest, source } = record;
-  if (version !== 1 || typeof slug !== "string" || !HOME_SLUG.test(slug) || !validRevision(digest) || typeof source !== "string" || Object.keys(record).length !== 4) return;
+  const { version, slug, digest, source, label, thread_id } = record;
+  if (version !== 1 || typeof slug !== "string" || !HOME_SLUG.test(slug) || !validRevision(digest) || typeof source !== "string" || Object.keys(record).some(key => !["version", "slug", "digest", "source", "label", "thread_id"].includes(key))) return;
+  if (label !== undefined && (typeof label !== "string" || !label || [...label].length > 64) ||
+    thread_id !== undefined && (typeof thread_id !== "string" || !thread_id || new TextEncoder().encode(thread_id).length > 256)) return;
   const validation = parseKeptKeys(source);
   if (!validation.ok) return { kind: "broken", revision, validation } as const;
-  return { kind, revision, record: { version, slug, digest, source } satisfies Record, rows: validation.rows } as const;
+  return { kind, revision, record: { version, slug, digest, source, ...(label === undefined ? {} : { label }), ...(thread_id === undefined ? {} : { thread_id }) } satisfies KeysRecord, rows: validation.rows } as const;
 }
 
 export function createKeysClient(fetcher: typeof fetch = fetch) {
@@ -44,7 +44,7 @@ export function createKeysClient(fetcher: typeof fetch = fetch) {
         let source: string;
         try { source = decode(bytes); } catch { return refused("invalid_format"); }
         const validation = parseKeptKeys(source);
-        return validation.ok ? { kind: "proposal", record: { version: 1, slug, digest, source } satisfies Record, rows: validation.rows } as const
+        return validation.ok ? { kind: "proposal", record: { version: 1, slug, digest, source } satisfies KeysRecord, rows: validation.rows } as const
           : { kind: "invalid", validation } as const;
       } catch (error) { return refused(error instanceof BodyTooLarge ? "too_large" : "unavailable"); }
     },
@@ -55,7 +55,7 @@ export function createKeysClient(fetcher: typeof fetch = fetch) {
         return response.ok ? choice(value) ?? refused("invalid_format") : responseRefusal(value, response.status) ?? refused("unavailable");
       } catch { return refused("unavailable"); }
     },
-    async write(directory: string, write: Write, signal?: AbortSignal) {
+    async write(directory: string, write: KeysWrite, signal?: AbortSignal) {
       if (signal?.aborted) return refused("unavailable");
       if (write.kind === "keep") {
         const validation = parseKeptKeys(write.record.source);

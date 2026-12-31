@@ -1,3 +1,5 @@
+import { ShortcutSelection, type TrialSlot } from "./shortcut-selection";
+import type { KeysClient } from "./kept-keys";
 import { homeSources } from "./home-sources";
 import { HomeTrial } from "./home-trial";
 import { HomeSelection } from "./home-selection";
@@ -67,7 +69,7 @@ import { displayThreadTitle, projectThread, rowsOf, type ThreadPresentation } fr
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
-import { recordInfo, type OwnerScope, type ScreenData } from "./owner-connection";
+import { bridgeOpen, recordInfo, type OwnerScope, type ScreenData } from "./owner-connection";
 import type { AppScreen, OpenApp } from "./apps";
 import { NamedInbox } from "../../data/src/named-inbox";
 import { ModelPicker } from "./model-picker";
@@ -175,6 +177,7 @@ export interface AppModelOptions {
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
   arrangementRecord?: ArrangementRecord;
   home?: HomeClient;
+  keys?: KeysClient;
 }
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -547,6 +550,7 @@ export class AppModel {
 
   private readonly rescueConversation: boolean;
   readonly homeTrial?: HomeTrial;
+  readonly shortcuts?: ShortcutSelection;
   readonly homeSelection?: HomeSelection;
 
   observeHome(visible: Parameters<typeof homeSources>[2]) {
@@ -560,6 +564,19 @@ export class AppModel {
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
     this.data = options.data;
+    const slot: TrialSlot = signal();
+    if (options.keys) {
+      const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, slot, this.data.dataDir,
+        () => bridgeOpen(this.data), () => this.homeTrial?.cancel());
+      let directory: string | undefined;
+      this.disposers.push(effect(() => {
+        const next = this.data.dataDir.value, open = bridgeOpen(this.data);
+        untracked(() => {
+          if (directory !== next) { directory = next; shortcuts.directoryChanged(); }
+          if (open) void shortcuts.read();
+        });
+      }), () => shortcuts.close());
+    }
     if (options.home) {
       this.homeSelection = new HomeSelection(options.home, this.data.dataDir);
       this.homeTrial = new HomeTrial(options.home, () => {
@@ -567,7 +584,7 @@ export class AppModel {
         return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
           directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
           connected: this.data.availability.value === "connected" };
-      });
+      }, slot, () => this.shortcuts?.cancelOffer());
       this.disposers.push(() => this.homeTrial?.close());
     }
 

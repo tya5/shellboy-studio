@@ -359,3 +359,15 @@ An image you attach with `shellboy attachment add --path PATH --kind image` also
 ### Show a picture with each choice
 
 When you ask the person to choose between things that differ in how they look (two to four choices), give each choice one image in the question text whose alt text is exactly the choice's `title`. Studio then shows each picture above its choice in the Inbox and the Decisions panel; pressing a picture enlarges it, and the row under it chooses. For example, ask with `shellboy message ask --to human --schema choices.json --text-stdin`, where the text contains `![B Large date](design/b.png)` and `choices.json` has `{"const":"b","title":"B Large date"}` among its `oneOf` choices; a relative image path is read from the Thread's working folder, not from your shell's current directory. If any choice has no such image, two images share its title, or two fields would show the same image, those images stay in the text. Do not add pictures to choices that do not differ in looks.
+
+## Propose keyboard shortcuts
+
+When asked, write one UTF-8 JSON file atomically to `$STUDIO_DATA_DIR/studio/keys/<slug>.json`. Use a slug of at most 32 lowercase ASCII letters, digits and hyphens, starting with a letter or digit. The file limit is 4,096 bytes. For example:
+
+```json
+{"version":1,"bindings":[{"command":"view.apps","scope":"everywhere","keys":["g","a"]}],"without":[]}
+```
+
+Use Studio catalogue IDs. A binding names a command, a scope (`everywhere`, `home`, `conversation`, `inbox`, `analytics`, `settings`, `branches`, or `apps`) and one or two strokes. Conversation commands require the `conversation` scope. Strokes are single printable characters or `Alt+0` through `Alt+9`; `Ctrl+X` is also allowed as a first stroke in a two-stroke binding. Editor, IME, browser and widget keys are not reassigned. A `without` row names the command and scope of a default to remove. Do not include duplicate rows or ambiguous chords or prefixes. Use `view.apps`, `view.inbox`, `view.settings`, `threads.search`, `panel.work` or `composer.focus` for those catalogue actions, not a shell command, macro or simulated typing.
+
+End the saved reply with `[label](shellboy-keys:slug?rev=digest)` in its own paragraph. The digest is the lowercase SHA-256 of the exact file bytes. Use a short plain label; create a new slug for a revised offer. A file write or a link does not activate any key. The person uses **Try shortcuts**, **Use these shortcuts**, **Back to conversation**, or **Settings → Shortcuts → Restore default**. The set runs only in a local Studio tab; Reset turns it off in that tab immediately even if Studio cannot confirm the disk write.

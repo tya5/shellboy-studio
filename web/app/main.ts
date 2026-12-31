@@ -1,4 +1,5 @@
 import { browserLanguage, PREF_KEY } from "./browser-language";
+import { createKeysClient } from "./keys-client";
 import { createHomeClient } from "./home-client";
 import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
@@ -122,6 +123,7 @@ async function main(): Promise<void> {
   const model = new AppModel({
     scheduler,
     data,
+    keys: standalone || teamOidc.peek() ? undefined : createKeysClient(),
     home: standalone || teamOidc.peek() ? undefined : createHomeClient(),
     enrolledAnswers,
     copy,

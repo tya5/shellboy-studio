@@ -1,6 +1,6 @@
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { QuestionBody, useChoicePictures, useQuestionBody, type SampleHost } from "./question-body";
-import { ConversationHomeTrial } from "./ConversationHomeTrial";
+import { ConversationKeysTrial, ConversationHomeTrial } from "./ConversationHomeTrial";
 import type { HomeOffer } from "../../../ui-core/src/home-choice";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
@@ -882,8 +882,8 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
   const canOffer = canCopy && (node.kind === "assistant" || node.kind === "assistant_response");
-  const offerAction = binding && model.homeTrial && canOffer ? (offer: HomeOffer) =>
-    <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
+  const offerAction = binding && (model.homeTrial || model.shortcuts) && canOffer ? (offer: HomeOffer) =>
+    (offer.kind === "keys" ? model.shortcuts : model.homeTrial) && <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
 
   return (
     <ConversationFileLinks model={model} node={node}><SavedMessageView t={t} threadId={threadId} nodeId={row.id} mark={mark} offerAction={offerAction} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
@@ -904,20 +904,25 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
 }
 
 function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; binding: ConversationBinding; rowKey: string; offer: HomeOffer }) {
-  const trial = model.homeTrial!;
+  const trial = model.homeTrial;
+  const keys = offer.kind === "keys" ? model.shortcuts : undefined;
   const key = JSON.stringify([rowKey, offer.slug, offer.digest]);
-  const feedback = trial.feedback.value;
-  const state = feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
+  const feedback = trial?.feedback.value, keysOffer = keys?.offer.value;
+  const state = keys ? keysOffer?.key === key ? keysOffer.reading ? "reading" : "unavailable" : undefined
+    : feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
   const t = model.t.value;
   const connected = model.connection.value === "connected";
-  return <ActionRow><Button variant="ghost" aria-label={`${t("home.try")}: ${offer.label}`} state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
+  const label = t(keys ? "shortcuts.try" : "home.try");
+  return <ActionRow><Button variant="ghost" aria-label={`${label}: ${offer.label}`} state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
     : state === "reading" ? running(t("common.loading")) : undefined} onClick={event => {
     const opener = event.currentTarget;
-    void trial.try(binding, key, offer, () => model.scheduler.frame(() => {
+    const restore = () => model.scheduler.frame(() => {
       if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
-    }));
-  }}>{t("home.try")}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
-    state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
+    });
+    if (keys) { if (model.binding.peek() === binding) void keys.try(key, offer, binding.threadId, restore); }
+    else void trial?.try(binding, key, offer, restore);
+  }}>{label}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
+    keys ? "shortcuts.readFailed" : state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
 }
 
 type AttachmentRemoval = { id: string; name: string; image: boolean; managed: boolean; thread: string; instance: string; opener: HTMLElement };
@@ -2135,6 +2140,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
   const diagnostic = win?.diagnostic.value;
   const trial = model.homeTrial?.shown.value;
   const showTrial = trial?.binding === binding ? trial : undefined;
+  const keysTrial = model.shortcuts?.trial.value?.record.thread_id === binding?.threadId && !!binding && model.binding.value === binding;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
@@ -2143,8 +2149,8 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial}} : undefined}
-      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
+      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial || keysTrial}} : undefined}
+      historyFallback={historyFallback} trial={keysTrial ? <ConversationKeysTrial model={model} /> : showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

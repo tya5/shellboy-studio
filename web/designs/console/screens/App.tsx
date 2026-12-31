@@ -1,3 +1,4 @@
+import { listenForShortcuts } from "./shortcut-keys";
 import { HomeRecovery, KeptHome } from "./HomeSelection";
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
@@ -14,7 +15,7 @@ import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
 import { AppFrame, AppSidebar, AppSidebarTools, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
-import { hasKeyboardLayer, OverlayHost } from "../system/components/OverlayHost";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
 import { type ComponentProps, type ComponentType, type RefObject } from "preact";
@@ -33,7 +34,7 @@ import { useThreadRows } from "./thread-rows";
 import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
-import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, commands, commandHint, invokeCommand, dispatchKeyboardCommand, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, commands, commandHint, invokeCommand, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -198,22 +199,19 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   const toggleNav = () => context.updatePrefs(prefs => ({ navCollapsed: !prefs.navCollapsed }));
   const togglePanel = () => { if (panelKind === "sheet-closed") openPanelSheet(); else if (panelKind === "docked") model.togglePanel(); };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (hasKeyboardLayer(document)) return;
-      const target = e.target instanceof Element ? e.target : document.activeElement;
-      if (target?.closest('input,textarea,select,[role="textbox"]')
-        || (target instanceof HTMLElement && target.isContentEditable)) return;
-      const conversation = model.route.peek().view === "conversation" && !!model.binding.peek()?.handle;
-      if (dispatchKeyboardCommand(e, conversation ? "conversation" : "studio", {
-        showView: view => model.showView(view),
-        toggleNav: (document.querySelector(".app")?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
-        togglePanel,
-      })) e.preventDefault();
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [model, context, panelKind, openPanelSheet]);
+  const currentPane = () => Array.from(appRef.current?.querySelectorAll<HTMLElement>("[data-conversation-thread]") ?? [])
+    .find(pane => pane.dataset.conversationThread === model.binding.peek()?.threadId);
+  useEffect(() => listenForShortcuts(model, () => ({
+    showView: view => model.showView(view),
+    showHome: () => model.homeSelection?.choice.peek()?.kind === "kept" ? model.showView("home") : false,
+    toggleNav: (appRef.current?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
+    togglePanel: panelKind === "absent" ? undefined : togglePanel,
+    selectPanel: panelKind === "absent" ? undefined : tab => { model.setPanelTab(tab); if (panelKind === "sheet-closed") openPanelSheet(); else if (panelKind === "docked" && context.prefs.peek().panelCollapsed) model.togglePanel(); },
+    createThread: () => { if (model.connection.peek() !== "connected") return false; void model.createThread(); },
+    searchThreads: () => { const field = appRef.current?.querySelector<HTMLInputElement>('input[name="thread-search"]'); if (!field) return false; field.focus(); return field === document.activeElement; },
+    focusComposer: () => { const field = currentPane()?.querySelector<HTMLElement>("[data-conversation-composer]"); if (!field) return false; field.focus(); return field === document.activeElement; },
+    newest: () => { const button = currentPane()?.querySelector<HTMLButtonElement>(".jump-newest button"); if (!button) return false; button.click(); },
+  })), [model, context, panelKind, openPanelSheet]);
 
   useEffect(() => {
     return scheduler.timeout(() => {
@@ -405,7 +403,7 @@ function AppThreadTools({ sidebar }: { sidebar: AppSidebarFacts }) {
   return <>
   <AppSidebarTools>
     <div class="side-controls">
-      <Field ariaLabel={t(commands["threads.search"].name)} placeholder={t(commands["threads.search"].name)} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
+      <Field name="thread-search" ariaLabel={t(commands["threads.search"].name)} placeholder={t(commands["threads.search"].name)} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
       <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={countFact(activeFilters.length)} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
       <Button variant="ghost" icon label={t(commands["thread.create"].name)} title={t(commands["thread.create"].name)} onClick={() => invokeCommand("thread.create", { createThread: () => { setDrawer(false); void model.createThread(); } })}><Icon role="thread.create" size="small" /></Button>
     </div>
