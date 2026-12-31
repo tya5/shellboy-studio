@@ -1,3 +1,4 @@
+import { givenAnswerFact } from "../../data/src/typed-answer";
 import type { HistoryItem, HistoryWindowResult } from "../../data/src";
 
 /** Positions in one window of the path. */
@@ -5,9 +6,13 @@ export const WINDOW_NODES = 100;
 
 export const ordinalOf = (item: HistoryItem): number | undefined => item.selection?.ordinal;
 
-// A response-budget omission is a transport downgrade, not a deletion of a known body.
-export const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryItem): HistoryItem => {
-  if (previous?.node_id !== undefined && previous.node_id === incoming.node_id
+export function mergeHistoryItem(previous: HistoryItem | undefined, incoming: HistoryItem, reuseBody = true): HistoryItem {
+  if (previous?.node_id === undefined || previous.node_id !== incoming.node_id) return incoming;
+  // A held row owns its presentation, including an implicit saved-body decision.
+  const fact = previous[givenAnswerFact];
+  if (fact !== incoming[givenAnswerFact]) incoming = { ...incoming, [givenAnswerFact]: fact };
+  // A response-budget omission is a transport downgrade, not a deletion of a known body.
+  if (reuseBody
     && previous.selection?.ordinal === incoming.selection?.ordinal
     && incoming.items == null && incoming.items_unavailable_reason === "response_budget"
     && previous.items != null && previous.items.length > 0) {
@@ -15,7 +20,7 @@ export const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: Hi
     return { ...metadata, items: previous.items };
   }
   return incoming;
-};
+}
 
 export class Bucket {
   items: (HistoryItem | undefined)[] = new Array(WINDOW_NODES).fill(undefined);
