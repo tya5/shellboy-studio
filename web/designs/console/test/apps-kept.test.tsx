@@ -209,12 +209,15 @@ it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]
 });
 
 it("names an open App by the words of the chosen values, and keeps the value in its address", async () => {
-  const p = await page({ appName: "board", appQuery: "view=board" });
-  await p.shown(() => p.t.calls("apps.open").length === 1);
-  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Key shelf", url: "/a/first/index.html", thread: "lead", params: { view: "board" }, labels: ["Whole board"] });
-  await p.shown(() => p.el.querySelector(".apps-toolbar strong")?.textContent === "Key shelf: Whole board");
-  const link = p.el.querySelector<HTMLAnchorElement>('a[href="#/apps/board?view=board"]');
-  expect(link?.textContent).toContain("Key shelf: Whole board");
+  const p = await page();
+  const opening = p.ask("apps.open", call => {
+    const args = call.args as { name?: string; params?: Record<string, string> };
+    return args.name === "board" && args.params?.view === "board";
+  });
+  act(() => p.model.applyRoute({ view: "apps", appName: "board", appQuery: "view=board" }));
+  await p.answer(opening, { name: "board", title: "Key shelf", url: "/a/first/index.html", thread: "lead", params: { view: "board" }, labels: ["Whole board"] });
+  const link = () => p.el.querySelector('a[href="#/apps/board?view=board"]')?.textContent;
+  await p.shown(() => p.el.querySelector(".apps-toolbar strong")?.textContent === "Key shelf: Whole board" && !!link()?.includes("Key shelf: Whole board"));
 });
 
 it("starts the open detail over for another data directory: its draft goes before the App is asked again", async () => {
