@@ -6,7 +6,8 @@ import type { HomeOffer } from "../../../ui-core/src/home-choice";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
-import { MIN_COLUMN, MIN_ROW, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
+import { MIN_COLUMN, MIN_ROW, appDocument, arrangementIds, currentPane, isThreadDocument, project, reduceArrangement, type ArrangementLine, type ProjectedPane } from "../../../ui-core/src/arrangement";
+import { AppPane } from "./AppPane";
 import type { JSX } from "preact";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { ConversationTabDragPaint, useConversationTabDrag } from "./conversation-tab-drag";
@@ -1894,13 +1895,15 @@ function ConversationColumns(props: ConversationProps) {
   const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  // The fit keeps the dock's width while no Thread shows one, so showing an App never unfolds a split by itself.
+  const heldDock = useRef(0);
   const directory = model.data.ownerDataDir.value;
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
-      const width = box.width - (dock?.getBoundingClientRect().width ?? 0);
+      const width = box.width - (dock ? heldDock.current = dock.getBoundingClientRect().width : heldDock.current);
       if (layout?.narrow || width > 0) model.setConversationSize({ width: layout?.narrow ? 0 : width, height: layout?.narrow ? 0 : box.height });
     };
     const observer = new ResizeObserver(measure);
@@ -1964,9 +1967,17 @@ function ConversationColumns(props: ConversationProps) {
   if (!arrangement?.split) singleHost.current = model.selectedId.value;
   const position = ({ x, y, width, height }: ProjectedPane | ArrangementLine): JSX.CSSProperties =>
     ({ position: "absolute", left: x, top: y, width, height });
+  // Until the phone has its own open documents (#734 cut 5), one tab list of every document stands above it while an App is open.
+  const ids = layout?.narrow ? arrangementIds(arrangement) : [];
+  const route = model.route.value;
+  const shownDoc = route.appName === undefined ? thread : appDocument(route.appName, route.appQuery);
+  const narrowGroup: ProjectedPane | undefined = arrangement && shownDoc && ids.includes(shownDoc) && !ids.every(isThreadDocument)
+    ? { column: 0, x: 0, y: 0, width: 0, height: 0, panes: [currentPane(arrangement)], tabs: ids, selected: { ...currentPane(arrangement), tabs: ids, selected: shownDoc } } : undefined;
   const host = (group?: ProjectedPane) => {
     const shownThread = group?.selected.selected ?? thread;
-    const active = !group || group.selected.key === threadPane?.key;
+    if (group && shownThread && !isThreadDocument(shownThread)) return <AppDocumentPane key={`app-${group.selected.key}`} model={model} group={group} draggedTab={draggedTab}
+      geometry={positioned ? position(group) : undefined} />;
+    const active = !group || group === narrowGroup || group.selected.key === threadPane?.key;
     const paneSurface = active ? selectedSurface : model.conversationSurface(shownThread);
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // A pane's inspector action opens only once this pane's Thread is the current one.
@@ -1997,7 +2008,7 @@ function ConversationColumns(props: ConversationProps) {
       const side = next?.column === group.column ? "row" : "column";
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
-    }) : [host()]}
+    }) : [host(narrowGroup)]}
     {inspectorPlaced && <ConversationInspectorFrame t={t} placement={panelPlacement} inspector={panelView.kind === "docked" ? setDock : undefined} panelView={panelView}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth} sheetLabel={sheetLabel}
       focusSheetClose={!!(selectedBinding && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
@@ -2011,6 +2022,17 @@ function ConversationColumns(props: ConversationProps) {
     <ConversationShellStop t={t} language={model.lang.value} shellStop={shellStop} closeShellStop={closeShellStop}
       returnShellFocus={() => shellStopReturnFocus.current} confirmShellStop={() => { closeShellStop(); shellStop?.confirm?.(); }} />
   </OpenPhonePanelIfHidden.Provider></RequestShellStop.Provider>;
+}
+
+function AppDocumentPane({ model, group, geometry, draggedTab }: { model: AppModel; group: ProjectedPane; geometry?: JSX.CSSProperties; draggedTab?: ReadonlySignal<string | undefined> }) {
+  const panelId = useId();
+  const identify = (id: string) => `${panelId}-${encodeURIComponent(id)}`;
+  const several = (model.conversationProjection.value?.panes.length ?? 0) > 1;
+  const { key, selected } = group.selected;
+  return <AppPane model={model} id={selected} paneId={`conversation-pane-${key}`} geometry={geometry} tabPanel={{ id: panelId, label: identify(selected) }}
+    activate={() => model.conversationTabAct({ kind: "focus", pane: key })}
+    tabStrip={<ConversationTabStrip model={model} tabs={{ tabs: group.tabs, selected }} draggedTab={draggedTab} panel={panelId} identify={identify} focus={focusConversationTab}
+      currentStrip={several ? key === model.arrangement.value?.current : undefined} />} />;
 }
 
 type OpenImageViewer = NonNullable<import("preact").ContextType<typeof ImageViewerHost>>;

@@ -1,6 +1,7 @@
 import type { AppModel } from "../../../ui-core/src/model";
 import { currentPane, hasMultiplePanes, type TabMove, type SplitDirection } from "../../../ui-core/src/arrangement";
 import type { MenuEntry, MenuItem } from "../system/components/Menu";
+import { appTabEntries } from "./AppPane";
 
 export function focusConversationTab(id: string): void {
   queueMicrotask(() => {
@@ -55,8 +56,10 @@ export function conversationTabMenu(model: AppModel, id: string, moved: () => vo
     };
     return capture() ? [{ ...row, capture }] : [];
   });
-  if (!rows.length) return placement;
+  const app = appTabEntries(model, id);
+  const own = app.length ? [{ key: "app-group", separator: true } as const, ...app] : [];
+  if (!rows.length) return [...placement, ...own];
   const placementVisible = placement.some(entry => "capture" in entry && entry.capture?.());
-  return [...placement, ...(placementVisible ? [{ key: "move-group", separator: true } as const] : []), ...rows,
+  return [...placement, ...(placementVisible ? [{ key: "move-group", separator: true } as const] : []), ...rows, ...own,
     { key: "close-group", separator: true }];
 }

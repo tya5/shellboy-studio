@@ -13,8 +13,12 @@ import { errorReportText, formatRoute, MAX_APP_CALLS, MAX_APP_ERRORS, parseRoute
 import { fixtureModel } from "./fixture";
 
 describe("routes", () => {
-  it("keeps the open app in the hash", () => {
-    for (const r of [{ view: "apps" }, { view: "apps", appName: "board" }, { view: "apps", appName: "board", appQuery: "key=one_2" }] as const) expect(parseRoute(formatRoute(r))).toEqual(r);
+  it("keeps the open app in the hash, as a document of the conversation area", () => {
+    for (const r of [{ view: "apps" }, { view: "conversation", appName: "board" }, { view: "conversation", appName: "board", appQuery: "key=one_2" }] as const) expect(parseRoute(formatRoute(r))).toEqual(r);
+  });
+
+  it("takes Thread ids only in a conversation address", () => {
+    expect(parseRoute(`#/conversation/${encodeURIComponent("app:board?")}`)).toEqual({ view: "conversation" });
   });
 });
 

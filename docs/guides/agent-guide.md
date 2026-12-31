@@ -18,7 +18,7 @@ A layout App can subscribe with `shellboy.screen.onChange` to follow the local
 Conversation beside it. Use the existing Thread API for any additional details.
 
 Test app logic and the backend service locally. Ask the person to open Apps in Studio, open
-the app, and report any displayed errors. Do not claim that browser or device
+the app (it opens as a tab beside their Threads), and report the errors its tab menu shows. Do not claim that browser or device
 checks were performed unless they were actually performed.
 
 Studio rewrites this guide on each startup (Docs id `studio-guide/agent-guide.md`). Edits to the installed copy are lost.

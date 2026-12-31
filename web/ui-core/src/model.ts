@@ -2,7 +2,7 @@ import { homeSources } from "./home-sources";
 import { HomeTrial } from "./home-trial";
 import { HomeSelection } from "./home-selection";
 import type { HomeClient } from "./home-choice";
-import { arrangementIds, arrangementThreads, currentPane, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
+import { arrangementIds, arrangementThreads, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -403,7 +403,7 @@ export class AppModel {
     if (this.route.value.view !== "conversation") return [];
     const projected = this.conversationProjection.value;
     const current = this.selectedId.value;
-    return projected ? projected.panes.map(group => group.selected.selected) : current ? [current] : [];
+    return projected ? projected.panes.map(group => group.selected.selected).filter(isThreadDocument) : current && this.route.value.appName === undefined ? [current] : [];
   });
   bindingFor(thread: string | undefined): ConversationBinding | undefined {
     const slot = thread === undefined ? undefined : this.slots.value.get(thread);
@@ -1155,8 +1155,13 @@ export class AppModel {
     if (before === state) return;
     if (!state || !before) this.arrangementLifetime++;
     this.arrangementState.value = state;
-    const ids = arrangementThreads(state);
-    for (const id of arrangementThreads(before)) if (!ids.includes(id)) this.retireBinding(id, "removed");
+    const ids = arrangementIds(state);
+    // A tab that leaves the arrangement takes its Thread's binding or its App with it.
+    for (const id of arrangementIds(before)) if (!ids.includes(id)) {
+      const { appName, appQuery } = documentRoute(id);
+      // An App's tab holds its values; a tab without them only asked, and the App it opened replaces it.
+      if (appName === undefined) this.retireBinding(id, "removed"); else if (appQuery !== undefined) this.apps.close(appName, appQuery);
+    }
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
@@ -1166,7 +1171,8 @@ export class AppModel {
   private changeRoute(route: Route): boolean {
     return batch(() => {
       this.conversationComposerFocus.value = undefined;
-      const next = revealArrangementAddress(this.arrangementState.peek(), route);
+      const before = this.selection.peek().route;
+      const next = revealArrangementAddress(this.arrangementState.peek(), route, before.view === "conversation" ? before.threadId : undefined);
       this.setArrangement(next.state);
       return this.tryRoute(next.route);
     });
@@ -1209,6 +1215,15 @@ export class AppModel {
     return offersSplit(original, after, act.anchor ?? original.current, act.kind, size);
   }
 
+  /** Closes a tab. The last one, an App's, leaves the ordinary Conversation. */
+  closeDocument(id: string): void {
+    const ids = arrangementIds(this.arrangementState.peek());
+    if (ids.length > 1 || !ids.includes(id)) { this.conversationTabAct({ kind: "close", id }); return; }
+    const route: Route = { view: "conversation" };
+    batch(() => { this.setArrangement(undefined); this.tryRoute(route); });
+    this.onNavigate?.(formatRoute(route), route, "replace");
+  }
+
   conversationTabAct(act: ArrangementAct): boolean {
     const split = act.kind === "right" || act.kind === "below";
     const size = this.conversationSize.peek();
@@ -1228,8 +1243,8 @@ export class AppModel {
       }
       this.setArrangement(after);
       if (split || selected !== id) this.conversationComposerFocus.value = split ? selected : undefined;
-      if (selected === id) return;
-      const route: Route = { view: "conversation", threadId: selected };
+      if (selected === id && !this.route.peek().appName) return;
+      const route = documentRoute(selected);
       this.tryRoute(route);
       this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");
     });
@@ -1241,7 +1256,7 @@ export class AppModel {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
       const tabbed = route.view === "conversation" && this.arrangementState.peek();
-      if (tabbed && current.view === "conversation" && current.threadId === route.threadId) return true;
+      if (tabbed && formatRoute(current) === formatRoute(route)) return true;
       const id = route.view === "conversation" ? route.threadId : undefined;
       // Without tabs an explicit refused open leaves the previous route and binding intact.
       if (!tabbed && id && !this.slots.peek().get(id)?.ok) {

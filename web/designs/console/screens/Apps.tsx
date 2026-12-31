@@ -1,17 +1,14 @@
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { subjectState } from "./panel-read";
-import { AppTabToolbar } from "./AppTabToolbar";
-import { AppFrameSlot } from "./AppFrames";
 import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "../system/InlineText";
 import { useThreadRows } from "./thread-rows";
-import { appTabName } from "../../../ui-core/src/apps";
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
+import { APP_TEMPLATES, formatRoute, type DesignContext } from "../../../ui-core/src";
+import { appDocument } from "../../../ui-core/src/arrangement";
 import { AppCard } from "../system/components/AppCard";
 import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, UNAVAILABLE, blocked, control, pageBlock, running } from "../system/connection-status";
-import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
@@ -20,37 +17,6 @@ import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
-
-function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
-  const t = model.t.value;
-  const apps = model.apps;
-  const count = tab.errors.length;
-  return (
-    <div class="apps-alerts">
-      {tab.threadState === "missing" ? <Notice tone="wait">{t("apps.threadMissing")}</Notice> : null}
-      {tab.threadState === "archived" ? <Notice>{t("apps.threadArchived")}</Notice> : null}
-      {count > 0 ? (
-        <Notice
-          tone="bad"
-          title={t("apps.errors", { n: count })}
-          actions={
-            <>
-              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" state={tab.send.kind === "sending" ? running(t("activity.actionPending")) : undefined} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
-              <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.query)} />
-            </>
-          }
-        >
-          {tab.errors.slice(-3).map((e, i) => (
-            <div key={i} class="mono caption">{e.kind}: {e.message}{e.where ? ` (${e.where})` : ""}</div>
-          ))}
-          {!tab.thread || tab.threadState === "missing" ? <div class="caption">{t("apps.noThreadToSend")}</div> : null}
-        </Notice>
-      ) : null}
-      {tab.send.kind === "sent" ? <Notice>{t("apps.sent")}</Notice> : null}
-      {tab.send.kind === "failed" ? <Notice tone="bad">{tab.send.message}</Notice> : null}
-    </div>
-  );
-}
 
 export function AppFolderField({ model, cwd, onChange, label, error }: { model: PathPickerModel; cwd: string; label?: string; error?: string; onChange(cwd: string): void }) {
   const t = model.t.value;
@@ -67,7 +33,6 @@ export function AppFolderField({ model, cwd, onChange, label, error }: { model: 
 }
 
 function AppList({ context, onCard }: { context: DesignContext; onCard(name: string, opener: HTMLAnchorElement): void }) {
-  const phoneOpener = useContext(PhoneSectionOpener);
   const connectionStatus = useContext(ConnectionStatus);
   const model = context.model;
   const t = model.t.value;
@@ -108,8 +73,8 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
   return (
     <div class="apps-list">
-      <div class={phoneOpener ? "head secnav-toolbar" : "head"}>
-        {phoneOpener}<h2>{t("view.apps")}</h2>
+      <div class="head">
+        <h2>{t("view.apps")}</h2>
         <div class="app-list-actions">{list.thread !== undefined && !failed ? <IconButton glyph="action.refresh" label={t("common.refresh")} {...retryControl} onClick={retry} /> : null}<Button variant="primary" buttonRef={newApp} state={creating ? UNAVAILABLE : undefined} onClick={event => open("", event.currentTarget)}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} cancelLabel={t("apps.cancelRequest")} onCancel={cancel} requestRef={requestField} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} control={control(blocked(submission === "sending" ? ACTION_PENDING : model.connection.value !== "connected" ? LOST_CONNECTION : submission === "unconfirmed" ? "activity.actionUnconfirmed" : undefined, t), connectionStatus)} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
@@ -125,7 +90,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
               name={a.name}
               // Shown is not proven: a card opens only a row the current instance has confirmed (Studio #679).
               disabled={!list.confirmed || launch?.name === a.name && (launch.opening || launch.reading && !launch.spec)}
-              href={formatRoute({ view: "apps", appName: a.name })}
+              href={formatRoute({ view: "conversation", appName: a.name })}
               onActivate={opener => onCard(a.name, opener)}
               note={list.thread === undefined
                 ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
@@ -139,58 +104,28 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   );
 }
 
-/** The Apps page with its open Apps; their frames are `AppFrames`, placed over this page's slot. `covered`: the sign-in screen has the view. */
+/** The list of all Apps. An App's sheet shows over the page or the pane that asked for it. `covered`: the sign-in screen has the view. */
 export function AppsHost({ context, covered }: { context: DesignContext; covered?: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
   const route = model.route.value;
-  const tabs = apps.tabs.value;
   const opener = useRef<HTMLAnchorElement>(null);
   const library = useRef<HTMLDivElement>(null);
-  const showing = !covered && route.view === "apps";
-  const current = showing ? route.appName : undefined;
-  const query = showing ? route.appQuery : undefined;
-
-  if (!showing && tabs.length === 0) return null;
-  const open = tabs.find((x) => x.name === current && x.query === (query ?? ""));
-  const showLibrary = current === undefined || !open;
-  const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
-    const selected = tab === open;
-    const title = appTabName(tab);
-    return {
-      key: String(tab.id), role: "nav.apps" as const, label: title, current: selected,
-      href: formatRoute({ view: "apps", appName: tab.name, appQuery: tab.query }),
-      status: tab.errors.length ? t("apps.errors", { n: tab.errors.length }) : undefined,
-      close: { label: t("apps.close", { name: title }), run: () => {
-        apps.close(tab.name, tab.query);
-        if (selected) model.navigate({ view: "apps" });
-      } },
-    };
-  })];
-  return (
-    <div class={showing ? "apps-host" : "apps-host off"}>
-      <div class="subview apps-section-layout">
-      <SectionNav view="apps" title={t("view.apps")} items={sections} active={showing}
-        errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined}>
-        {({ sidebar, phoneOpener }) => <>{sidebar}<PhoneSectionOpener.Provider value={phoneOpener}>
-      <div class="apps-section-content">
-      {open?.launchRefusal ? <Notice tone="bad">{open.launchRefusal.message}</Notice> : null}
-      {open ? <AppTabToolbar key={open.id} model={model} tab={open} /> : null}
-      {open ? <Alerts model={model} tab={open} /> : null}
+  if (covered) return null;
+  const asked = route.view === "conversation" && route.appName !== undefined ? appDocument(route.appName, route.appQuery) : undefined;
+  return <>
+    {route.view === "apps" && <div class="apps-host" ref={library}>
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
-      {showLibrary ? <div ref={library}><AppList context={context} onCard={(name, target) => {
+      <AppList context={context} onCard={(name, target) => {
         if (!apps.admits(name)) return;
         opener.current = target;
-        model.navigate({ view: "apps", appName: name });
-      }} /></div> : null}
-      {showing && <AppLaunch model={model} returnFocus={() => opener.current?.isConnected ? opener.current : library.current?.querySelector<HTMLAnchorElement>("a") ?? null}
-        folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />}
-      {open ? <AppFrameSlot key={open.id} id={open.id} /> : null}
-      </div>
-        </PhoneSectionOpener.Provider></>}
-      </SectionNav>
-      </div>
-    </div>
-  );
+        // No tab before the answer: the card asks in place, and the accepted App is shown at its address.
+        apps.showLaunch(name, undefined, false, tab => model.navigate({ view: "conversation", appName: tab.name, appQuery: tab.query }));
+      }} />
+    </div>}
+    <AppLaunch model={model} onClose={() => asked ? model.closeDocument(asked) : apps.leaveLaunch()}
+      returnFocus={() => opener.current?.isConnected ? opener.current : library.current?.querySelector<HTMLAnchorElement>("a") ?? null}
+      folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />
+  </>;
 }

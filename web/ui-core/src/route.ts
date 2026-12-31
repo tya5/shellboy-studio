@@ -12,7 +12,7 @@ interface LocalRoute {
   messageId?: string;
   /** Branches only: the point chosen on that Thread's path. */
   nodeId?: string;
-  /** Apps only: the open tab. Absent shows the list. */
+  /** Conversation: the App document shown, instead of a Thread. */
   appName?: string;
   /** Canonical launch query. An absent query requests the app card flow. */
   appQuery?: string;
@@ -36,6 +36,9 @@ export function routeEntryState(route: Route) {
 /** The open Settings section, or the first. A section of another view isn't valid here. */
 export const settingsSection = (route: Route): SettingsSection => SETTINGS_SECTIONS.find((s) => s === route.section) ?? SETTINGS_SECTIONS[0];
 export const analyticsSection = (route: Route): AnalyticsSection => ANALYTICS_SECTIONS.find((s) => s === route.section) ?? ANALYTICS_SECTIONS[0];
+
+/** The prefix of an App document's key in the conversation area; no Thread id has it. */
+export const APP_DOCUMENT = "app:";
 
 export const START_ROUTE: Route = { view: "conversation" };
 
@@ -64,10 +67,11 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
     if (!match[1]) return { view: "apps" };
     try {
       const appName = decodeURIComponent(match[1]);
-      if (match[2] === undefined) return { view: "apps", appName };
+      // A named App is a document of the conversation area; `#/apps` alone is the list of all Apps.
+      if (match[2] === undefined) return { view: "conversation", appName };
       const parsed = parseLaunchQuery(match[2]);
-      if (!parsed.ok) return { view: "apps", appName, appRouteInvalid: true };
-      return { view: "apps", appName, appQuery: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
+      if (!parsed.ok) return { view: "conversation", appName, appRouteInvalid: true };
+      return { view: "conversation", appName, appQuery: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
     } catch { return { view: "apps", appRouteInvalid: true }; }
   }
   if (parts[0] === "branches") {
@@ -89,16 +93,17 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
     }
     return section ? { view: "settings", section } : { view: "settings" };
   }
-  if (parts[0] === "conversation" && parts[1]) return { view: "conversation", threadId: decodeURIComponent(parts[1]) };
+  // A conversation address names a Thread only; an App document's address is its own.
+  if (parts[0] === "conversation" && parts[1] && !decodeURIComponent(parts[1]).startsWith(APP_DOCUMENT)) return { view: "conversation", threadId: decodeURIComponent(parts[1]) };
   return START_ROUTE;
 }
 
 export function formatRoute(route: Route): string {
   if (route.view === "enrolled") return `#/enrolled/${encodeURIComponent(route.threadId)}`;
   if (route.view === "inbox" && route.messageId) return `#/inbox/request/${encodeURIComponent(route.messageId)}`;
+  if (route.view === "conversation" && route.appName) return `#/apps/${encodeURIComponent(route.appName)}${route.appQuery !== undefined ? `?${route.appQuery}` : ""}`;
   if (route.view === "conversation")
     return route.threadId ? `#/conversation/${encodeURIComponent(route.threadId)}` : "#/conversation";
-  if (route.view === "apps" && route.appName) return `#/apps/${encodeURIComponent(route.appName)}${route.appQuery !== undefined ? `?${route.appQuery}` : ""}`;
   if (route.view === "branches" && route.threadId) {
     const thread = `#/branches/${encodeURIComponent(route.threadId)}`;
     return route.nodeId ? `${thread}/${encodeURIComponent(route.nodeId)}` : thread;

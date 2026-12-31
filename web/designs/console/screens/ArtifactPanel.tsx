@@ -321,7 +321,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
     ] }} />
     {version ? <>
       {platform ? <>{reveal}{feedback}</> : null}
-      {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "apps", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
+      {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "conversation", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}
       {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} title={version.title} content={preview} /> : null}
       {openFailed ? <Notice tone="bad">{t("artifact.openFailed")}</Notice> : null}

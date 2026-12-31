@@ -12,4 +12,4 @@
   .top .menu{display:inline-flex}
   .grid{grid-template-columns:minmax(0,1fr)}
 }
-.apps-host.off,.appframe.off{display:none}
+.appframe.off{display:none}

@@ -8,7 +8,7 @@
 The sections inside one view, such as Settings or Analytics. Use it through SubView.
 Each item supplies a semantic `IconRole` for its destination, not a glyph name. The
 section location stays in the URL hash. Use `SubView` for keyed panes, or mount `SectionNav` directly beside retained
-content, as Apps does. Settings groups sections and searches within them.
+content. Settings groups sections and searches within them.
 Analytics groups Usage and Resources without search. On phones, the disclosure
 opens a sheet with the same links and touch-sized rows.
 
@@ -26,7 +26,7 @@ Enter in the search field does not open a result while confirming an IME convers
 
 ## Shared disclosure (Studio #315, #357)
 
-Apps, Settings and Analytics use the same secondary navigation, not the global sidebar.
+Settings and Analytics use the same secondary navigation, not the global sidebar.
 On desktop, expanded uses `size-section-nav`; collapsed uses a `size-touch`
 control track with `space-8` insets. The adjacent detail fills the remainder.
 The column uses `space-16` block and `space-8` inline insets and the existing

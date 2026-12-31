@@ -95,6 +95,8 @@ export interface OpenApp {
   /** The bound Thread: the app stays readable either way. */
   threadState: "unbound" | "ok" | "archived" | "missing";
   errors: AppErrorReport[];
+  /** The person asked to see the errors in the App's pane. */
+  errorsOpen?: boolean;
   send: AppSendState;
 }
 
@@ -590,6 +592,14 @@ export class AppsModel {
 
   dismissErrors(name: string, query?: string): void {
     this.patch(name, (t) => ({ ...t, errors: [], send: t.send.kind === "sending" ? t.send : { kind: "idle" } }), query);
+  }
+
+  /** The person shows the App's errors in its pane, or dismisses them with the result of their own Reload or Send. */
+  showErrors(id: number): void {
+    this.tabs.value = this.tabs.peek().map(t => t.id === id ? { ...t, errorsOpen: true } : t);
+  }
+  dismissResult(id: number): void {
+    this.tabs.value = this.tabs.peek().map(t => t.id !== id ? t : { ...t, errorsOpen: false, launchRefusal: undefined, send: t.send.kind === "sending" ? t.send : { kind: "idle" } });
   }
 
   /** On a person's press, so it's recorded as from them. */

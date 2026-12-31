@@ -107,7 +107,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     } else {
       act(() => settle({ kind: "accepted", tab: { id: 1, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
         url: "/a/accepted/index.html", session: "accepted", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
-      expect(route.value).toEqual({ view: "apps", appName: chosen.name, appQuery: "view=checks" });
+      expect(route.value).toEqual({ view: "conversation", appName: chosen.name, appQuery: "view=checks" });
     }
     expect(selected).toMatchObject(chosen);
   } finally { act(() => render(null, host)); host.remove(); }
@@ -145,6 +145,6 @@ it("keeps a streaming reply's app button, focus, selection and pending open whil
     frame(`${reply} eleven items.\n\nThe release is on time.`);
     act(() => settle!({ kind: "accepted", tab: { id: 1, name: "board", title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
       url: "/a/accepted/index.html", session: "accepted", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
-    expect(route.value).toEqual({ view: "apps", appName: "board", appQuery: "view=checks" });
+    expect(route.value).toEqual({ view: "conversation", appName: "board", appQuery: "view=checks" });
   } finally { act(() => render(null, host)); host.remove(); }
 });

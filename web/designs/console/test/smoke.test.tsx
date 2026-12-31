@@ -2571,13 +2571,25 @@ describe("Apps", () => {
     });
     if (appName) {
       await act(async () => {
-        made.model.applyRoute({ view: "apps", appName, appQuery: "" });
+        made.model.applyRoute({ view: "conversation", appName, appQuery: "" });
         await settle(made.t, made.db);
       });
     }
     return { ...made, el };
   };
   const frame = (el: Element) => el.querySelector<HTMLIFrameElement>("iframe")!;
+  /** An entry of the App's tab menu, as a person opens it: the list of open tabs, then the App's row menu. */
+  const tabMenu = async (el: Element, label: string) => {
+    const doc = el.ownerDocument;
+    const shown = async (test: () => unknown) => { const seen = domPublication(doc.body, () => !!test()); try { await seen.promise; } finally { seen.dispose(); } };
+    const rowMenu = () => doc.querySelector<HTMLButtonElement>(".document-tab-list-row button[aria-haspopup=menu]");
+    const item = () => [...doc.querySelectorAll<HTMLElement>("[role=menuitem]")].find(entry => text(entry) === label);
+    act(() => el.querySelector<HTMLButtonElement>(".document-tab-list")!.click());
+    await shown(rowMenu);
+    act(() => rowMenu()!.click());
+    await shown(item);
+    return item()!;
+  };
   it("opens a parameter form from the card route and launches the exact submitted values", async () => {
     const { model, t, db } = await fixtureModel({ route: "apps" });
     const el = draw(model);
@@ -2610,7 +2622,7 @@ describe("Apps", () => {
     });
     expect(el.querySelector('iframe[title="Board"]')).toBeTruthy();
     expect(model.apps.tabs.value.find(tab => tab.name === "board")?.params).toEqual({ note: "Release notes" });
-    expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "note=Release%20notes" });
+    expect(model.route.value).toEqual({ view: "conversation", appName: "board", appQuery: "note=Release%20notes" });
   });
   it("keeps a rejected bookmark's draft in the launch sheet", async () => {
     const { model, t, db } = await fixtureModel({ route: "apps" });
@@ -2772,16 +2784,15 @@ describe("Apps", () => {
     expect(original.getAttribute("sandbox")).toContain("allow-scripts");
     expect(original.getAttribute("sandbox")).not.toContain("allow-same-origin");
     act(() => model.applyRoute({ view: "settings" }));
-    await act(async () => { model.applyRoute({ view: "apps", appName: "board", appQuery: "" }); });
+    await act(async () => { model.applyRoute({ view: "conversation", appName: "board", appQuery: "" }); });
     expect(frame(el)).toBe(original);
     expect(frame(el).getAttribute("src")).toBe(session);
 
     const isBoardOpen = (call: ReturnType<typeof t.calls>[number]) => (call.args as { name?: string }).name === "board";
     const opened = t.request("apps.open", call => isBoardOpen(call));
     const reloadApp = vi.spyOn(model.apps, "reload");
-    const reload = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("apps.reloadTab"))!;
+    const reload = await tabMenu(el, model.t.value("apps.reloadTab"));
     act(() => reload.click());
-    expect(reload.disabled).toBe(false);
     const held = await opened;
     expect(frame(el).getAttribute("src")).toBe(session);
     const fresh = "/a/board-reloaded/index.html";
@@ -2807,33 +2818,29 @@ describe("Apps", () => {
     });
     expect(titles()).toEqual(["Board"]);
   });
-  it("closing a tab removes its page and returns to the list", async () => {
+  it("closing an App's tab removes its page and leaves the ordinary Conversation", async () => {
     const { el, model } = await open("board");
     await act(async () => {
       el.querySelector<HTMLButtonElement>('button[aria-label="Close Board"]')!.click();
     });
     expect(el.querySelector("iframe")).toBeNull();
-    expect(model.route.value).toEqual({ view: "apps" });
+    expect(model.route.value).toEqual({ view: "conversation" });
   });
   it("shows an app's errors as text, with a button that sends them to the bound Thread", async () => {
     const { el, model, t, db } = await open("board");
     await act(async () => {
       model.apps.report("board", { kind: "script", message: "<b>boom</b>", where: "app.js:3" }, "");
     });
-    expect(text(el)).toContain("<b>boom</b>");
-    expect(el.querySelector(".apps-alerts b")).toBeNull();
     const copy = model.t.value;
-    const control = (name: string) => [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name);
-    expect(el.querySelector(`nav[aria-label="Apps"] [role="img"][aria-label="${copy("apps.errors", { n: 1 })}"]`)).toBeTruthy();
-    expect(control(`${copy("sections.collapse")}: ${copy("apps.openErrors")}`)).toBeUndefined();
-    await act(async () => control(copy("sections.collapse"))!.click());
-    const expand = `${copy("sections.expand")}: ${copy("apps.openErrors")}`;
-    expect(control(expand)?.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => control(expand)!.click());
-    expect(control(copy("sections.collapse"))?.getAttribute("aria-expanded")).toBe("true");
+    // The grid mark and the tab's name carry the count; the person opens the errors from the tab menu.
+    expect(el.querySelector(`[role="tab"][aria-label="Board, ${copy("apps.errors", { n: 1 })}"]`)).toBeTruthy();
+    const errors = await tabMenu(el, copy("apps.errors", { n: 1 }));
+    act(() => errors.click());
+    expect(text(el)).toContain("<b>boom</b>");
+    expect(el.querySelector(".convo .notice b")).toBeNull();
     const originalAnswer=db.answer.bind(db);
     db.answer=call=>call.command==="message.send"?{ok:true,result:{message_id:"app-report",thread_id:(call.args as {thread_id:string}).thread_id}}:originalAnswer(call);
-    const send = [...el.querySelectorAll<HTMLButtonElement>(".apps-alerts button")].find((b) => text(b) === "Send to the bound Thread")!;
+    const send = [...el.querySelectorAll<HTMLButtonElement>(".convo .notice button")].find((b) => text(b) === "Send to the bound Thread")!;
     await act(async () => {
       send.click();
       await settle(t, db);
@@ -2849,15 +2856,18 @@ describe("Apps", () => {
     db.answer = (c) => (c.command === "thread.get" && (c.args as { thread_id: string }).thread_id === "lead" ? { ok: false, code: "thread_not_found" } : plain(c));
     const el = draw(model);
     await act(async () => {
-      model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
+      model.applyRoute({ view: "conversation", appName: "board", appQuery: "" });
       await settle(t, db);
     });
     expect(frame(el)).toBeTruthy();
-    expect(text(el)).toContain("no longer exists");
+    const tab = model.apps.tabs.value[0]!;
+    expect(text((await tabMenu(el, model.t.value("apps.boundMissing", { title: tab.threadTitle ?? tab.thread! }))).closest("[role=menu]")!)).toContain("no longer exists");
     await act(async () => {
       model.apps.report("board", { kind: "script", message: "x", where: undefined }, "");
     });
-    expect([...el.querySelectorAll(".apps-alerts button")].some((b) => text(b) === "Send to the bound Thread")).toBe(false);
+    act(() => [...el.ownerDocument.querySelectorAll<HTMLElement>("[role=menuitem]")].find(entry => text(entry) === model.t.value("apps.errors", { n: 1 }))!.click());
+    expect(text(el.querySelector(".convo .notice")!)).toContain("x");
+    expect([...el.querySelectorAll(".convo .notice button")].some((b) => text(b) === "Send to the bound Thread")).toBe(false);
   });
 });
 

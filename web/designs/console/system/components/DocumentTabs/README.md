@@ -1,7 +1,7 @@
 # DocumentTabs
 
 Use above one desktop local Conversation when there is more than one open
-Thread. Do not use for inspector choices (`PanelTabs`), phone navigation, or
+document, or one App. Do not use for inspector choices (`PanelTabs`), phone navigation, or
 another Conversation reader. The caller owns selection, the address, and the
 one active tab panel. In the local Conversation, the strip reads the current pane of the Arrangement; it does not keep its own tab order or selection. Status and deletion are inputs, never inferred by the
 component. Use the [APG Tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)
@@ -10,7 +10,7 @@ and the approved [connected C2 faces](https://github.com/tya5/shellboy-studio/is
 The strip uses `stage`, idle faces `inset` (or `stage` in Console dark), and
 selected faces `bg`. The selected face covers the strip's lower edge and joins
 the Conversation. One end slot holds the owner-supplied mark; idle and unknown
-leave it blank. Width uses the heavier label in both states, shrinks to the
+leave it blank. An App tab always shows the Apps grid there, in `bad` while it has errors. Width uses the heavier label in both states, shrinks to the
 112 px minimum, then scrolls. A partial unselected tab at either edge is a
 scroll cue; a change of selection, tab order, or strip geometry reveals the
 whole selected tab. Drag paint alone never moves the strip. Titles,

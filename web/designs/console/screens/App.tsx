@@ -55,7 +55,7 @@ import { PanelToggle, useConversationPanel } from "./ConversationSurfaceView";
 import { Inbox } from "./Inbox";
 import { Analytics } from "./Analytics";
 import { AppsHost } from "./Apps";
-import { AppFrames, AppPlaceContext, type AppPlace } from "./AppFrames";
+import { AppFrames, AppPlaceContext, AppPlaces } from "./AppFrames";
 import { Branches } from "./Branches";
 import { Settings } from "./Settings";
 import { Setup } from "./Setup";
@@ -478,7 +478,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
     rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
   const listFailure = model.threadDelete.failure.value;
-  const appPlace = useSignal<AppPlace | undefined>(undefined);
+  const appPlace = useMemo(() => new AppPlaces(), []);
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
     <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>

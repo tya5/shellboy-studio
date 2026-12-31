@@ -1,4 +1,4 @@
-import type { Route } from "./route";
+import { APP_DOCUMENT, type Route } from "./route";
 
 
 export type Pane = Readonly<{ key: number; tabs: readonly string[]; selected: string; share: number }>;
@@ -38,11 +38,16 @@ export const currentPane = (state: Arrangement) => paneFor(state, state.current)
 export const hasMultiplePanes = (state: Arrangement | undefined) => !!state && (state.columns.length > 1 || (state.columns[0]?.panes.length ?? 0) > 1);
 export const arrangementIds = (state: Arrangement | undefined) => state ? panesOf(state).flatMap(pane => pane.tabs) : [];
 /**
- * A document of the conversation area is a Thread id or an open App (Studio #734). An App's key carries a prefix no Thread
- * id has, so the reducer keeps treating keys as opaque.
+ * A document of the conversation area is a Thread id or an App (Studio #734). An App's key is its address, under a prefix
+ * no Thread id has, so it stands before the App answers and through a reload; the reducer keeps treating keys as opaque.
  */
-const APP_DOCUMENT = "app:";
-export const appDocument = (app: string): string => `${APP_DOCUMENT}${app}`;
+export const appDocument = (name: string, query?: string): string => `${APP_DOCUMENT}${name}${query === undefined ? "" : `?${query}`}`;
+/** The address that shows a document key. */
+export function documentRoute(key: string): Route {
+  if (isThreadDocument(key)) return { view: "conversation", threadId: key };
+  const [name, ...query] = key.slice(APP_DOCUMENT.length).split("?");
+  return { view: "conversation", appName: name!, ...(query.length && { appQuery: query.join("?") }) };
+}
 export const isThreadDocument = (key: string): boolean => !key.startsWith(APP_DOCUMENT);
 export const arrangementThreads = (state: Arrangement | undefined) => arrangementIds(state).filter(isThreadDocument);
 const totalShare = (items: readonly { share: number }[]) => items.reduce((sum, item) => sum + item.share, 0);
@@ -261,9 +266,18 @@ export function threadArrangement(state: Arrangement): Arrangement | undefined {
   return activation.length ? { ...state, columns, current: activation[0]!, activation } : undefined;
 }
 
-/** A bare Conversation keeps its current pane; other views leave the arrangement parked. */
-export function revealArrangementAddress(state: Arrangement | undefined, route: Route) {
+/**
+ * A bare Conversation keeps its current pane; other views leave the arrangement parked. An App's address adds its tab to
+ * the current pane, beside `thread` when nothing is arranged yet; the answer of the sheet takes the place of its asking tab.
+ */
+export function revealArrangementAddress(state: Arrangement | undefined, route: Route, thread?: string) {
+  if (route.view === "conversation" && route.appName) {
+    const id = appDocument(route.appName, route.appQuery);
+    if (!state) return { state: thread ? reduceArrangement(undefined, thread, { kind: "place", id }) : oneColumn([id], id), route };
+    const swap = arrangementIds(state).includes(id) || currentPane(state).selected === appDocument(route.appName);
+    return { state: reduceArrangement(state, undefined, { kind: swap ? "reveal" : "place", id }), route };
+  }
   if (!state || route.view !== "conversation") return { state, route };
-  if (!route.threadId) return { state, route: { ...route, threadId: currentPane(state).selected } };
+  if (!route.threadId) return { state, route: documentRoute(currentPane(state).selected) };
   return { state: reduceArrangement(state, undefined, { kind: "reveal", id: route.threadId }), route };
 }

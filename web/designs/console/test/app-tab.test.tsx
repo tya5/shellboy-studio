@@ -1,0 +1,69 @@
+// @vitest-environment happy-dom
+// Studio #734 cut 4: an App is a tab of the conversation area, beside its Thread, with one frame for its whole life.
+import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { render } from "../../../test/mounted-render";
+import { domPublication } from "../../../test-support/dom-publication";
+import { details, summary } from "../../../data/test/harness";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import type { DesignContext, Prefs } from "../../../ui-core/src";
+import { DESIGNS } from "../../registry";
+import { App } from "../screens/App";
+
+it("opens an App by its address as a tab beside its Thread, keeps one frame through a split and Home, and closes it with its tab", async () => {
+  const writes: string[] = [];
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true,
+    onNavigate: hash => writes.push(hash), configure(db) {
+      db.threads = { lead: summary("lead", { title: "Attendance" }) };
+      db.details.lead = details("lead", { title: "Attendance" });
+    } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: update => { prefs.value = { ...prefs.value, ...update(prefs.value) }; }, submitToken: async () => true };
+  const doc = root.ownerDocument;
+  const when = async (predicate: () => boolean, action?: () => void) => {
+    const outcome = domPublication(doc.body, predicate);
+    try { if (action) act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  const frame = () => root.querySelector<HTMLIFrameElement>(".app-frames iframe");
+  const shown = () => !!frame() && !frame()!.matches(".off");
+  const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => tab.textContent?.trim());
+  const panes = () => root.querySelectorAll(".conversation-columns > .convo").length;
+  const current = () => root.querySelector('nav a[aria-current="page"]')?.textContent?.trim();
+  const item = (label: string) => [...doc.querySelectorAll<HTMLElement>("[role=menuitem]")].find(row => row.textContent?.trim() === label);
+  const rowMenu = (name: string) => [...doc.querySelectorAll<HTMLElement>(".document-tab-list-row")].find(row => row.textContent?.includes(name))?.querySelector<HTMLElement>("button[aria-haspopup=menu]");
+  try {
+    f.model.setConversationSize({ width: 1200, height: 800 });
+    await when(() => !!root.querySelector("[data-conversation-composer]"), () => render(<App context={context} />, root));
+
+    await when(shown, () => f.model.applyRoute({ view: "conversation", appName: "board", appQuery: "" }));
+    const page = frame();
+    expect(tabs()).toEqual(["Attendance", "Board"]);
+    expect(current()).toBe("Conversation");
+    // A pane that shows an App asks for no Thread under the App's key.
+    expect(f.t.calls("thread.get").some(call => String((call.args as { thread_id: string }).thread_id).startsWith("app:"))).toBe(false);
+
+    await when(() => !!rowMenu("Board"), () => click(root.querySelector<HTMLElement>(".document-tab-list")!));
+    await when(() => !!item("Open to the right"), () => click(rowMenu("Board")!));
+    // The Thread keeps its own composer in its pane.
+    await when(() => panes() === 2 && !!root.querySelector("[data-conversation-composer]"), () => click(item("Open to the right")!));
+    expect(frame()).toBe(page);
+    expect(shown()).toBe(true);
+
+    await when(() => !shown(), () => f.model.applyRoute({ view: "inbox" }));
+    expect(frame()).toBe(page);
+    await when(shown, () => f.model.applyRoute({ view: "conversation", appName: "board", appQuery: "" }));
+    expect(frame()).toBe(page);
+
+    await when(() => !frame(), () => click(root.querySelector<HTMLElement>('button[aria-label="Close Board"]')!));
+    expect(f.model.apps.tabs.value).toEqual([]);
+    expect(writes.at(-1)).toBe("#/conversation/lead");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    f.model.dispose();
+  }
+});
