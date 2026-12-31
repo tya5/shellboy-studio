@@ -950,10 +950,8 @@ export class ConversationWindow {
         return;
       }
       // Validate and compose from the one bounded plain capture, then retain those exact rows.
-      const selected=Object.freeze(this.ownerNeedsCut ? rows : rows.map(row => {
-        const ordinal = ordinalOf(row);
-        return mergeHistoryItem(ordinal === undefined ? undefined : this.itemAt(ordinal), row);
-      }));
+      const held = new Map(this.heldItems().map(row => [row.node_id, row]));
+      const selected=Object.freeze(rows.map(row => mergeHistoryItem(held.get(row.node_id), row, !this.ownerNeedsCut)));
       if (selected.length !== Math.max(0, lastOrdinal - firstOrdinal + 1)) return;
       const positions = new Map<string, number>();
       for (const [index, row] of selected.entries()) {
@@ -1060,7 +1058,10 @@ export class ConversationWindow {
         this.inflight.delete(b);
         if (page?.some(row => row !== bucket.items[ordinalOf(row)! % WINDOW_NODES])) {
           const updated = new Bucket();
-          for (const row of page) updated.items[ordinalOf(row)! % WINDOW_NODES] = row;
+          for (const row of page) {
+            const slot = ordinalOf(row)! % WINDOW_NODES;
+            updated.items[slot] = mergeHistoryItem(this.buckets.bucket(b)?.items[slot], row);
+          }
           updated.filled = page.length;
           this.storeBucket(b, updated);
         } else this.attachBucket(b, ref);
