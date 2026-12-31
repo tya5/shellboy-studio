@@ -1,5 +1,5 @@
 import { parse, stringify, TomlError, type TomlTable } from "smol-toml";
-import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, looksLikeCredential, type ConfigFacts } from "./config";
+import { CONFIG_FIELDS, CONNECTION_FIELDS, CONNECTION_SECRETS, connectionWriteMode, fieldOf, isHidden, looksLikeCredential, type ConfigFacts } from "./config";
 
 export const SETTINGS_FILE_LIMIT = 1024 * 1024;
 type Table = Record<string, unknown>;
@@ -219,16 +219,19 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
       if (table(connection)) connectionNames.push(name);
       const prior = table(readPath(current, path));
       const active = table(readPath(facts.loaded.values, path));
-      const whole = !prior;
+      const whole = connectionWriteMode(facts, name) === "definition";
       const start = planned.length;
       if (whole) {
         write(connection, path, true);
         leaves(connection, path, preview);
+        if (prior) leaves(prior, path, (_, oldPath) => {
+          if (readPath(connection, oldPath.slice(path.length)) === undefined) preview(undefined, oldPath);
+        });
       } else {
         leaves(connection, path, addLeaf);
       }
       if (start === planned.length) continue;
-      (prior ? replaced : added).push(displayName(name));
+      (prior || active ? replaced : added).push(displayName(name));
       const sources = [own(facts.file.credentialSource, name), own(facts.loaded.credentialSource, name)];
       const source = sources.includes("stored") ? "stored" : sources.includes("env") ? "env"
         : [prior, active].some(side => isHidden(side?.headers) || isHidden(side?.extra_headers)) ? "custom" : undefined;

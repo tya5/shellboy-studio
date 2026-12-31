@@ -95,6 +95,13 @@ async fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) 
         format!("default_connection = \"local\"\ndefault_model = \"mock\"\n[connections.local]\nbase_url = \"{base_url}\"\n"),
     )
     .unwrap();
+    start_configured_owner(bin, root, data).await
+}
+
+async fn start_configured_owner(bin: &Path, root: &Path, data: &Path) -> Serve {
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let config = root.join("config.toml");
     assert_eq!(data, root.join("data"));
     assert_eq!(data.parent(), Some(root));
     assert!(!data.is_symlink());
@@ -3593,21 +3600,29 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[tokio::test]
-async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core() {
+// These channel ends must outlive the bridge task, as they do with a real launcher.
+struct DesktopTestLauncher {
+    _diagnostic: tokio::sync::watch::Sender<Option<String>>,
+    _setup: tokio::sync::watch::Sender<Option<String>>,
+    _lifecycle: tokio::sync::watch::Sender<shellboy_studio::launcher::State>,
+    _requests: tokio::sync::mpsc::Receiver<shellboy_studio::launcher::Request>,
+}
+
+fn desktop_test_bridge(
+    addr: std::net::SocketAddr,
+    data: PathBuf,
+    root: &Path,
+) -> (
+    Arc<shellboy_studio::server::Shared<IpcOwner>>,
+    DesktopTestLauncher,
+) {
     use shellboy_studio::{
         auth::Auth,
         hub::Hub,
         launcher::{Control, Phase, State},
-        server::{ServerConfig, Shared, serve as serve_bridge},
+        server::{ServerConfig, Shared},
     };
     use tokio::sync::{mpsc, watch};
-    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
-    let root = temp_root();
-    let data = root.as_path().join("data");
-    let mut core = start_owner_with(&bin, root.as_path(), &data, &mock_provider().await).await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let mut state = Shared::new(
         Arc::new(IpcOwner::new(data.clone())),
         Hub::new(),
@@ -3617,14 +3632,14 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
             extra_hosts: vec![],
             debug: false,
             data_dir: data,
-            config_dir: root.as_path().join("studio-config"),
+            config_dir: root.join("studio-config"),
         },
     );
     // Supply the desktop context without launching a GUI or touching an installed launcher.
-    let (_diagnostic, diagnostic) = watch::channel(None);
-    let (_setup, setup_warning) = watch::channel(None);
-    let (requests, _requests) = mpsc::channel(1);
-    let (_lifecycle, lifecycle) = watch::channel(State {
+    let (diagnostic_tx, diagnostic) = watch::channel(None);
+    let (setup_tx, setup_warning) = watch::channel(None);
+    let (requests, request_rx) = mpsc::channel(1);
+    let (lifecycle_tx, lifecycle) = watch::channel(State {
         phase: Phase::External,
         ..State::starting()
     });
@@ -3640,6 +3655,73 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
         marker: "no-auth-test".into(),
         startup_attempt: None,
     });
+    (
+        state,
+        DesktopTestLauncher {
+            _diagnostic: diagnostic_tx,
+            _setup: setup_tx,
+            _lifecycle: lifecycle_tx,
+            _requests: request_rx,
+        },
+    )
+}
+
+#[tokio::test]
+async fn studio_saves_first_connections_against_empty_pinned_owner() {
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let provider = mock_provider().await;
+    for kind in ["model", "agent"] {
+        let scratch = root.join(kind);
+        std::fs::create_dir(&scratch).unwrap();
+        std::fs::write(scratch.join("config.toml"), "").unwrap();
+        let data = scratch.join("data");
+        let core = start_configured_owner(&bin, &scratch, &data).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (state, test_launcher) = desktop_test_bridge(addr, data.clone(), &scratch);
+        let cancel = state.cancel.clone();
+        let task = tokio::spawn(shellboy_studio::server::serve(
+            listener,
+            state,
+            fast_poll(),
+            cancel.clone(),
+        ));
+        let result = tokio::process::Command::new("node")
+            .kill_on_drop(true)
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("web"))
+            .args([
+                "test-support/first-connection-exact.mjs",
+                &addr.to_string(),
+                &provider,
+                kind,
+            ])
+            .output()
+            .await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+        drop(test_launcher);
+        stop_owner(&bin, &data, core).await;
+        let output = result.expect("run the Studio connection witness with Node");
+        assert!(
+            output.status.success(),
+            "{kind}: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[tokio::test]
+async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core() {
+    use shellboy_studio::server::serve as serve_bridge;
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let data = root.as_path().join("data");
+    let mut core = start_owner_with(&bin, root.as_path(), &data, &mock_provider().await).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (state, test_launcher) = desktop_test_bridge(addr, data, &root);
     let cancel = state.cancel.clone();
     let task = tokio::spawn(serve_bridge(listener, state, fast_poll(), cancel.clone()));
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
@@ -3733,6 +3815,7 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
     drop(client);
     cancel.cancel();
     task.await.unwrap().unwrap();
+    drop(test_launcher);
     std::fs::remove_dir_all(root).unwrap();
 }
 

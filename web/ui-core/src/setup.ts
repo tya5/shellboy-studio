@@ -7,7 +7,7 @@ import type { Translate as RefusalTranslate } from "./i18n";
 // and the input is cleared the moment it is sent.
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type Dialect, type OpError, type Operations, type TestFacts, type TestFailureClass } from "../../data/src";
-import { fieldOf, looksLikeCredential, readConfigFacts, type ConfigFacts } from "./config";
+import { connectionWriteMode, fieldOf, looksLikeCredential, readConfigFacts, type ConfigFacts } from "./config";
 import { presetOf, type ServiceId, type ServicePreset } from "./presets";
 
 export const CAPABILITY_CONNECTION_SETUP = "connection.setup";
@@ -395,14 +395,14 @@ export class ConnectionSetup {
     const api = this.api.peek();
     let usesStoredKey = false;
     let keyPath: string | undefined;
-    const changes: { field: string; value?: unknown }[] = [
-      { field: fieldOf(["connections", name, "base_url"]), value: this.baseUrl.peek().trim() },
-      { field: fieldOf(["connections", name, "api"]), value: api },
-      // Only when chosen: the variable would win over a stored key at every request.
-      ...(useEnv && s.envName !== undefined ? [{ field: fieldOf(["connections", name, "api_key_env"]), value: s.envName }] : []),
-      ...(s.apiKeyHeader !== undefined ? [{ field: fieldOf(["connections", name, "api_key_header"]), value: s.apiKeyHeader }] : []),
-      ...(asDefault ? [{ field: "default_connection", value: name }, { field: "default_model", value: model }] : []),
-    ];
+    const connectionPath = ["connections", name];
+    const definition = {
+      base_url: this.baseUrl.peek().trim(), api,
+      // A chosen variable wins over a stored key at every request.
+      ...(useEnv && s.envName !== undefined ? { api_key_env: s.envName } : {}),
+      ...(s.apiKeyHeader !== undefined ? { api_key_header: s.apiKeyHeader } : {}),
+    };
+    const defaults = asDefault ? [{ field: "default_connection", value: name }, { field: "default_model", value: model }] : [];
     batch(() => {
       this.saveInFlight.value = true;
       this.saveState.value = { kind: "saving" };
@@ -432,12 +432,17 @@ export class ConnectionSetup {
           });
           return;
         }
-        // A replacement must not keep an old variable or header that would override its key.
-        const cleanup = (fresh.known[name]?.keys ?? [])
-          .filter(k => k === "api_key_env" || k === "api_key_header")
-          .map(k => ({ field: fieldOf(["connections", name, k]) }))
-          .filter(({ field }) => !changes.some(change => change.field === field));
-        result = await this.ops.configSet(facts.file.contentHash, [...changes, ...cleanup]);
+        const mode = connectionWriteMode(facts, name);
+        const changes: { field: string; value?: unknown }[] = mode === "definition"
+          ? [{ field: fieldOf(connectionPath), value: definition }]
+          : Object.entries(definition).map(([key, value]) => ({ field: fieldOf([...connectionPath, key]), value }));
+        if (mode === "fields") {
+          // Do not retain a variable/header that would override the replacement key.
+          for (const key of fresh.known[name]?.keys ?? []) {
+            if ((key === "api_key_env" || key === "api_key_header") && !Object.hasOwn(definition, key)) changes.push({ field: fieldOf([...connectionPath, key]) });
+          }
+        }
+        result = await this.ops.configSet(facts.file.contentHash, [...changes, ...defaults]);
         if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
       }
       if (!result || !result.ok) {
