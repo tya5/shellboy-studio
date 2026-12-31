@@ -112,7 +112,7 @@ refresh cannot replace the admitted Conversation with a refusal.
 - **Other engines.** Verified in Chrome only. WebView2, WKWebView, Safari and Firefox weren't run. An `https://` tunnel serves the frame `https://` as well, so mixed content doesn't arise, but that also wasn't run.
 - **Windows.** Symlink checks are unix-tested only.
 - **Sharing.** A handed-over app is a folder with no Thread inside; the receiving Thread registers it as its own artifact (redistribution conventions are #169 slice B).
-- **A real model** hasn't made an app. The flow is `shellboy artifact add --uri shellboy-app:./DIR` plus the guide at `shellboy docs get --id studio/app-guide.md`; Core's Agent Guide names the `shellboy-app:` scheme.
+- **A real model** hasn't made an app. The flow is `shellboy artifact add --uri shellboy-app:./DIR` plus the guide at `shellboy docs get --id studio-guide/app-guide.md`; Core's Agent Guide names the `shellboy-app:` scheme.
 - **The sender label doesn't reach the model.** `thread.send` saves `app:<name>`, and history shows it (real-owner test), but one captured request held only the text, with no label, and the same goes for `web`. The guide says so and has pages say who they are in the text. Core could put the label in the input.
 
 ### Manual app reload
