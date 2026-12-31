@@ -33,7 +33,7 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
     observer.observe(buttons);
     return () => observer.disconnect();
   }, [text, t, Boolean(phoneOpener)]);
-  return <div ref={bar} class={`apps-toolbar${compact ? " apps-toolbar-compact" : ""}${phoneOpener ? " secnav-toolbar" : ""}`} onFocusOut={e => { if (!bar.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
+  return <div ref={bar} data-keyboard-layer={compact && open || undefined} class={`apps-toolbar${compact ? " apps-toolbar-compact" : ""}${phoneOpener ? " secnav-toolbar" : ""}`} onFocusOut={e => { if (!bar.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
     onKeyDown={e => { if (compact && open && e.key === "Escape") { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
     {phoneOpener && <span class="secnav-leading" ref={leading}>{phoneOpener}</span>}<strong ref={title}>{text}</strong>
     {compact && <IconButton buttonRef={trigger} glyph="nav.more" label={t("apps.tabActions")} aria-expanded={open} onClick={() => setOpen(!open)} />}

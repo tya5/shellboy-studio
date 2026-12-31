@@ -131,6 +131,6 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     "--popover-max-height": edge(point.maxHeight) } : { visibility: "hidden" };
   return createPortal(<>
     <div ref={layer} class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
-    {open ? <div ref={panel} tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
+    {open ? <div ref={panel} data-keyboard-layer tabIndex={-1} role={dialogLabel === undefined ? undefined : "dialog"} aria-label={dialogLabel} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
   </>, slot);
 }

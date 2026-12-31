@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import { formatRoute, isImeKeydown, type DesignContext } from "../../../ui-core/src";
+import { hasKeyboardLayer } from "../system/components/OverlayHost";
 import { SignOut } from "../system/components/SignOut";
 import { AppearanceChoices } from "./Appearance";
 
@@ -13,7 +14,8 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
       onClose();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || isImeKeydown(e)) return;
+      if (e.key !== "Escape" || e.defaultPrevented || isImeKeydown(e) || hasKeyboardLayer(document, root.current)) return;
+      e.preventDefault();
       onClose();
       document.querySelector<HTMLElement>("[data-settings-toggle]")?.focus();
     };
@@ -29,7 +31,7 @@ export function Settings({ context, onClose }: { context: DesignContext; onClose
   const invalid = model.data.invalidFrames.value;
   const version = model.data.bridgeVersion.value;
   return (
-    <aside ref={root} class="panel" aria-label={t("settings.title")}>
+    <aside data-keyboard-layer ref={root} class="panel" aria-label={t("settings.title")}>
       <AppearanceChoices context={context} showTheme={false} />
       <a class="nav-link" href={formatRoute({ view: "settings", section: "general" })} onClick={onClose}>
         {t("settings.all")}

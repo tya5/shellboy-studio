@@ -1,3 +1,4 @@
+import { hasKeyboardLayer } from "../OverlayHost";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
@@ -81,5 +82,5 @@ export function LayoutSeparator({ side, label, controls, width, min, max, disabl
 
 function overlayKey(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === 229 ||
-    document.activeElement?.closest("[data-overlay-root], [data-overlay-slot], dialog[open]") != null;
+    hasKeyboardLayer(document);
 }

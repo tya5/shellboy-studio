@@ -13,3 +13,5 @@ Styles: style.css in this directory.
 Each App owns its registration and dismissals. Standalone component tests must mount an explicit host; an unhosted floating surface or WorkSheet does not mount.
 
 Escape only reaches overlays registered to the focused modal, even if a root menu is still mounted underneath. With no modal open, Escape goes to the root layer that holds the focus or whose return target has it. When the focus is nowhere (the focused control was removed or disabled), the topmost root layer takes it, so Escape never reaches the view behind an open layer. A layer does not repair the focus for this.
+
+Page-level keyboard handlers share `hasKeyboardLayer`. An open dialog or a mounted `data-keyboard-layer` suspends page shortcuts regardless of focus. Floating panels mark their mounted surface; inline menus and quick Settings mark only while open. This does not replace a layer's own keyboard handling.
