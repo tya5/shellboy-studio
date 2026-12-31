@@ -24,16 +24,18 @@ use std::{
     path::Path,
 };
 
+type InvalidRecord = (Refusal, BrokenReason);
+
 pub(crate) trait KeptRecord:
     serde::de::DeserializeOwned + serde::Serialize + Send + Sync + 'static
 {
     const KIND: Kind;
     const FILE: &'static str;
     const LIMIT: usize;
-    fn validate(&self) -> Result<(), Refusal>;
+    fn validate(&self) -> Result<(), InvalidRecord>;
     const REPORT_BROKEN: bool = false;
-    fn broken(&self, _: Refusal) -> BrokenReason {
-        BrokenReason::Malformed
+    fn decode(bytes: &[u8]) -> Result<Self, BrokenReason> {
+        serde_json::from_slice(bytes).map_err(|_| BrokenReason::Malformed)
     }
     fn schedule(&self) -> Option<&str> {
         None
@@ -47,8 +49,8 @@ impl KeptRecord for Record {
     const KIND: Kind = Kind::Home;
     const FILE: &'static str = "home.json";
     const LIMIT: usize = MAX_SELECTION_BYTES;
-    fn validate(&self) -> Result<(), Refusal> {
-        validate(self)
+    fn validate(&self) -> Result<(), InvalidRecord> {
+        validate(self).map_err(|error| (error, BrokenReason::Malformed))
     }
     fn schedule(&self) -> Option<&str> {
         self.schedule_thread_id.as_deref()
@@ -58,7 +60,7 @@ impl KeptRecord for Record {
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeysRecord {
-    version: u64,
+    version: f64,
     slug: String,
     digest: String,
     source: String,
@@ -69,29 +71,23 @@ impl KeptRecord for KeysRecord {
     const FILE: &'static str = "keys.json";
     const LIMIT: usize = 32 * 1024;
     const REPORT_BROKEN: bool = true;
-    fn broken(&self, refusal: Refusal) -> BrokenReason {
-        match refusal {
-            Refusal::TooLarge => BrokenReason::TooLarge,
-            Refusal::InvalidFormat
-                if self.version != 1 || source_version(&self.source).is_some_and(|v| v != 1) =>
-            {
-                BrokenReason::Version
-            }
-            _ => BrokenReason::Malformed,
-        }
+    fn decode(bytes: &[u8]) -> Result<Self, BrokenReason> {
+        let value = version_one(bytes)?;
+        serde_json::from_value(value).map_err(|_| BrokenReason::Malformed)
     }
-    fn validate(&self) -> Result<(), Refusal> {
+    fn validate(&self) -> Result<(), InvalidRecord> {
+        if self.version != 1.0 {
+            return Err((Refusal::InvalidFormat, BrokenReason::Version));
+        }
         if self.source.len() > Kind::Keys.limit() {
-            return Err(Refusal::TooLarge);
+            return Err((Refusal::TooLarge, BrokenReason::TooLarge));
         }
         if !slug(&self.slug) {
-            return Err(Refusal::InvalidSlug);
+            return Err((Refusal::InvalidSlug, BrokenReason::Malformed));
         }
-        if self.version != 1 || source_version(&self.source) != Some(1) {
-            return Err(Refusal::InvalidFormat);
-        }
+        version_one(self.source.as_bytes()).map_err(|reason| (Refusal::InvalidFormat, reason))?;
         if self.digest != revision(self.source.as_bytes()) {
-            return Err(Refusal::InvalidDigest);
+            return Err((Refusal::InvalidDigest, BrokenReason::Malformed));
         }
         Ok(())
     }
@@ -102,11 +98,14 @@ impl KeptRecord for KeysRecord {
         Ok(())
     }
 }
-fn source_version(source: &str) -> Option<u64> {
-    serde_json::from_str::<serde_json::Value>(source)
-        .ok()?
-        .get("version")?
-        .as_u64()
+fn version_one(bytes: &[u8]) -> Result<serde_json::Value, BrokenReason> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| BrokenReason::Malformed)?;
+    match value.get("version").and_then(serde_json::Value::as_f64) {
+        Some(1.0) => Ok(value),
+        Some(_) => Err(BrokenReason::Version),
+        None => Err(BrokenReason::Malformed),
+    }
 }
 
 // The compact Keep envelope is larger than Reset; the longest revision is SHA-256 hex.
@@ -170,13 +169,11 @@ impl Observed {
         if revision == STANDARD_REVISION {
             return standard();
         }
-        let record = bytes.and_then(|bytes| {
-            serde_json::from_slice::<R>(&bytes).map_err(|_| BrokenReason::Malformed)
+        let record = bytes.and_then(R::decode).and_then(|record| {
+            record.validate().map_err(|(_, reason)| reason)?;
+            Ok(record)
         });
-        match record.and_then(|record| match record.validate() {
-            Ok(()) => Ok(record),
-            Err(error) => Err(record.broken(error)),
-        }) {
+        match record {
             Ok(record) => Selection::Kept { revision, record },
             Err(reason) => Selection::Broken {
                 revision,
@@ -326,7 +323,7 @@ pub(crate) async fn post<O: Owner, R: KeptRecord>(
 }
 
 async fn verify<O: Owner, R: KeptRecord>(state: &AppState<O>, record: &R) -> Result<(), Refusal> {
-    record.validate()?;
+    record.validate().map_err(|(refusal, _)| refusal)?;
     let Some(id) = record.schedule() else {
         return Ok(());
     };
@@ -368,7 +365,7 @@ fn commit<R: KeptRecord>(
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
     let result = commit_locked::<R>(data, &dir, &studio, write, verification);
-    lock.unlock().map_err(|_| Refusal::Unavailable)?;
+    let _ = lock.unlock();
     result
 }
 
