@@ -3469,7 +3469,13 @@ it.each([false, true])("keeps the shown Inbox question through a switch (new rep
     const old = await first;
     const current = await second;
     const late = () => t.okRaw(old.id, { node_id: "body-a", kind: "user", text: "Question A\n\nLate old body" });
-    if (!newestFirst) act(late);
+    if (!newestFirst) {
+      expect(t.wasCanceled(old.id)).toBe(true);
+      await act(async () => { late(); });
+      expect(card().textContent).toContain("Question A");
+      expect(card().textContent).not.toContain("Late old body");
+      expect(card().querySelector("textarea")?.value).toBe("A draft");
+    }
     const published = domPublication(page, () => card()?.querySelector("a[href='https://example.test/plan']")?.textContent === "plan");
     try {
       await act(async () => { t.okRaw(current.id, { node_id: "body-b", kind: "user", text: "Question B\n\nRead the [plan](https://example.test/plan)." }); });
@@ -3506,6 +3512,27 @@ it("keeps the draft and focus when a question body arrives, and answers after a 
     } finally { arrived.dispose(); }
     expect(card.querySelector("textarea")?.value).toBe("My draft");
     expect(document.activeElement).toBe(input);
+  } finally { model.dispose(); data.stop(); }
+});
+
+it("opens a saved CLI question with its own relative file link", async () => {
+  const id = "cli-question";
+  const { model, t, data } = await fixtureModel({ route: "inbox", realPending: true, pathBrowse: "available",
+    ownerResponds: call => call.command !== "history.read", configure(db) {
+      db.replies = [{ ...pendingReply(id, "lead", { kind: "name", name: "human" }, "Review the plan"), asked_by: null,
+        sender: { kind: "external_cli", label: "Release tool" } }];
+    } });
+  try {
+    const wanted = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+    const page = draw(model);
+    const link = () => page.querySelector<HTMLButtonElement>('.qdetail button[title="/saved/release/plan.md"]');
+    const arrived = domPublication(page, () => link()?.textContent === "release plan");
+    try {
+      const read = await wanted;
+      await act(async () => { t.okRaw(read.id, { node_id: id, kind: "user", cwd: "/saved/release", text: "Review the plan\n\nRead the [release plan](plan.md)." }); });
+      await arrived.promise;
+    } finally { arrived.dispose(); }
+    expect(page.querySelector(".qdetail .q")?.textContent).toContain("Release tool");
   } finally { model.dispose(); data.stop(); }
 });
 

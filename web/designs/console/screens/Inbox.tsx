@@ -1,5 +1,4 @@
-import { questionBody, useQuestionBody } from "./question-body";
-import type { ScreenData } from "../../../ui-core/src/owner-connection";
+import { QuestionBody, useQuestionBody } from "./question-body";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
@@ -49,11 +48,11 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   const pending = model.pending;
   const directory = inbox.names.state.value;
   const exact = pending.exact?.value;
-  const target = exact && "item" in exact ? { ...exact.item, recipient: "human", sender: undefined } : undefined;
+  const target = exact && "item" in exact ? { ...exact.item, recipient: "human" } : undefined;
   return {
     exact, target, t: model.t.value, directory,
     human: {
-      items: pending.items.value.map(item => ({ ...item, recipient: "human", sender: undefined })),
+      items: pending.items.value.map(item => ({ ...item, recipient: "human" })),
       loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
       // The status bar's fact: whether the connection is lost is shown there, never repeated here (Studio issue 590).
       connected: model.connection.value === "connected",
@@ -65,7 +64,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
     editDraft: pending.editDraft?.bind(pending), canRetryHandoff: !!pending.retryHandoff, canCancel: !!pending.cancel,
     groups: directory.items.filter(row => row.name !== "human").map(row => {
       const state = inbox.group(row.name)?.state.value;
-      const items = (state?.items ?? []).map(item => ({ id: item.message_id, answerSchema: item.answer_schema, threadId: item.asked_by, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender.label }));
+      const items = (state?.items ?? []).map(item => ({ id: item.message_id, answerSchema: item.answer_schema, threadId: item.thread_id, question: item.excerpt, askedAt: item.created_at, recipient: row.name, sender: item.sender }));
       return { row, state, items };
     }),
   };
@@ -125,7 +124,7 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
       default: await dispatchInboxAction(pending, action); return;
     }
   };
-  return <InboxView data={model.data} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
+  return <InboxView model={model} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route) }} locale={model.lang.value} />;
 }
 
@@ -180,7 +179,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   };
 }
 
-export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: ScreenData; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
+export function InboxView({ model, view, onIntent, enrolled, locale }: { model?: AppModel; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, rows, local, ages } = view;
   const peer = useEnrolledQuestions(enrolled, t, locale ?? "en");
   const failureId = useId();
@@ -192,20 +191,17 @@ export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: S
     : peer?.picked ? { kind: "enrolled" as const, question: peer.picked }
     : { kind: "local" as const, question: localQuestion };
   const wanted = detail.kind === "local" ? detail.question : undefined;
-  const request = useQuestionBody(data, wanted?.id, wanted?.threadId);
-  const scope = data && ownerScope(data);
-  const [shown, setShown] = useState<{ scope: typeof scope; id: string; body: typeof request.body }>();
+  const scope = model && ownerScope(model.data);
+  const [shown, setShown] = useState<{ scope: typeof scope; id: string }>();
   const previous = wanted && shown?.scope === scope && shown?.id !== wanted.id && shown
     ? visible.find(item => item.id === shown.id) : undefined;
-  const holding = previous !== undefined && request.body === undefined && view.target?.id !== wanted?.id;
+  const request = useQuestionBody(model, wanted?.id, wanted?.threadId, shown?.scope === scope ? shown?.id : undefined);
+  const holding = previous !== undefined && !request.ready && view.target?.id !== wanted?.id;
   const current = holding ? previous : wanted;
-  const body = holding ? shown?.body : request.body;
   useLayoutEffect(() => {
-    if (!wanted) { if (shown) setShown(undefined); }
-    else if (!holding && (shown?.id !== wanted.id || shown.scope !== scope || shown.body !== request.body)) {
-      setShown({ scope, id: wanted.id, body: request.body });
-    }
-  }, [wanted?.id, holding, scope, request.body, shown]);
+    if (!current) { if (shown) setShown(undefined); }
+    else if (shown?.id !== current.id || shown.scope !== scope) setShown({ scope, id: current.id });
+  }, [current?.id, scope, shown]);
   const enrolledDetail = detail.kind === "enrolled" ? detail.question : undefined;
   const readOnly = current !== undefined && current.recipient !== "human";
   // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
@@ -235,11 +231,11 @@ export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: S
   const failed = action?.failure && !action.waiting ? action.failure : undefined;
   const field = failed && answerErrorPointer(failed.error);
   const failure = failed && { message: field ? refusalWords(t, failed.action === "withdraw" ? "message.cancel" : "message.reply", failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
-  const threadTitle = (id: string | null, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
+  const threadTitle = (id: string | null | undefined, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
   const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} onClick={row.pick} />;
   const renderRow = (p: typeof visible[number]) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
-    const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
+    const title = threadTitle(p.sender && p.sender.kind !== "model" ? undefined : p.sender?.thread_id ?? p.threadId, p.sender?.label) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
     return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => { peer?.clearSelection(); onIntent({ type: "pick", id: p.id }); } });
   };
@@ -304,11 +300,11 @@ export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: S
           <QuestionCard
             key={current.id}
             id={current.id}
-            heading={<RequestParties t={t} from={current.threadId ? { kind: "thread", id: current.threadId, title: threadTitle(current.threadId) } : { kind: "name", name: current.sender || t("inbox.unknownSender") }} to={{ kind: "name", name: current.recipient }} />}
+            heading={<RequestParties t={t} from={current.threadId && (!current.sender || current.sender.kind === "model") ? { kind: "thread", id: current.sender?.thread_id ?? current.threadId, title: threadTitle(current.sender?.thread_id ?? current.threadId) } : { kind: "name", name: current.sender?.label || t("inbox.unknownSender") }} to={{ kind: "name", name: current.recipient }} />}
             label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
-            question={data ? questionBody(current.question, body, request, t, !holding) : current.question}
+            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} /> : current.question}
             typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}

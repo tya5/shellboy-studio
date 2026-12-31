@@ -106,7 +106,7 @@ it("explains the blank Answer without sending before typing and after deletion",
 
 it("keeps named questions read-only and emits only the selected continuation", () => {
   const onIntent = vi.fn();
-  const named = { ...question, recipient: "reviewer", sender: "Sender", askedAt: "2026-12-05T00:00:00Z", answerSchema: undefined };
+  const named = { ...question, recipient: "reviewer", sender: { kind: "external_cli" as const, label: "Sender" }, askedAt: "2026-12-05T00:00:00Z", answerSchema: undefined };
   const row = { name: "reviewer", pending: { count: 4, exact: false } };
   const root = draw({ ...empty, directory: { items: [row], cursor: "directory", loading: false },
     groups: [{ row, items: [named], state: { items: [], cursor: "group", loading: false } }], local: visible({}, named.id) }, onIntent);

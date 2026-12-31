@@ -487,6 +487,8 @@ export interface PendingReply {
   message_id: string;
   created_at: string;
   asked_by: string | null;
+  /** Saved-message Thread on named Inbox rows, independent of the sender. */
+  thread_id?: string;
   sender: ReplySender;
   recipient: { kind: "name"; name: string } | { kind: "thread"; thread_id: string };
   excerpt: string;

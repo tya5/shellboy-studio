@@ -2134,7 +2134,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.ownerError(call.id,'synthetic','fixture cancellation failed'); await operation;});
    expect(f.host.querySelector('#panel-page-decisions [role=alert]')?.textContent).toContain(f.model.t.value('inbox.withdrawNotAccepted'));
    await act(async()=>row.querySelector('button')!.click());
-   expect(f.host.querySelector('[data-panel-detail] [role=alert]')?.textContent).toContain(f.model.t.value('inbox.withdrawNotAccepted'));
+   await observePublication(f.host, () => [...f.host.querySelectorAll('[data-panel-detail] [role=alert]')].some(alert => alert.textContent === f.model.t.value('inbox.withdrawNotAccepted')));
    expect(f.host.textContent).not.toContain('fixture cancellation failed');
   } finally {f.model.dispose();f.data.stop();}
  });

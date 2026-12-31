@@ -8,11 +8,10 @@ import { captureConversationInput, createConversationIdentity } from "./conversa
 import type { DesignScheduler } from "./design";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { senderFact } from "../../data/src/sender";
-import { HistoryBodies, type BodyState, type RetainedBodies } from "./history-bodies";
+import { HistoryBodies, readHistoryBody, type BodyState, type RetainedBodies } from "./history-bodies";
 import type { Translate } from "./i18n";
 import type { ConnectionView, OwnSend } from "./model";
 import { ownSendPresentation, projectDeferredOwnInputs } from "./own-send-presentation";
-import { refusalWords } from "./refusal-words";
 import { ShellActivity, type RetainedShellOutputs } from "./shell-activity";
 import { threadControls } from "./status";
 import { projectThread } from "./threads";
@@ -295,10 +294,7 @@ export class ConversationBinding {
     const reader = expected !== undefined && Object.prototype.hasOwnProperty.call(expected, "reader") ? expected.reader : this.longReader.peek();
     const bodies = panel ?? reader?.bodies;
     if (this.disposed || !this.mounted.peek() || (expected?.handle && expected.handle !== handle) || !bodies || this.longReader.peek() !== reader || (!panel && reader && !reader.ownerReadReady)) return;
-    const cacheKey = HistoryBodies.key(nodeId, expected?.identity);
     const position = { nodeId, ordinal: panel ? undefined : reader?.acceptedView.peek().rows.find(row => row.node_id === nodeId)?.selection?.ordinal };
-    const tokens = bodies.reads;
-    const set = (body: BodyState | undefined) => bodies.set(cacheKey, body);
     const autoQualified = () => {
       if (reader === undefined) return false;
       const snapshot = reader.acceptedView.peek();
@@ -312,72 +308,13 @@ export class ConversationBinding {
       const row = reader.acceptedView.peek().rows.find(row => row.node_id === nodeId);
       if (!row || !row.items || row.items.length === 0 || !row.items.every(item => item.kind === "text") || expected.handle !== undefined && !autoQualified()) return;
     }
-    const cached = bodies.peek(cacheKey);
-    if (cached?.text !== undefined && !cached.loading && cached.error === undefined && cached.continuation === undefined) {
-      bodies.touch(cacheKey);
-      return;
-    }
-    // One cache-slot owner; a manual click upgrades that token without a second RPC.
-    const existing = tokens.get(cacheKey);
-    if (existing !== undefined) {
-      if (expected?.handle === undefined) {
-        existing.manualAuthorized = true;
-        const reading = bodies.peek(cacheKey);
-        if (reading?.loading && !reading.asked) set({ ...reading, asked: true });
-      }
-      return;
-    }
-    const token = { position, manualAuthorized: expected?.handle === undefined, cancel: new Cancel() };
-    tokens.set(cacheKey, token);
-    const cancel = this.threadReads;
-    const forget = panel ? undefined : cancel.add(() => token.cancel.cancel());
-    const current = this.capture(() => this.longReader.peek() === reader && !token.cancel.cancelled && tokens.get(cacheKey) === token
+    const mounted = this.capture(() => this.longReader.peek() === reader);
+    const current = (token: { manualAuthorized: boolean }) => mounted()
       && (expected === undefined || (reader !== undefined
         ? reader.acceptedView.isCurrent(reader.acceptedView.peek()) && reader.acceptedView.peek().rows.some((row) => row.node_id === nodeId
           && (expected.kind === "deferred" ? row.items === null : row.items !== null && row.items !== undefined && row.items.length > 0 && row.items.every((item) => item.kind === "text") && (expected.identity === undefined ? (token.manualAuthorized || expected.handle === undefined || autoQualified()) : row.items.some((item) => item.item_identity === expected.identity))))
-        : false)));
-    const unpin = bodies.pin(cacheKey);
-    let text = cached?.text ?? "";
-    let cursor = cached?.continuation;
-    const keepPrefix = () => {
-      if (tokens.get(cacheKey) !== token || !bodies.peek(cacheKey)?.loading) return;
-      set(cursor === undefined ? cached : { text, loading: false, error: undefined, continuation: cursor });
-    };
-    const stop = token.cancel.add(() => {
-      keepPrefix();
-      unpin();
-    });
-    try {
-      set({ text: cached?.text, loading: true, error: undefined, continuation: cursor, ...(token.manualAuthorized && { asked: true as const }) });
-      for (;;) {
-        if (!current()) return;
-        const out = await this.ports.data.operations.historyGet(handle.context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
-        if (!current()) return;
-        if (!out.ok) {
-          if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: refusalWords(this.ports.translate(), "read", out.error), continuation: cursor });
-          return;
-        }
-        if (out.value.node_id !== nodeId) {
-          set({ text: undefined, loading: false, error: "history body node mismatch" });
-          return;
-        }
-        const next = text + out.value.text;
-        const continuation = out.value.next_cursor;
-        set({ text: next, loading: continuation !== undefined, error: undefined, continuation, ...(continuation !== undefined && token.manualAuthorized && { asked: true as const }) });
-        text = next;
-        if (continuation === undefined) return;
-        if (continuation === cursor) {
-          set({ text, loading: false, error: "History body continuation did not advance", continuation: cursor });
-          return;
-        }
-        cursor = continuation;
-      }
-    } finally {
-      keepPrefix();
-      stop();
-      unpin();
-      forget?.();
-      if (tokens.get(cacheKey) === token) tokens.delete(cacheKey);
-    }
+        : false));
+    await readHistoryBody(this.ports.data.operations, handle.context, bodies, position, this.ports.translate,
+      { identity: expected?.identity, manual: expected?.handle === undefined, current, lifetime: panel ? undefined : this.threadReads });
   }
 }

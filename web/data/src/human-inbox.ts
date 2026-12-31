@@ -34,6 +34,7 @@ export type QuestionAction = {
 export interface PendingItem {
   id: string;
   threadId: string;
+  sender?: PendingReply["sender"];
   question: string;
   askedAt: string | undefined;
   answerSchema?: AnswerSchema | undefined;
@@ -100,9 +101,9 @@ export function questionActable(canAct: boolean, exact: ExactQuestion | undefine
   return canAct && !(exact?.id === id && "item" in exact && exact.unconfirmed);
 }
 
-function humanQuestion(row: PendingReply): PendingItem | undefined {
-  if (!row.asked_by || row.recipient.kind !== "name" || row.recipient.name !== "human") return undefined;
-  return { id: row.message_id, threadId: row.asked_by, question: row.excerpt, askedAt: row.created_at, answerSchema: row.answer_schema };
+function humanQuestion(row: PendingReply, threadId = row.thread_id): PendingItem | undefined {
+  if (!threadId || row.recipient.kind !== "name" || row.recipient.name !== "human") return undefined;
+  return { id: row.message_id, threadId, sender: row.sender, question: row.excerpt, askedAt: row.created_at, answerSchema: row.answer_schema };
 }
 
 type Connected = Extract<OwnerState, { state: "connected" }>;
@@ -205,7 +206,7 @@ export class HumanInbox implements PendingAdapter {
     // The handed-off question's Thread name is held with the question, as the rows' names are (Studio issues 590, 602).
     const exact = this.exactSig;
     this.stopTitles = data.trackThreadRows(function* () {
-      for (const item of state.value.items) if (item.asked_by) yield item.asked_by;
+      for (const item of state.value.items) if (item.thread_id) yield item.thread_id;
       const question = exact.value;
       if (question && "item" in question) yield question.item.threadId;
     });
@@ -230,7 +231,7 @@ export class HumanInbox implements PendingAdapter {
     if (!this.scope || this.scope !== this.currentScope()) return;
     const item = this.items.peek().find(item => item.id === id) ?? this.held.get(id)?.item ?? (
       source?.context.owner === this.data.ownerContext && source.context.threadId === source.row.asked_by && source.row.message_id === id
-        ? humanQuestion(source.row) : undefined);
+        ? humanQuestion(source.row, source.context.threadId) : undefined);
     if (!item) return;
     if (!this.held.has(id)) this.held.set(id, { item });
     this.show(id);
@@ -404,7 +405,6 @@ export class HumanInbox implements PendingAdapter {
     }, async (cursor, cancel) => {
       const page = await this.data.operations.namedHumanPage(cursor, { cancel });
       if (!page.ok) return page;
-      if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", diagnosticText: "named reply lacks its asking Thread" } };
       return { ok: true, value: { page: page.value, header: page.value.changeCursor } };
     }, { keep: true, rebinds: true });
   }

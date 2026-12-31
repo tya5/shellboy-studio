@@ -85,7 +85,7 @@ type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
 };
 
 export function ConversationFileLinks({ model, scope: suppliedScope, node, children }: {
-  model: NodeLinkModel; scope?: Pick<NonNullable<AppModel["binding"]["value"]>, "threadId" | "longReader" | "capture"> & { handle?: { detail: { value: { value?: ThreadDetails } } } }; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
+  model: NodeLinkModel; scope?: LinkLifetime & { threadId?: string; longReader?: NonNullable<AppModel["binding"]["value"]>["longReader"]; handle?: { detail: { value: { value?: ThreadDetails } } } }; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
 }) {
   const cwd = node?.cwd;
   const owner = ownerScope(model.data);
@@ -101,7 +101,7 @@ export function ConversationFileLinks({ model, scope: suppliedScope, node, child
   const local = model.connection.value === "connected" && localCapability && !!binding;
   const scope = model.data.sidebarOwner.value;
   const generation = model.data.connectionGeneration.value;
-  const reader = binding?.longReader.value;
+  const reader = binding?.longReader?.value;
   const snapshot = reader?.acceptedView.current;
   const current = !reader || !!snapshot && reader.acceptedView.isCurrent(snapshot);
   const context = useMemo(() => {

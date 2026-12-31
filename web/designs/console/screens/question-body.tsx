@@ -1,63 +1,55 @@
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
-import { Cancel } from "../../../data/src";
-import type { ScreenData } from "../../../ui-core/src/owner-connection";
-import { ownerScope } from "../../../ui-core/src/owner-connection";
-import type { Translate } from "../../../ui-core/src/i18n";
+import type { AppModel } from "../../../ui-core/src";
+import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
+import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 import { Button } from "../system/components/Button";
 import { Markdown } from "../system/components/Message";
 import { HELD, running } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
+import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
 
-type Body = { text?: string; cursor?: string; failed?: true };
-
-const unreadable: Body = { failed: true };
-
-export function useQuestionBody(data: ScreenData | undefined, id?: string, threadId?: string | null) {
+export function useQuestionBody(model: AppModel | undefined, id?: string, threadId?: string | null, held?: string) {
+  const data = model?.data;
   const owner = data && ownerScope(data);
-  const identity = useMemo(() => ({ data, id, threadId }), [data, id, threadId, owner]);
-  const [read, setRead] = useState<{ identity: typeof identity; body: Body; demand?: object }>();
-  const [request, setRequest] = useState<{ identity: typeof identity; from?: Body }>();
-  const demand = request?.identity === identity ? request : undefined;
+  const bodies = useMemo(() => model && new HistoryBodies(model.retainedBodies), [model, id, threadId, owner]);
+  const [settled, setSettled] = useState<HistoryBodies>();
+  useLayoutEffect(() => bodies && id ? bodies.pin(HistoryBodies.key(id)) : undefined, [bodies, id]);
+  useLayoutEffect(() => model && held ? model.retainedBodies.pin(HistoryBodies.key(held)) : undefined, [model, held]);
   const canRead = !!data && !!id && !!threadId;
+  const read = (manual: boolean) => {
+    if (!model || !data || !bodies || !id || !threadId || !owner) return;
+    const current = () => bodies.active && peekOwnerScope(data) === owner;
+    void readHistoryBody(data.operations, data.threadContext(threadId), bodies, { nodeId: id, ordinal: undefined },
+      () => model.t.peek(), { current, manual, onePage: true }).then(() => { if (current()) setSettled(bodies); });
+  };
   useLayoutEffect(() => {
-    if (!data || !id || !threadId) return;
-    const cancel = new Cancel();
-    const context = data.threadContext(threadId);
-    void (async () => {
-      let text = demand?.from?.text;
-      let cursor = demand?.from?.cursor;
-      const pages = new Set<string>();
-      if (cursor !== undefined) pages.add(cursor);
-      for (;;) {
-        const out = await data.operations.historyGet(context, { node_id: id, ...(cursor !== undefined && { cursor }) }, { cancel });
-        if (cancel.cancelled) return;
-        const value = out.ok && out.value;
-        if (!value || value.node_id !== id || (!value.text && text === undefined) || value.next_cursor !== undefined && pages.has(value.next_cursor)) {
-          setRead({ identity, demand, body: { text, cursor, failed: true } });
-          return;
-        }
-        text = (text ?? "") + value.text;
-        cursor = value.next_cursor;
-        // The automatic read is one bounded page. The existing full-message action follows the continuation.
-        if (!demand?.from?.cursor || cursor === undefined) {
-          setRead({ identity, demand, body: { text, cursor } });
-          return;
-        }
-        pages.add(cursor);
-      }
-    })();
-    return () => cancel.cancel();
-  }, [identity, demand]);
-  const current = read?.identity === identity ? read : undefined;
-  const body = id && !canRead ? unreadable : current?.body;
-  return { body, canRead, busy: canRead && (!current || current.demand !== demand), readMore: (from?: Body) => setRequest({ identity, from }) };
+    if (id && !bodies?.get(id)?.text) read(false);
+    return () => bodies?.dispose();
+  }, [bodies]);
+  const body = id ? bodies?.get(id) : undefined;
+  return { bodies, canRead, ready: !canRead || settled === bodies || !!body && !body.loading, read };
 }
 
-export function questionBody(excerpt: string, body: Body | undefined, read: ReturnType<typeof useQuestionBody>, t: Translate, active = true) {
-  const state = !active ? HELD : read.busy ? running(t("convo.loadingBody")) : undefined;
+type Read = ReturnType<typeof useQuestionBody>;
+
+export function QuestionBody({ model, excerpt, id, threadId, read, active = true }: {
+  model: AppModel; excerpt: string; id: string; threadId?: string | null; read: Read; active?: boolean;
+}) {
+  const t = model.t.value;
+  const owner = ownerScope(model.data);
+  const scope = useMemo(() => {
+    let live = true;
+    return { threadId: threadId ?? undefined, retire: () => { live = false; }, capture: (check: () => boolean) => () => live && check() };
+  }, [model, owner, id, threadId]);
+  useLayoutEffect(() => scope.retire, [scope]);
+  const body = read.bodies?.get(id);
+  const failed = body?.error || active && read.ready && !body?.text;
+  const state = !active ? HELD : body?.loading ? running(t("convo.loadingBody")) : undefined;
   return <>
-    {body?.text === undefined ? excerpt : <Markdown text={body.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />}
-    {body?.failed ? <Notice tone="bad" actions={read.canRead && <Button variant="retry" state={state} onClick={() => read.readMore(body.cursor === undefined ? undefined : body)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
-      : body?.cursor !== undefined ? <Button variant="ghost" state={state} onClick={() => read.readMore(body)}>{t("convo.fullMessage")}</Button> : null}
+    {body?.text ? <ConversationFileFeedback model={model} scope={scope}><ConversationFileLinks model={model} scope={scope} node={body}>
+      <Markdown text={body.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
+    </ConversationFileLinks></ConversationFileFeedback> : excerpt}
+    {failed ? <Notice tone="bad" actions={read.canRead && <Button variant="retry" state={state} onClick={() => read.read(false)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
+      : body?.continuation !== undefined ? <Button variant="ghost" state={state} onClick={() => read.read(true)}>{t("convo.fullMessage")}</Button> : null}
   </>;
 }
