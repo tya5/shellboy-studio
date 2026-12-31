@@ -819,7 +819,7 @@ function BodyReadMessage({model,node,displayText}:{model:AppModel;node:HistoryIt
 function BodyReadButton({model,nodeId,itemIdentity,typedNode,unavailable}:{model:AppModel;nodeId:string;itemIdentity?:string;typedNode?:boolean;unavailable?:boolean}) {
   const binding = useContext(MountedConversation);
   const body=binding?.bodyState(nodeId,itemIdentity);
-  if (unavailable) return <span class="muted caption" data-body-unavailable="">{model.t.value("work.textUnavailable")}</span>;
+  if (unavailable || body?.bounded) return <span class="muted caption" data-body-unavailable="">{model.t.value("work.textUnavailable")}</span>;
   return <Button variant="ghost" state={body?.loading && body.asked ? running(model.t.value("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(nodeId, typedNode ? { kind: "typed", identity: undefined } : itemIdentity === undefined ? undefined : { kind: "typed", identity: itemIdentity })}>{model.t.value("convo.fullMessage")}</Button>;
 }
 
@@ -894,10 +894,10 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
       </div> : senderDisplay.claim ? <div class="caption">{senderDisplay.claim}</div> : null}
       {(needsFullRead || !nodeAuthoritative && (row.truncated || bodyPartial) && body?.text === undefined) ? (
         <span class="more">
-          {bodyUnavailable ? <span class="muted caption" data-body-unavailable="">{t("work.textUnavailable")}</span> : <Button variant="ghost" state={body?.loading && body.asked ? running(t("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(row.id, nodeAuthoritative ? { kind: "typed", identity: undefined } : row.itemIdentity === undefined ? undefined : { kind: "typed", identity: row.itemIdentity })}>
+          {bodyUnavailable || body?.bounded ? <span class="muted caption" data-body-unavailable="">{t("work.textUnavailable")}</span> : <Button variant="ghost" state={body?.loading && body.asked ? running(t("convo.loadingBody")) : undefined} onClick={() => void binding?.loadBody(row.id, nodeAuthoritative ? { kind: "typed", identity: undefined } : row.itemIdentity === undefined ? undefined : { kind: "typed", identity: row.itemIdentity })}>
             {t("convo.fullMessage")}
           </Button>}
-          {body?.error ? <span class="muted caption">{body.error}</span> : null}
+          {body?.error && !body.bounded ? <span class="muted caption">{body.error}</span> : null}
         </span>
       ) : null}
     </SavedMessageView></ConversationFileLinks>

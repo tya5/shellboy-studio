@@ -302,7 +302,7 @@ it('shows the saved Markdown body in the Decisions detail without changing its l
  const question = pendingReply('saved-question', 'lead', { kind: 'name', name: 'human' }, 'Confirm the route');
  const f = await setupExposedPanel({ realPending: true, configure(db) {
   db.replies = [question];
-  db.bodies[question.message_id] = 'Confirm the route\n\nRead the [route plan](https://example.test/route).\n\n- Check the departure';
+  db.bodies[question.message_id] = 'Confirm the route\n\nRead the [route plan](https://example.test/route) and [departure file](departure.md).\n\n- Check the departure';
  } });
  try {
   act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
@@ -314,6 +314,7 @@ it('shows the saved Markdown body in the Decisions detail without changing its l
   await observePublication(f.host, () => body()?.querySelector('a')?.textContent === 'route plan');
   expect(body()?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/route');
   expect(body()?.querySelector('li')?.textContent).toBe('Check the departure');
+  expect(body()?.querySelector('button[title="/fixture/panel/departure.md"]')?.textContent).toBe('departure file');
  } finally { f.model.dispose(); f.data.stop(); }
 });
 

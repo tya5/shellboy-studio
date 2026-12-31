@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
 import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
@@ -7,6 +7,7 @@ import { Markdown } from "../system/components/Message";
 import { HELD, running } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
+import { MountedConversation } from "./conversation-host";
 
 export function useQuestionBody(model: AppModel | undefined, id?: string, threadId?: string | null, held?: string) {
   const data = model?.data;
@@ -37,10 +38,12 @@ export function QuestionBody({ model, excerpt, id, threadId, read, active = true
 }) {
   const t = model.t.value;
   const owner = ownerScope(model.data);
+  const mounted = useContext(MountedConversation);
+  const handle = mounted?.threadId === threadId ? mounted?.handle : undefined;
   const scope = useMemo(() => {
     let live = true;
-    return { threadId: threadId ?? undefined, retire: () => { live = false; }, capture: (check: () => boolean) => () => live && check() };
-  }, [model, owner, id, threadId]);
+    return { threadId: threadId ?? undefined, handle, retire: () => { live = false; }, capture: (check: () => boolean) => () => live && check() };
+  }, [model, owner, id, threadId, handle]);
   useLayoutEffect(() => scope.retire, [scope]);
   const body = read.bodies?.get(id);
   const failed = body?.error || active && read.ready && !body?.text;
@@ -49,7 +52,7 @@ export function QuestionBody({ model, excerpt, id, threadId, read, active = true
     {body?.text ? <ConversationFileFeedback model={model} scope={scope}><ConversationFileLinks model={model} scope={scope} node={body}>
       <Markdown text={body.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
     </ConversationFileLinks></ConversationFileFeedback> : excerpt}
-    {failed ? <Notice tone="bad" actions={read.canRead && <Button variant="retry" state={state} onClick={() => read.read(false)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
+    {failed ? <Notice tone="bad" actions={read.canRead && !body?.bounded && <Button variant="retry" state={state} onClick={() => read.read(false)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
       : body?.continuation !== undefined ? <Button variant="ghost" state={state} onClick={() => read.read(true)}>{t("convo.fullMessage")}</Button> : null}
   </>;
 }
