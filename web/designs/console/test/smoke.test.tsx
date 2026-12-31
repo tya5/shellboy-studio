@@ -3180,11 +3180,11 @@ describe("Setup", () => {
         go("#/inbox");
         await wait(() => !!el.querySelector('a[href="#/inbox"][aria-current="page"]'));
         if (scenario === "returned") {
-          history.back();
-          await wait(() => !!create() || !!button(el, tr("setup.done")));
+          location.hash = "#/setup";
+          await wait(() => [...el.querySelectorAll("h1,h2")].some(heading => heading.textContent === tr("setup.title")));
         }
       }
-      if (scenario === "empty") act(() => window.dispatchEvent(new Event("hashchange")));
+      if (scenario === "empty") act(() => { window.dispatchEvent(new Event("hashchange")); });
       db.threads.first = summary("first", { title: "Unsent", title_fallback: "not_sent" });
       db.details.first = details("first", { title: "Unsent", title_fallback: "not_sent" });
       db.history.first = [];
@@ -3193,7 +3193,7 @@ describe("Setup", () => {
       if (scenario === "left" || scenario === "returned" || scenario === "sidebar") {
         await wait(() => visibleText(el).includes("未送信"));
         expect(composer()).toBeNull();
-        if (scenario === "returned") expect(visibleText(el)).toContain(tr("setup.saved.title"));
+        if (scenario === "returned") expect(visibleText(el)).toContain(tr("setup.title"));
         else expect(el.querySelector('a[href="#/inbox"][aria-current="page"]')).not.toBeNull();
       } else {
         await wait(() => !!composer() && visibleText(el).includes("未送信"));

@@ -1,7 +1,7 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { QuestionBody, useQuestionBody } from "./question-body";
 import { ConversationHomeTrial } from "./ConversationHomeTrial";
 import type { HomeOffer } from "../../../ui-core/src/home-choice";
-import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
@@ -1685,7 +1685,7 @@ function useInspectorForYou(context: ThreadContext) {
   const live = runtime.actions === context && binding?.context === context;
   const rows = card.rows.map((question): ListRowSpec => ({
     family: "list", id: question.id, title: question.question, mark: { kind: "thread-status", state: "awaiting" },
-    line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: decisions.direct.get(question.threadId)?.title ?? question.threadId, relation: "sender" } },
+    line2: question.threadId === context.threadId ? undefined : { left: { kind: "party", name: displayThreadTitle(t, decisions.direct.get(question.threadId)) ?? question.threadId, relation: "sender" } },
     target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "human-question", id: question.id, question, binding }, panelFocusReturn(opener), true) } : { kind: "none" },
   }));
   return { t, subject: "for-you",
@@ -1782,7 +1782,7 @@ function useInspectorDirectChildren(context: ThreadContext) {
     // The child's own summary decides, not the loaded human page (Studio issue 558, fact #3).
     const { category: status, awaiting } = threadAttention(row);
     const mark = status && { kind: "thread-status", state: status.mark, label: t(status.word) } as const;
-    const facts = { family: "list" as const, id: row.thread_id, title: row.title || row.thread_id,
+    const facts = { family: "list" as const, id: row.thread_id, title: displayThreadTitle(t, row) || row.thread_id,
       endCount: awaiting && awaiting.count > 0 ? { count: countFact(awaiting)!, label: t("sidebar.childrenAwaiting", { n: awaiting.count }) } : undefined,
       target: { kind: "link" as const, href: formatRoute({ view: "conversation", threadId: row.thread_id }) } };
     return mark ? { ...facts, mark, value: mark,
