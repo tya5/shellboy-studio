@@ -43,6 +43,8 @@ export function splitStableMarkdown(text: string): { stable: MarkdownSpan[]; tai
 
 type AppLinkRenderer = (destination: string, children: ComponentChildren) => ComponentChild;
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
+/** Draws a text's sample paragraph (its App link as `children`), where the caller shows one (Studio issue 743). */
+export const MessageAppSample = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<{
   render: AppLinkRenderer;
   image: (destination: string) => { key: string; href?: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
@@ -120,7 +122,7 @@ function openMarkdownImage(event: MouseEvent, open: (images: readonly ViewerImag
   }), index, link);
 }
 
-function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {
+function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, sample?: AppLinkRenderer): ComponentChildren {
   const template = document.createElement("template");
   template.innerHTML = html;
   const convert = (node: Node): ComponentChild => {
@@ -131,6 +133,7 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     const children = [...node.childNodes].map(convert);
     if (node.tagName === "SPAN" && props["data-studio-file"]) return <FileMarkdownLink destination={props["data-studio-file"]}>{children}</FileMarkdownLink>;
     if (node.tagName === "SPAN" && props["data-studio-app"]) return appLink?.(props["data-studio-app"], children) ?? children;
+    if (node.tagName === "DIV" && props["data-studio-app-sample"] && sample) return sample(props["data-studio-app-sample"], children);
     if (node.tagName === "SPAN" && props["data-studio-local-image"]) return <LocalMarkdownImage
       destination={props["data-studio-local-image"]} alt={props["data-alt"] ?? ""} title={props.title} grid={"data-grid" in props}>{children}</LocalMarkdownImage>;
     if (node.tagName === "IMG" && node.parentElement?.tagName === "A" && !node.parentElement.classList.contains("message-image-thumb")) return <WebMarkdownImage {...props} />;
@@ -144,13 +147,13 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
 }
 
 export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create, offerAction, moved }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create; offerAction?: OfferAction; moved?: ReadonlySet<string> | undefined }) {
-  const appLink = useContext(MessageAppLinks);
+  const [appLink, sample] = [useContext(MessageAppLinks), useContext(MessageAppSample)];
   const externalImages = useContext(MessageExternalImages);
   const rendered = useMemo(() => {
     let offer: HomeOffer | undefined;
-    const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined, moved);
-    return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink), offer };
-  }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages, !!offerAction, moved]);
+    const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined, moved, !!sample);
+    return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink, sample), offer };
+  }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, sample, externalImages, !!offerAction, moved]);
   return <>{rendered.children}{rendered.offer && offerAction ? <div class="message-home-offer">{offerAction(rendered.offer)}</div> : null}</>;
 });
 

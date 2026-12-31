@@ -72,6 +72,10 @@
   --size-choice-picture: 400px;
   /* Height of a choice's picture in a question card at phone width. */
   --size-choice-picture-narrow: 200px;
+  /* Height of a question's App sample box in a question card. */
+  --size-question-sample: 400px;
+  /* Height of a question's App sample box at phone width and in the right panel. */
+  --size-question-sample-narrow: 280px;
   /* Maximum width of the shared image viewer dialog. */
   --size-image-viewer: 1000px;
   /* Note column beside the image in the image viewer. */

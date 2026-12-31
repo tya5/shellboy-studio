@@ -12,7 +12,7 @@ import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useId, useLayoutEffect, useMemo, useState } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
-import { statusLabel, type AppModel } from "../../../ui-core/src";
+import { statusLabel, type AppModel, type DesignContext } from "../../../ui-core/src";
 import { readFailed, panelPageState, countFromCut, type CountCut, type CountEvidence } from "../../../ui-core/src/accepted-page";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Button } from "../system/components/Button";
@@ -75,7 +75,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
 export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { exact?: ReturnType<typeof inboxFacts>["exact"]; target?: ReturnType<typeof inboxFacts>["target"] }
   & { local: InboxState; ages: ReadonlyMap<string, string>; rows: ShownRows };
 
-export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch | undefined }) {
+export function Inbox({ model, owners, context }: { model: AppModel; owners: OwnerSwitch | undefined; context?: DesignContext }) {
   const inbox = useMemo(() => model.createNamedInbox(), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
@@ -126,7 +126,7 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
       default: await dispatchInboxAction(pending, action); return;
     }
   };
-  return <InboxView model={model} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
+  return <InboxView model={model} context={context} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route) }} locale={model.lang.value} />;
 }
 
@@ -181,7 +181,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   };
 }
 
-export function InboxView({ model, view, onIntent, enrolled, locale }: { model?: AppModel; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
+export function InboxView({ model, context, view, onIntent, enrolled, locale }: { model?: AppModel; context?: DesignContext | undefined; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, rows, local, ages } = view;
   const peer = useEnrolledQuestions(enrolled, t, locale ?? "en");
   const failureId = useId();
@@ -307,7 +307,8 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
             label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
-            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} moved={pictures?.moved} /> : current.question}
+            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} moved={pictures?.moved}
+              sample={context && { context, chosen: local.picked === current.id || view.target?.id === current.id, choose: () => onIntent({ type: "pick", id: current.id }) }} /> : current.question}
             typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field, pictures } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}

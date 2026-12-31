@@ -21,8 +21,9 @@ type LinkCommands = {
 type LinkLifetime = Pick<NonNullable<AppModel["binding"]["value"]>, "capture">;
 type LinkViewModel = Omit<LinkModel, "apps">;
 
-export function ConversationAppLinks({ model, children }: { model: LinkModel; children: ComponentChildren }) {
-  const binding = useContext(MountedConversation);
+/** `lifetime`: a place outside a Conversation (a question card) names its own; a pending link ends with its own unmount. */
+export function ConversationAppLinks({ model, lifetime, children }: { model: LinkModel; lifetime?: LinkLifetime; children: ComponentChildren }) {
+  const mounted = useContext(MountedConversation), binding = lifetime ?? mounted;
   const commands = useMemo<LinkCommands>(() => ({
     resolve: (folder, cancel, accept) => { void model.apps.resolveLink(folder, cancel).then(accept); },
     launch: (owner, target, values, cancel, accept) => { void model.apps.openResolvedLink(owner, target, values, cancel).then(accept); },

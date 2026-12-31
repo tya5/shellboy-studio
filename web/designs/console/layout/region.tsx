@@ -2,7 +2,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useState } from "preact/hooks";
 import type { DesignContext } from "../../../ui-core/src";
 import type { ConsoleNode, ConsolePart, LayoutApp } from "../../../ui-core/src/layout";
-import { LayoutAppHost } from "../screens/LayoutApp";
+import { EmbeddedAppHost } from "../screens/LayoutApp";
 import { PanelTabs, type PanelTabItem } from "../system/components/PanelTabs";
 import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 
@@ -123,5 +123,5 @@ function TabGroup<P extends ConsolePart>({ label, branches, render, exposed, own
 }
 
 export function layoutApp(context: DesignContext, spec: LayoutApp) {
-  return <LayoutAppHost key={`${spec.threadId}:${spec.name}`} context={context} spec={spec} />;
+  return <EmbeddedAppHost key={`${spec.threadId}:${spec.name}`} context={context} launch={spec} slot={spec.height} />;
 }

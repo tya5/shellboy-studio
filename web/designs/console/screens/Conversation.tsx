@@ -1,5 +1,5 @@
 import { displayThreadTitle } from "../../../ui-core/src/threads";
-import { QuestionBody, useChoicePictures, useQuestionBody } from "./question-body";
+import { QuestionBody, useChoicePictures, useQuestionBody, type SampleHost } from "./question-body";
 import { ConversationHomeTrial } from "./ConversationHomeTrial";
 import type { HomeOffer } from "../../../ui-core/src/home-choice";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
@@ -1208,7 +1208,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
     </div>;
 }
 
-function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visible, admitsQuestion }: { binding: ConversationBinding; visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
+function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visible, admitsQuestion, layoutContext }: { layoutContext?: DesignContext | undefined; binding: ConversationBinding; visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
   const connectionStatus = useContext(ConnectionStatus);
@@ -1232,7 +1232,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
     .filter((id): id is string => typeof id === "string") : [], false);
   const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
-  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} binding={detail.binding} question={detail.question} inScope={admitsQuestion?.(detail.question) === true} back={back} />;
+  if (detail.kind === "human-question") return <PanelHumanQuestion model={model} binding={detail.binding} question={detail.question} inScope={admitsQuestion?.(detail.question) === true} back={back} sample={layoutContext && { context: layoutContext, chosen: true, narrow: true }} />;
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
     const disconnected = model.connection.value !== "connected";
@@ -1328,7 +1328,8 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
   const answer = reply ? model.panelAction(reply.message_id, { kind: "answer", side }) : undefined;
   const answerBlock = answer && "reason" in answer ? answer.reason : undefined;
   const answerControl = control(blocked(answerBlock, t), connectionStatus);
-  const body = reply ? <QuestionBody model={model} excerpt={reply.excerpt} id={reply.message_id} threadId={reply.thread_id ?? binding.threadId} read={savedReply} moved={pictures?.moved} /> : null;
+  const body = reply ? <QuestionBody model={model} excerpt={reply.excerpt} id={reply.message_id} threadId={reply.thread_id ?? binding.threadId} read={savedReply} moved={pictures?.moved}
+    sample={layoutContext && { context: layoutContext, chosen: true, narrow: true }} /> : null;
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}><div class="panel-detail-head">{back}</div>
     {reply && answer && answer.kind !== "absent" ? <QuestionCard key={reply.message_id} id={`panel-${reply.message_id}`} typed={reply.answer_schema ? { schema: reply.answer_schema, t, field: operation && operation.disposition !== "pending" ? operation.field?.pointer : undefined, pictures } : undefined} heading={parties} waitingWord={side === "asked_by" ? t("status.awaiting") : undefined} question={body} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} error={error} state={answerControl.state} reason={answerControl.reason} emptyReason={t("inbox.answerEmpty")} onAnswer={text => { void model.runPanelOperation(reply.message_id, { kind: "answer", text, side }); }} />
       : reply ? <QuestionCard id={`panel-${reply.message_id}`} heading={parties} readOnly question={body}
@@ -1340,7 +1341,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
   </div>;
 }
 
-function PanelHumanQuestion({ model, binding, question, inScope, back }: { model: AppModel; binding: ConversationBinding; question: PendingItem; inScope: boolean; back: ComponentChildren }) {
+function PanelHumanQuestion({ model, binding, question, inScope, back, sample }: { model: AppModel; binding: ConversationBinding; question: PendingItem; inScope: boolean; back: ComponentChildren; sample?: SampleHost | undefined }) {
   const { id, threadId } = question;
   const stillOpen = binding.capture(() => {
     const detail = model.panelDetail.peek();
@@ -1373,7 +1374,7 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
   const pictures = useChoicePictures(model, saved, closed ? undefined : id, threadId);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}>
     <div class="panel-detail-head">{back}</div>
-    <QuestionCard id={`panel-human-${id}`} question={closed ? (item ?? question).question : <QuestionBody model={model} excerpt={(item ?? question).question} id={id} threadId={threadId} read={saved} moved={pictures?.moved} />}
+    <QuestionCard id={`panel-human-${id}`} question={closed ? (item ?? question).question : <QuestionBody model={model} excerpt={(item ?? question).question} id={id} threadId={threadId} read={saved} moved={pictures?.moved} sample={sample} />}
       heading={<RequestParties t={t} from={question.sender && question.sender.kind !== "model" ? { kind: "name", name: question.sender.label || t("inbox.unknownSender") } : { kind: "thread", id: question.sender?.thread_id ?? threadId, title: displayThreadTitle(t, asking) }} to={{ kind: "name", name: "human" }} />}
       waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
       typed={schema ? { schema, t, field, pictures } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
@@ -1436,7 +1437,7 @@ function RightPanel({ model, binding, opening, exposed, layout, layoutContext, p
     renderList={(id, visible) => !context ? opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null : Object.hasOwn(conversationInspectorLayout, id) ?
       <ImageViewerHost.Provider value={openImage}><PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /></ImageViewerHost.Provider> : null}
-    renderDetail={(tab, detail, close) => binding && <ImageViewerHost.Provider value={openImage}><PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} /></ImageViewerHost.Provider>} />;
+    renderDetail={(tab, detail, close) => binding && <ImageViewerHost.Provider value={openImage}><PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} layoutContext={layoutContext} /></ImageViewerHost.Provider>} />;
 }
 
 type InspectorRuntimeValue = {
