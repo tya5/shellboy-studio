@@ -71,7 +71,7 @@ function ConversationAppLink({ model, binding, commands, href, children }: { mod
   const launch = (launchOwner: AppLinkOwner, target: AppLinkTarget, cancel: Cancel) => {
     commands.launch(launchOwner, target, link.values, cancel, outcome => {
       if (!current(cancel)) return;
-      if (outcome.kind === "accepted") model.navigate({ view: "apps", appName: outcome.tab.name, appQuery: outcome.tab.query });
+      if (outcome.kind === "accepted") model.navigate({ view: "conversation", appName: outcome.tab.name, appQuery: outcome.tab.query });
       else if (outcome.kind === "refused") {
         if (outcome.refusal.expiredLink) show({ kind: "retired" });
         transition(cancel, { error: outcome.refusal.expiredLink ? t("apps.linkExpired") : outcome.refusal.message });

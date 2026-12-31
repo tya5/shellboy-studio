@@ -6,9 +6,11 @@ import { revealDocumentTab } from "../../owned-scrollport";
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
+import { Icon } from "../Icon";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 
-export type DocumentTab = { id: string; name: string; description?: string; mark?: "running" | "awaiting" | "error"; deleted?: boolean };
+/** `app`: the document is an App; its mark is the grid, in the error colour while `mark` is `error`. */
+export type DocumentTab = { id: string; name: string; description?: string; mark?: "running" | "awaiting" | "error"; deleted?: boolean; app?: boolean };
 
 const modifiedKey = (event: JSX.TargetedKeyboardEvent<HTMLElement>) =>
   event.isComposing || event.keyCode === 229 || hasKeyboardLayer(document) || event.altKey || event.ctrlKey || event.metaKey;
@@ -28,7 +30,8 @@ function Face({ tab, current, panel, identify, select, close, end, dragging }: {
     </button>
     <span class="document-tab-weight" aria-hidden="true">{tab.name}</span>
     <span class="document-tab-end">
-      {tab.mark && <span class="document-tab-mark" aria-hidden="true"><StatusMark status={tab.mark} label={tab.description ?? ""} word={false} /></span>}
+      {tab.app ? <span class="document-tab-mark" data-error={tab.mark === "error" || undefined} aria-hidden="true"><Icon role="nav.apps" size="small" /></span>
+        : tab.mark && <span class="document-tab-mark" aria-hidden="true"><StatusMark status={tab.mark} label={tab.description ?? ""} word={false} /></span>}
       {end}
     </span>
     <TooltipBubble {...tip.bubble} />

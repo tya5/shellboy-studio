@@ -8,7 +8,8 @@ import { render } from "../../../test/mounted-render";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { StandaloneApp } from "../screens/StandaloneApp";
-import { AppTabToolbar } from "../screens/AppTabToolbar";
+import { appTabEntries } from "../screens/AppPane";
+import { appDocument } from "../../../ui-core/src/arrangement";
 
 it("opens a sandboxed app from accepted launch values, and does not open it again on an owner change", async () => {
   const { model, t } = await fixtureModel();
@@ -35,7 +36,7 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
     expect(frame.title).toBe("Board");
     expect(frame.getAttribute("src")).toBe("/a/fresh/index.html");
     expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
-    expect(host.querySelector("a, .apps-toolbar, aside")).toBeNull();
+    expect(host.querySelector("a, aside")).toBeNull();
     expect(location.pathname + location.hash).toBe("/standalone/board/#?project=North%20Hall");
     expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/standalone/board/manifest.webmanifest");
     expect(document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.crossOrigin).toBe("use-credentials");
@@ -51,24 +52,21 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
   }
 });
 
-it("links to the accepted app identity in a separate ordinary browser tab", async () => {
+it("opens the accepted app identity in a separate ordinary browser tab from its tab menu", async () => {
   const { model, t } = await fixtureModel({ lang: "ja" });
-  const host = document.body.appendChild(document.createElement("div"));
+  const opened = vi.spyOn(window, "open").mockReturnValue(null);
   try {
     const request = t.request("apps.open", packet => (packet.args as { name?: string }).name === "board");
     const opening = model.apps.open("board", "project=North%20Hall");
     t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", session: "private", params: { project: "North Hall" }, labels: ["North Hall"] });
-    const opened = await opening;
-    if (opened.kind !== "accepted") throw new Error("Expected accepted app");
-    act(() => render(<AppTabToolbar model={model} tab={opened.tab} />, host));
-    const link = host.querySelector("a")!;
-    expect(link.textContent).toBe("単独で開く");
-    expect(link.getAttribute("href")).toBe("/standalone/board/#?project=North%20Hall");
-    expect(link.target).toBe("_blank");
-    expect(link.rel).toBe("noopener");
+    const accepted = await opening;
+    if (accepted.kind !== "accepted") throw new Error("Expected accepted app");
+    const entry = appTabEntries(model, appDocument("board", accepted.tab.query)).find(item => "label" in item && item.label === "単独で開く");
+    if (!entry || !("onSelect" in entry)) throw new Error("Expected the standalone entry");
+    entry.onSelect?.(null, null);
+    expect(opened).toHaveBeenCalledWith("/standalone/board/#?project=North%20Hall", "_blank", "noopener");
   } finally {
-    act(() => render(null, host));
-    host.remove();
+    opened.mockRestore();
     model.dispose();
   }
 });

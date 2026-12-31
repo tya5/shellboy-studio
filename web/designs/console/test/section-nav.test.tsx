@@ -12,17 +12,16 @@ import { AppModel, noPending, Preferences, type AnalyticsSection, type DesignCon
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Analytics } from "../screens/Analytics";
-import { AppsHost } from "../screens/Apps";
 import { SettingsView } from "../screens/SettingsView";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
-const screens = { apps: AppsHost, settings: ({ context }: { context: DesignContext }) => <SettingsView context={context} sidebarAvailable={false} />, analytics: Analytics };
+const screens = { settings: ({ context }: { context: DesignContext }) => <SettingsView context={context} sidebarAvailable={false} />, analytics: Analytics };
 type MenuView = keyof typeof screens;
 
 function mount(lang: Lang = "en") {
   const host = document.body.appendChild(document.createElement("div"));
-  let saved = JSON.stringify({ sectionNavCollapsed: { apps: true, settings: false, analytics: "true" } });
+  let saved = JSON.stringify({ sectionNavCollapsed: { settings: true, analytics: "true" } });
   const store = { read: () => saved, write: (value: string) => { saved = value; } };
   let preferences = new Preferences(store, DESIGNS);
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Section menus must not connect"); } });
@@ -55,10 +54,10 @@ function mount(lang: Lang = "en") {
   return { host, model, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 
-it.each(["apps", "settings", "analytics"] as const)("toggles and restores the %s menu independently", view => {
+it.each(["settings", "analytics"] as const)("toggles and restores the %s menu independently", view => {
   const m = mount();
-  const other = view === "apps" ? "settings" : "apps";
-  const initiallyExpanded = view !== "apps";
+  const other = view === "settings" ? "analytics" : "settings";
+  const initiallyExpanded = view !== "settings";
   const expectMenu = (visibleView: MenuView, expanded: boolean) => {
     expect(Boolean(m.link(m.host, visibleView))).toBe(expanded);
     return m.toggle(expanded);
@@ -69,19 +68,19 @@ it.each(["apps", "settings", "analytics"] as const)("toggles and restores the %s
     expectMenu(view, !initiallyExpanded);
     m.restore();
     m.show(other);
-    expectMenu(other, other === "settings");
+    expectMenu(other, other !== "settings");
     m.show(view);
     act(() => expectMenu(view, !initiallyExpanded).click());
     expectMenu(view, initiallyExpanded);
   } finally { m.close(); }
 });
 
-it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s phone sheet without changing its saved desktop menu", view => {
+it.each(["settings", "analytics"] as const)("opens and closes the %s phone sheet without changing its saved desktop menu", view => {
   const m = mount();
   try {
     m.show(view, true);
     const opener = m.toggle(false);
-    const toolbar = m.host.querySelector(view === "apps" ? ".apps-list > .head" : ".page-header-top");
+    const toolbar = m.host.querySelector(".page-header-top");
     expect(toolbar?.firstElementChild).toBe(opener);
     expect(m.host.querySelector(".subview-nav")).toBeNull();
     act(() => opener.click());
@@ -94,29 +93,10 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
     expect(document.activeElement).toBe(m.toggle(false));
     m.restore();
     m.show(view);
-    expect(Boolean(m.link(m.host, view))).toBe(view !== "apps");
+    expect(Boolean(m.link(m.host, view))).toBe(view !== "settings");
   } finally { m.close(); }
 });
 
-
-it("moves the shared opener between an open App's toolbar and the list's head", () => {
-  const m = mount();
-  const { model, host } = m;
-  try {
-    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, labels: [], url: "/fixture-app.html", session: "fixture",
-      thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
-    const open = { view: "apps", appName: "board", appQuery: "" } as const;
-    m.show("apps", true, open);
-    const toolbar = host.querySelector(".apps-toolbar")!;
-    const opener = m.toggle(false);
-    expect(toolbar.contains(opener)).toBe(true);
-    expect(opener.compareDocumentPosition(toolbar.querySelector("strong")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    m.show("apps", true);
-    expect(host.querySelector(".apps-list > .head")?.firstElementChild).toBe(m.toggle(false));
-    m.show("apps", false, open);
-    expect(host.querySelector(".subview-nav button")).not.toBeNull();
-  } finally { m.close(); }
-});
 
 it("puts the Settings Instructions opener outside the inset card", () => {
   const m = mount();

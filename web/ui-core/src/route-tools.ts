@@ -44,6 +44,7 @@ export function bindRouteTools(ports: Ports) {
     }),
   );
   // Apps read on opening the view. Open tabs stay open while other views show.
+  let asked: Route | undefined;
   disposers.push(
     effect(() => {
       const route = ports.route.value;
@@ -56,10 +57,13 @@ export function bindRouteTools(ports: Ports) {
       const route = ports.route.value;
       ports.connection.value; ports.data.owner.value;
       untracked(() => {
-        if (route.view !== "apps" || !route.appName) { ports.apps.leaveLaunch(); return; }
+        const moved = route !== asked;
+        asked = route;
+        // A card asks in place, without an address: only leaving that place ends it.
+        if (!route.appName) { if (moved) ports.apps.leaveLaunch(); return; }
         const name = route.appName;
         ports.apps.showLaunch(name, route.appQuery, !!route.appRouteInvalid, tab => {
-          if (tab.query !== route.appQuery) ports.navigate({ view: "apps", appName: tab.name, appQuery: tab.query });
+          if (tab.query !== route.appQuery) ports.navigate({ view: "conversation", appName: tab.name, appQuery: tab.query });
         });
       });
     }),
