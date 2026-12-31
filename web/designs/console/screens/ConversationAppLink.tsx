@@ -18,7 +18,7 @@ type LinkCommands = {
   resolve(folder: string, cancel: Cancel, accept: (result: Resolution) => void): void;
   launch(owner: AppLinkOwner, target: AppLinkTarget, values: Readonly<Record<string, string>>, cancel: Cancel, admit: () => boolean, accept: (result: LaunchSettlement) => void): void;
 };
-type LinkLifetime = Pick<NonNullable<AppModel["binding"]["value"]>, "capture" | "threadId">;
+type LinkLifetime = Pick<NonNullable<AppModel["binding"]["value"]>, "capture"> & { threadId?: string };
 type LinkViewModel = Omit<LinkModel, "apps">;
 
 /** `lifetime`: a place outside a Conversation (a question card) names its own; a pending link ends with its own unmount. */
