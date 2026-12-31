@@ -1,7 +1,7 @@
 import type { ComponentChildren, Ref } from "preact";
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { composerAction, dispatchKeyboardCommand } from "../../../../../ui-core/src";
+import { composerAction, focusComposerHistory } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { hasKeyboardLayer } from "../OverlayHost";
 import { Button } from "../Button";
@@ -59,7 +59,7 @@ export function Composer(props: { id?: string; textareaRef?: Ref<HTMLTextAreaEle
             e.preventDefault();
             submit();
           } else if (!hasKeyboardLayer(e.currentTarget.ownerDocument)
-            && dispatchKeyboardCommand(e, "composer", { focusHistory: props.focusHistory }, composing.current)) {
+            && focusComposerHistory(e, props.focusHistory, composing.current)) {
             e.preventDefault();
           }
         }}

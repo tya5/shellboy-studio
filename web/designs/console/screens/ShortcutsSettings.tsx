@@ -9,38 +9,33 @@ import { Icon, type IconRole } from "../system/components/Icon";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
-import { matchesShortcut, shortcutAvailable, shortcutRows } from "../../../ui-core/src/shortcut-map";
+import { matchesShortcut, shortcutAvailable, shortcutCaption, shortcutRows } from "../../../ui-core/src/shortcut-map";
 import "./shortcuts-settings.css";
 
 const icons: Record<CommandId, IconRole> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
   "view.home": "nav.home", "request.open-next": "request.direction", "thread.create": "thread.create", "threads.search": "thread.search",
-  "composer.focus": "composer.send", "conversation.newest": "conversation.newest", "panel.decisions": "nav.inbox",
+  "composer.focus": "thread.rename", "conversation.newest": "conversation.newest", "panel.decisions": "nav.inbox",
   "panel.work": "panel.work", "panel.outputs": "panel.outputs", "panel.thread": "panel.information",
   "nav.toggle": "shell.leftPanel", "panel.toggle": "shell.rightPanel", "conversation.focus": "nav.conversation",
 };
 
 
-function strokeText(stroke: KeyFacts): string {
-  const { key, code, ctrlKey, metaKey, altKey, shiftKey } = stroke;
-  const letter = /^[a-z]$/i.test(key) ? key.toUpperCase() : altKey && /^Key[A-Z]$/.test(code ?? "") ? code!.slice(3) : key;
-  const name = /^Digit[0-9]$/.test(code ?? "") ? code!.slice(5) : key === " " ? "Space" : letter;
-  return [ctrlKey && "Ctrl", metaKey && "Cmd", altKey && "Alt", shiftKey && "Shift", name].filter(Boolean).join("+");
-}
-
 export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel; sidebarAvailable: boolean }) {
   const t = model.t.value;
   const [pressed, setPressed] = useState<KeyFacts>();
-  const caption = pressed ? strokeText(pressed) : "";
+  const caption = pressed ? shortcutCaption(pressed) : "";
   const selection = model.shortcuts, trial = selection?.trial.value, saved = selection?.saved.value;
   const current = trial ?? (!selection?.off.value && saved?.kind === "kept" ? saved : undefined);
   const name = current?.record.label ?? current?.record.slug, threadId = current?.record.thread_id;
   const feedback = selection?.feedback.value;
   const owner = feedback?.owner;
+  const unread = selection && selection.active.value === undefined;
+  const offline = model.connection.value !== "connected";
   return <div class="shortcuts-settings" tabIndex={-1}>
     <PageHeader title={t("set.section.shortcuts")} titleAction={name && (threadId
-      ? <a class="shortcut-set-name" href={formatRoute({ view: "conversation", threadId })}>{name}</a>
+      ? <a class="nav-link shortcut-set-name" href={formatRoute({ view: "conversation", threadId })}>{name}</a>
       : <span class="shortcut-set-name">{name}</span>)} toolbar={<>
       <Field ariaLabel={t("shortcuts.capture")} placeholder={t("shortcuts.capture")} value={caption}
         leading={<Icon role="thread.search" size="small" />} readOnly inputMode="none" onKeyDown={event => {
@@ -57,7 +52,9 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
     {selection && (owner === "read" || owner === "reset") && <ActionRow><span role="status">{t(feedback?.state === "stale" ? "shortcuts.stale" : owner === "reset" ? "home.resetRefused" : "shortcuts.readFailed")}</span>
       <Button variant="retry" onClick={() => void selection.read(owner)}>{t("action.retry")}</Button></ActionRow>}
     {saved?.kind === "broken" && <p role="status">{t("shortcuts.readFailed")} ({saved.reason ?? saved.validation?.reason})</p>}
-    <ShortcutRows model={model} sidebarAvailable={sidebarAvailable} pressed={pressed} />
+    {unread && owner !== "read" && <ActionRow><span role="status">{t(offline ? "conn.disconnected" : "common.loading")}</span>
+      {offline && <Button variant="retry" onClick={() => void selection.read()}>{t("action.retry")}</Button>}</ActionRow>}
+    {!unread && <ShortcutRows model={model} sidebarAvailable={sidebarAvailable} pressed={pressed} />}
   </div>;
 }
 
@@ -72,7 +69,7 @@ export function ShortcutRows({ model, sidebarAvailable, pressed, trial }: { mode
     return { scope, row: { family: "property", id: `${scope}:${command}:${entry.custom}`, label: t(commands[command].name), value: {
       kind: "shortcut", key: keys!.join(" "), custom: entry.custom, icon: icons[command], unavailable: !available(command), strike: entry.strike,
       winners: winners?.map(({ view, winner }) => ({ icon: icons[winner.command], unavailable: !available(winner.command),
-        label: `${entry.replaced ? "" : `${t(`view.${view}`)}: `}${t(commands[winner.command].name)}` })),
+        scope: entry.replaced && winners.length === 1 ? undefined : `view.${view}`, command: commands[winner.command].name })),
     } } satisfies PropertyRowSpec };
   });
   return <>

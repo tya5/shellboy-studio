@@ -204,14 +204,14 @@ function AppSurface({ context }: { context: DesignContext }) {
   useEffect(() => listenForShortcuts(model, () => ({
     showView: view => model.showView(view),
     showHome: () => model.homeSelection?.choice.peek()?.kind === "kept" ? model.showView("home") : false,
-    toggleNav: (appRef.current?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
+    toggleNav: appWidth >= 900 ? toggleNav : undefined,
     togglePanel: panelKind === "absent" ? undefined : togglePanel,
     selectPanel: panelKind === "absent" ? undefined : tab => { model.setPanelTab(tab); if (panelKind === "sheet-closed") openPanelSheet(); else if (panelKind === "docked" && context.prefs.peek().panelCollapsed) model.togglePanel(); },
     createThread: () => { if (model.connection.peek() !== "connected") return false; void model.createThread(); },
     searchThreads: () => { const field = appRef.current?.querySelector<HTMLInputElement>('input[name="thread-search"]'); if (!field) return false; field.focus(); return field === document.activeElement; },
     focusComposer: () => { const field = currentPane()?.querySelector<HTMLElement>("[data-conversation-composer]"); if (!field) return false; field.focus(); return field === document.activeElement; },
     newest: () => { const button = currentPane()?.querySelector<HTMLButtonElement>(".jump-newest button"); if (!button) return false; button.click(); },
-  })), [model, context, panelKind, openPanelSheet]);
+  })), [model, context, panelKind, openPanelSheet, appWidth]);
 
   useEffect(() => {
     return scheduler.timeout(() => {

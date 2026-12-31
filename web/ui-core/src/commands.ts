@@ -68,7 +68,7 @@ export type CommandId = keyof typeof commands;
 export function commandHint(id: CommandId): string | undefined {
   const binding = commands[id].binding;
   if (!binding) return;
-  if (binding.kind === "escape") return "Escape";
+  if (binding.kind === "escape") return "Esc";
   if (binding.kind === "primary") return `Cmd/Ctrl+${binding.key}`;
   return `Alt+${binding.digit}`;
 }
@@ -81,18 +81,9 @@ export function matchesCommandBinding(binding: Binding, e: KeyFacts): boolean {
   return e.code === `Digit${binding.digit}` && !!e.altKey && !e.ctrlKey && !e.metaKey && (binding.allowShift || !e.shiftKey);
 }
 
-export function keyboardCommand(e: KeyFacts, scope: Command["scope"], composing = false): CommandId | undefined {
-  if (e.defaultPrevented || isImeKeydown(e, composing)) return;
-  return (Object.keys(commands) as CommandId[]).find(id => {
-    const command = commands[id];
-    return (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matchesCommandBinding(command.binding, e);
-  });
-}
-
 export function invokeCommand(id: CommandId, targets: CommandTargets): boolean { return commands[id].invoke(targets) !== false; }
 
-/** Dispatch at most one admitted command; an unavailable command never falls through. */
-export function dispatchKeyboardCommand(e: KeyFacts, scope: Command["scope"], targets: CommandTargets, composing = false): boolean {
-  const id = keyboardCommand(e, scope, composing);
-  return id !== undefined && invokeCommand(id, targets);
+export function focusComposerHistory(e: KeyFacts, focusHistory: Action | undefined, composing = false): boolean {
+  return !e.defaultPrevented && !isImeKeydown(e, composing)
+    && matchesCommandBinding(commands["conversation.focus"].binding!, e) && invokeCommand("conversation.focus", { focusHistory });
 }

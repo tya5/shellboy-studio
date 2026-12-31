@@ -1,9 +1,8 @@
 import { commands, type CommandId } from "./commands";
 import type { HomeRefusal } from "./home-choice";
-import type { ViewName } from "./route";
+import { customKey, defaultShortcuts, shortcutViews } from "./shortcut-map";
 
 export const MAX_KEYS_BYTES = 4096;
-export const shortcutViews = ["home", "conversation", "inbox", "analytics", "settings", "branches", "apps"] as const satisfies readonly ViewName[];
 type Scope = "everywhere" | typeof shortcutViews[number];
 export type KeysRow = { command: CommandId; scope: Scope; keys?: string[] };
 export type KeysRecord = { version: 1; slug: string; digest: string; source: string; label?: string; thread_id?: string };
@@ -24,8 +23,6 @@ type Diagnostic = RowRef & { reason: string; other?: RowRef | CommandId };
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const commandId = (v: unknown): v is CommandId => typeof v === "string" && Object.hasOwn(commands, v) && commands[v as CommandId].scope !== "composer";
 const scopeId = (v: unknown): v is Scope => v === "everywhere" || shortcutViews.some(view => view === v);
-const printable = (v: string) => /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(v);
-const stroke = (v: unknown, prefix: boolean) => typeof v === "string" && (printable(v) || /^Alt\+[0-9]$/.test(v) || prefix && v === "Ctrl+X");
 
 export function parseKeptKeys(source: string) {
   const fail = (reason: "too_large" | "invalid_format" | "unsupported_version") => ({ ok: false, reason } as const);
@@ -45,7 +42,7 @@ export function parseKeptKeys(source: string) {
       const { command, scope, keys } = row;
       if (!commandId(command)) { report("unknown_command"); continue; }
       if (!scopeId(scope) || commands[command].scope === "conversation" && scope !== "conversation") { report("invalid_scope"); continue; }
-      if (field === "bindings" && !(Array.isArray(keys) && keys.length >= 1 && keys.length <= 2 && keys.every((key, i) => stroke(key, i === 0 && keys.length === 2)))) { report("reserved_or_invalid_key"); continue; }
+      if (field === "bindings" && !(Array.isArray(keys) && keys.length >= 1 && keys.length <= 2 && keys.every((key, i) => customKey(key, i === 0 && keys.length === 2)))) { report("reserved_or_invalid_key"); continue; }
       const binding = commands[command].binding;
       if (field === "without" && (!binding || scope !== (commands[command].scope === "studio" ? "everywhere" : "conversation"))) { report("not_a_default"); continue; }
       const duplicate = rows.find(other => other.ref.field === field && other.command === command && other.scope === scope);
@@ -57,13 +54,9 @@ export function parseKeptKeys(source: string) {
     }
   }
   const effective = rows.flatMap(row => row.keys ? [{ ...row, keys: row.keys, owner: row.ref as RowRef | CommandId, ref: row.ref as RowRef | undefined }] : []);
-  for (const command of Object.keys(commands) as CommandId[]) {
-    const binding = commands[command].binding;
-    if (!binding || binding.kind === "escape") continue;
-    const scope = commands[command].scope === "studio" ? "everywhere" : "conversation";
-    if (rows.some(row => !row.keys && row.command === command && row.scope === scope)) continue;
-    const keys = [binding.kind === "number-row" ? `Alt+${binding.digit}` : `Primary+${binding.key}`];
-    effective.push({ command, scope, keys, owner: command, ref: undefined });
+  for (const row of defaultShortcuts) {
+    if (commands[row.command].scope === "composer" || rows.some(other => !other.keys && other.command === row.command && other.scope === row.scope)) continue;
+    effective.push({ ...row, owner: row.command, ref: undefined });
   }
   for (const [index, a] of effective.entries()) for (const b of effective.slice(index + 1)) {
     if (a.scope !== b.scope && a.scope !== "everywhere" && b.scope !== "everywhere") continue;

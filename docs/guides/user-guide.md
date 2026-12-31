@@ -182,7 +182,7 @@ With a keyboard, use Tab or Shift+Tab to leave a row menu and continue outside t
 | `Alt+8` | Apps |
 | `Cmd/Ctrl+B` | Show/hide sidebar |
 | `Alt+9` | Show/hide right panel |
-| `Escape` | Focus Conversation |
+| `Esc` | Focus Conversation |
 <!-- /command-defaults -->
 
 Use the number row for `Alt` shortcuts (Option on Mac). `Cmd/Ctrl+B` toggles the sidebar at desktop widths. `Alt+9` works with a Thread open in Conversation, including its phone sheet.
@@ -560,7 +560,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | `Alt+8` | アプリ |
 | `Cmd/Ctrl+B` | サイドバーの表示/非表示 |
 | `Alt+9` | 右パネルの表示/非表示 |
-| `Escape` | 会話に移動 |
+| `Esc` | 会話に移動 |
 <!-- /command-defaults -->
 
 `Alt`（Mac では Option）と数字列のキーを使います。`Cmd/Ctrl+B` はデスクトップ幅でサイドバーを開閉します。`Alt+9` は会話でスレッドを開いているときに使え、スマートフォンではシートを切り替えます。

@@ -22,12 +22,18 @@ async function mounted() {
   let disk: ReturnType<typeof chosen> | typeof standard = standard;
   let pending: { request: KeysWrite; release: (response: Response) => void; lose: (error: Error) => void } | undefined;
   const proposals = new Map<string, (response: Response) => void>();
-  const client = createKeysClient(async (url, init) => {
+  const http = createKeysClient(async (url, init) => {
     const path = String(url);
     if (path.startsWith("/keys-files/")) return new Promise(resolve => { proposals.set(path.split("/").at(-1)!, resolve); });
     if (init?.method === "POST") return new Promise((resolve, reject) => { pending = { request: JSON.parse(String(init.body)), release: resolve, lose: reject }; });
     return Response.json(disk);
   });
+  let keepReceipt: ReturnType<typeof http.write> | undefined;
+  const client = { ...http, write: (...args: Parameters<typeof http.write>) => {
+    const answer = http.write(...args);
+    if (args[1].kind === "keep") keepReceipt = answer;
+    return answer;
+  } };
   const f = await fixtureModel({ route: "conversation", threadId: "t", ownerResponds: () => true, keys: client, configure(db) {
     db.threads = { t: summary("t") }; db.details.t = details("t");
     db.history.t = ["amber", "blue"].map((slug, ordinal) => ({ kind: "assistant", node_id: slug, selection: { ordinal },
@@ -54,6 +60,8 @@ async function mounted() {
       else release(Response.json(disk));
       pending = undefined;
     },
+    conversation() { f.model.navigate({ view: "conversation", threadId: "t" }); },
+    get keepReceipt() { return keepReceipt!; },
     settings() { f.model.navigate({ view: "settings", section: "shortcuts" }); },
     close() { act(() => render(null, root)); root.remove(); f.model.dispose(); },
   };
@@ -80,15 +88,18 @@ it("turns a trial off immediately when Reset is pressed during Keep and a prefix
   try {
     act(() => m.button(m.label("blue"))!.click());
     await m.when(() => !!m.button(m.t("shortcuts.keep")), () => m.proposal("blue"));
+    await m.when(() => [...m.root.querySelectorAll("h1,h2")].some(h => h.textContent === m.t("view.apps")), () => { m.press("g"); m.press("a"); });
+    await m.when(() => !!m.button(m.t("shortcuts.keep")), m.conversation);
     act(() => m.button(m.t("shortcuts.keep"))!.click());
+    expect(m.pending?.request).toMatchObject({ kind: "keep", record: { label: "blue" } });
     await m.when(() => !!m.button(m.t("home.reset")), m.settings);
     act(() => { m.press("g"); });
-    await m.when(() => !m.root.textContent?.includes(m.t("shortcuts.custom")), () => m.button(m.t("home.reset"))!.click());
-    expect(m.pending?.request.kind).toBe("keep");
-    await m.when(() => ![...m.root.querySelectorAll('[role="status"]')].some(s => s.textContent === m.t("common.loading")), () => m.save());
+    await m.when(() => m.root.textContent?.includes(m.t("home.resetRefused")) === true, () => m.button(m.t("home.reset"))!.click());
+    await act(async () => { m.save(); expect(await m.keepReceipt).toMatchObject({ kind: "saved", choice: { record: { label: "blue" } } }); });
     act(() => { m.press("a"); m.press("g"); m.press("a"); });
     expect(m.button(m.t("home.reset"))).toBeDefined();
     expect(m.root.textContent).not.toContain(m.t("shortcuts.custom"));
+    expect(m.root.textContent).toContain(m.t("home.resetRefused"));
     act(() => m.button(m.t("home.reset"))!.click());
     expect(m.pending?.request).toEqual({ kind: "reset", revision });
     await act(async () => { m.save(); });

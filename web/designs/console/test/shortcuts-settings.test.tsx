@@ -37,7 +37,7 @@ it.each([1440, 390])("looks up a pressed default in the App at %d px without dis
       field.focus(); press(field, "b", true);
     });
     if (width === 1440) expect(toggle(t("nav.collapse"))).not.toBeNull();
-    await when(() => row(t("commands.history"))?.textContent?.includes("Escape") === true, () => { press(field, "Escape"); });
+    await when(() => row(t("commands.history"))?.textContent?.includes("Esc") === true, () => { press(field, "Escape"); });
     expect(document.activeElement).not.toBe(field);
     if (width === 1440) {
       await when(() => !!toggle(t("nav.expand")), () => { press(document.activeElement!, "b", true); });
