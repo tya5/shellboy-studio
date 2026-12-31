@@ -202,14 +202,15 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     return rows ? rows.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientTop : 0;
   };
   // Pointers held down inside this Conversation (Studio issue 752): while one is held, Studio does not move the
-  // Conversation; the pass waits and runs once at the release, from the state the person left.
+  // Conversation; the pass waits and runs once at the release, from the state the person left. A reveal asked
+  // meanwhile waits with it (the latest one) and is applied then, if its row is still here.
   const held = useRef(new Set<number>());
-  const waited = useRef(false);
+  const waited = useRef<{ reveal?: HTMLElement }>();
   // Model coordinates start at the measured rows, excluding captions and edge indicators.
   const sync = (revealNode?: HTMLElement, trigger = "commit") => {
     const box = el.current;
     if (!box || win.status.peek() === "loading" || !win.acceptedView.isCurrent(accepted)) return;
-    if (held.current.size) { waited.current = true; return; }
+    if (held.current.size) { waited.current = { reveal: revealNode ?? waited.current?.reveal }; return; }
     let start = 0;
     let measurements: [string, number][] = [];
     let previousFollowing = win.following.peek();
@@ -391,9 +392,10 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
         if ((event.target as Partial<Node> | null)?.nodeType !== undefined) return;
         held.current.clear();
       } else if (!held.current.delete((event as PointerEvent).pointerId)) return;
-      if (held.current.size || !waited.current) return;
-      waited.current = false;
-      latest.current?.sync(undefined, "release");
+      const pending = waited.current;
+      if (held.current.size || !pending) return;
+      waited.current = undefined;
+      latest.current?.sync(pending.reveal, "release");
     };
     const ends = ["pointerup", "pointercancel", "lostpointercapture", "blur"] as const;
     for (const type of ends) view.addEventListener(type, release, true);
