@@ -759,7 +759,9 @@ export class AppModel {
         this.conversationComposerFocus.value = undefined;
         this.arrangementLifetime++;
         this.arrangementState.value = saved;
-        if (saved) this.changeRoute(this.route.peek());
+        // The address keeps its own document: an App asked for before the directory was known has its tab again.
+        const route = this.route.peek();
+        if (saved || route.appName !== undefined) this.changeRoute(route);
       }));
     }));
     this.disposers.push(effect(() => {
