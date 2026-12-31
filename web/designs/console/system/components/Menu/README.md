@@ -15,7 +15,8 @@ glyph shape. The active theme owns the role-to-glyph mapping. Menu entries use `
   restores the captured focus target; Tab closes and lets focus move naturally.
 - ArrowUp/ArrowDown stop at the ends (Radix default `loop=false`); Home/PageUp and
   End/PageDown jump to the first and last enabled item. Printable characters use
-  typeahead. Enter/Space activate the focused entry.
+  typeahead; Menu consumes those presses. Enter/Space activate the focused entry.
+  An open menu suspends page-level shortcuts under the [OverlayHost keyboard policy](../OverlayHost/README.md).
 - `aria-labelledby` ties the menu to its trigger; the trigger's `aria-controls`
   identifies the menu.
 - The modal Popover layer consumes outside pointerdown; its click, auxclick, or

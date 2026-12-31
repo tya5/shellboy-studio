@@ -16,6 +16,10 @@ export function hasKeyboardLayer(document: Document, except?: Element | null): b
   return Array.from(document.querySelectorAll(keyboardLayerSelector)).some(layer => layer !== except);
 }
 
+export function isLayerEscape(event: KeyboardEvent): boolean {
+  return event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event);
+}
+
 function createOwner() {
   type Layer = Child & { scope: Element | null };
   const layers: Layer[] = [];
@@ -25,7 +29,7 @@ function createOwner() {
     (visibleFocusTarget(layer.returnFocus()) ?? (scope ? tabStops(scope).find(node => !layer.slot.contains(node)) : null))?.focus();
   };
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
+    if (!isLayerEscape(event)) return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
     const scope = target?.closest(modalSelector) ?? null;
     // Focus can leave a layer without a move (its control is removed or disabled): then the topmost open layer decides.

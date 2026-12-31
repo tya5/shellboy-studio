@@ -7,9 +7,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
 import { configSubjectState } from "../../../ui-core/src/config";
 import { SUBJECT_READY, subjectState } from "../../../ui-core/src/accepted-page";
-import { isImeKeydown, CAPABILITY_CONFIG, CONFIG_FIELDS, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, SETTING_WORDS, type ShownConfigKey, formatRoute, isHidden, settingsSection, settingText, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
+import { CAPABILITY_CONFIG, CONFIG_FIELDS, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, SETTING_WORDS, type ShownConfigKey, formatRoute, isHidden, settingsSection, settingText, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { hasKeyboardLayer } from "../system/components/OverlayHost";
+import { hasKeyboardLayer, isLayerEscape } from "../system/components/OverlayHost";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section as TypedSection } from "../system/section/Section";
@@ -48,7 +48,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   const returnToConversation = formatRoute({ view: "conversation", threadId: model.selectedId.value });
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event) && !hasKeyboardLayer(document)) window.location.hash = returnToConversation.slice(1);
+      if (isLayerEscape(event) && !hasKeyboardLayer(document)) window.location.hash = returnToConversation.slice(1);
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);

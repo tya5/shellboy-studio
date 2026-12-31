@@ -1126,18 +1126,33 @@ describe("Frame", () => {
     const { model, data } = await fixtureModel({ route: "settings", threadId: "lead" });
     const url = location.href;
     history.replaceState(null, "", "#/settings/general");
-    const page = draw(model);
+    const events = new AbortController();
+    addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)), { signal: events.signal });
     try {
+      const page = draw(model);
+      const settings = page.querySelector(".view .subview")!;
       const toggle = page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!;
       act(() => toggle.click());
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
-      const press = () => act(() => { toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
-      press();
+      const press = () => { toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
+      act(press);
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(location.hash).toBe("#/settings/general");
-      press();
-      expect(location.hash).toBe("#/conversation/lead");
-    } finally { history.replaceState(null, "", url); model.dispose(); data.stop(); }
+      expect(settings.querySelector(".subview-main h2")?.textContent).toBe(model.t.value("set.section.general"));
+      expect(settings.isConnected).toBe(true);
+      await act(async () => {
+        const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true, signal: events.signal }));
+        press();
+        await changed;
+      });
+      expect(settings.isConnected).toBe(false);
+      expect(page.querySelector(".view .convo")).not.toBeNull();
+      expect(page.querySelector(".conversation-header h1")?.textContent).toBe("Improve history search");
+    } finally {
+      events.abort();
+      history.replaceState(null, "", url);
+      model.dispose(); data.stop();
+    }
   });
 
   it("blocks page shortcuts until the filter menu closes", async () => {

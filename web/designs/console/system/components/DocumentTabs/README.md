@@ -50,3 +50,5 @@ past the last face. Touch scrolls the strip instead. The open-tabs row menu
 provides Move left, Move right, and Move to the next pane, alongside the
 existing placement actions and neutral Close tab. It uses the same move act
 as drag; folded strips use the neighbours as shown, not hidden pane order.
+
+Tab navigation and Delete defer while an overlay is open under the [OverlayHost keyboard policy](../OverlayHost/README.md).
