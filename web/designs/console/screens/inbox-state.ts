@@ -19,6 +19,13 @@ type TargetStatus = "loading" | "partial" | "failed" | "unavailable";
 type TargetRead = { id: string; humanIds: readonly string[]; status: TargetStatus };
 type Event = { type: "visible"; ids: readonly string[]; target?: TargetRead | undefined } | { type: "pick"; id: string };
 
+export function nextHumanQuestion(loaded: boolean | undefined, items: readonly { id: string }[], shown?: string) {
+  if (!loaded || !items.length) return;
+  const index = items.findIndex(item => item.id === shown);
+  const next = items[(index + 1) % items.length]?.id;
+  return next === shown ? undefined : next;
+}
+
 export function inboxAges(items: readonly { id: string; askedAt?: string | undefined }[], now: number) {
   return new Map(items.map(item => [item.id, formatAge(item.askedAt, now) ?? ""]));
 }

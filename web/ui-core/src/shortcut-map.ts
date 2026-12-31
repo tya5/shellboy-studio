@@ -2,12 +2,12 @@ import { commandHint, commands, isImeKeydown, matchesCommandBinding, type Comman
 import type { KeysRow } from "./kept-keys";
 import type { ViewName } from "./route";
 
-export function shortcutAvailable(id: CommandId, facts: { sidebar: boolean; apps: boolean; home: boolean }) {
+export function shortcutAvailable(id: CommandId, facts: { sidebar: boolean; apps: boolean; home: boolean; nextQuestion?: boolean }) {
   switch (id) {
     case "nav.toggle": return facts.sidebar;
     case "view.apps": return facts.apps;
     case "view.home": return facts.home;
-    case "request.open-next": return false;
+    case "request.open-next": return !!facts.nextQuestion;
     default: return true;
   }
 }

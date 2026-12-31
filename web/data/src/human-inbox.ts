@@ -44,6 +44,7 @@ export interface PendingAdapter {
   readonly error?: ReadonlySignal<OpError | undefined>;
   readonly loading?: ReadonlySignal<boolean>;
   readonly loadingMore?: ReadonlySignal<boolean>;
+  readonly confirmed?: ReadonlySignal<boolean>;
   readonly loaded?: ReadonlySignal<boolean>;
   readonly stale?: ReadonlySignal<boolean>;
   /**
@@ -126,6 +127,7 @@ export class HumanInbox implements PendingAdapter {
   readonly moreBlocked: ReadonlySignal<"unavailable" | "busy" | "failed" | undefined>;
   readonly loading: ReadonlySignal<boolean>;
   readonly loadingMore: ReadonlySignal<boolean>;
+  readonly confirmed: ReadonlySignal<boolean>;
   readonly loaded: ReadonlySignal<boolean>;
   readonly stale: ReadonlySignal<boolean>;
   readonly canAct: ReadonlySignal<boolean>;
@@ -175,6 +177,7 @@ export class HumanInbox implements PendingAdapter {
     this.moreBlocked = computed(() => { const s = state.value; return pageContinuationBlock(s) ?? (s.error ? "failed" : undefined); });
     this.loading = computed(() => state.value.loading);
     this.loadingMore = computed(() => state.value.loadingMore === true);
+    this.confirmed = computed(() => state.value.loaded === true && state.value.stale !== true);
     this.loaded = computed(() => state.value.loaded === true);
     this.stale = computed(() => { const s = state.value; return s.error !== undefined || !s.loaded || s.stale === true; });
     // Rows kept over an owner change are not confirmed (the cut's one "unconfirmed" fact, published as `stale`) until the
