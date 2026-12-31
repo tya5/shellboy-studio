@@ -283,6 +283,7 @@
   .inbox>header{padding:0}
   .qlist{border-right:0;overflow:visible;padding:0}
   .qdetail{overflow:visible;padding:0}
+  .inbox-addressed .qdetail{grid-row:2}
   .inbox .empty-state-root{margin:0;padding:0}
 }
 
