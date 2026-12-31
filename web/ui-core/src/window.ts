@@ -176,15 +176,14 @@ export class ConversationWindow {
     this.visibleRequestDemand.value = { generation: snapshot.generation, ids: next };
   }
 
-  private readonly branchRangeDemand = signal<{ generation: number; demand: import("./history-branch-marks").HistoryViewportRange }>();
+  /** The saved rows the viewport shows, named by History revision: a new cut that does not change them (a live frame) keeps it. */
+  private readonly branchRangeDemand = signal<import("./history-branch-marks").HistoryViewportRange>();
   get measuredBranchRange() { return this.branchRangeDemand.value; }
 
   setVisibleBranchRange(snapshot: WindowAcceptedSnapshot, demand: import("./history-branch-marks").HistoryViewportRange | undefined): void {
     if (!this.acceptedView.isCurrent(snapshot)) return;
-    const prior = this.branchRangeDemand.peek();
-    if (!demand && !prior) return;
-    if (prior?.generation === snapshot.generation && JSON.stringify(prior.demand) === JSON.stringify(demand)) return;
-    this.branchRangeDemand.value = demand && { generation: snapshot.generation, demand };
+    if (JSON.stringify(this.branchRangeDemand.peek()) === JSON.stringify(demand)) return;
+    this.branchRangeDemand.value = demand;
   }
 
   private restoringViewport?: SavedViewport & { recovery?: boolean };

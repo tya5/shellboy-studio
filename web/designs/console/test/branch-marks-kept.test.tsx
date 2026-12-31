@@ -35,11 +35,11 @@ const FORK_AT_1: Mark = { ordinal: 1, node_id: "n101", role: "fork", alternative
 const CHILD_AT_3: Mark = { ordinal: 3, node_id: "n103", role: "child", alternatives_count: 1 };
 
 /** A Conversation of five messages whose first page of marks is answered: a fork at n101 and a child at n103, each on its own row. */
-async function markedConversation() {
+async function markedConversation(capabilities?: string[]) {
   const callbacks: ResizeObserverCallback[] = [];
   vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} unobserve() {} disconnect() {} });
   const clock = animationClock();
-  const { model, t, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
+  const { model, t, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, configure: db => {
     db.history.lead = ["n100", "n101", "n102", "n103", "n104"].map(id => message(id, `Body ${id}`));
   } });
   respondAsOwner(t, db, call => call.command !== "thread.branches");
@@ -146,5 +146,30 @@ it("keeps every mark when a new message arrives, until the marks answer for the 
     expect(page.both()).toBe(true);
     await act(async () => { page.answer(read.id, [FORK_AT_1, CHILD_AT_3]); });
     expect(page.both()).toBe(true);
+  } finally { page.done(); }
+});
+
+it("reads the marks again for a committed change, never for a frame of a live reply (issue 750)", async () => {
+  const page = await markedConversation(["history.window", "live.text"]);
+  try {
+    const before = page.t.calls("thread.branches").length;
+    let offset = 0;
+    for (const words of ["The reply ", "grows ", "word ", "by ", "word."]) {
+      await act(async () => {
+        page.t.push({ t: "live", thread_id: "lead", attempt_id: "a1", gap: false, deltas: [{ offset, reasoning: false, text: words }] });
+        page.clock.deliver();
+        page.layout();
+      });
+      offset += words.length;
+    }
+    expect(page.el.textContent).toContain("The reply grows word by word.");
+    expect(page.t.calls("thread.branches")).toHaveLength(before);
+    expect(page.both()).toBe(true);
+    // A committed change of this Thread may have made or removed a branch: that reads the marks again.
+    const next = page.marksRead();
+    await act(async () => { page.t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false }); });
+    await act(async () => { page.clock.deliver(); page.layout(); });
+    await next;
+    expect(page.t.calls("thread.branches")).toHaveLength(before + 1);
   } finally { page.done(); }
 });
