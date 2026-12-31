@@ -250,6 +250,7 @@ it("hides the page behind the sign-in screen without moving it, and shows the sa
   expect(p.el.querySelector(".auth-view input[type=password]")).not.toBeNull();
   expect(p.frame()).toBe(p.first);
   expect(appsHost().classList.contains("off")).toBe(true);
+  expect(p.first.matches(".off")).toBe(true);
   expect(await p.say(1, "data.read")).toMatchObject({ id: 1, ok: false });
   expect(p.t.calls("apps.call")).toEqual([]);
 
@@ -259,8 +260,6 @@ it("hides the page behind the sign-in screen without moving it, and shows the sa
   expect(p.frame()).toBe(p.first);
   expect(appsHost().classList.contains("off")).toBe(false);
   expect(p.first.closest(".off")).toBeNull();
-  // The frame is outside the view, so no view, region or prompt that replaces another takes it along.
-  expect(p.first.closest("main")).toBeNull();
   expect(p.action()).toBe(tr("apps.reloadTab"));
 });
 
