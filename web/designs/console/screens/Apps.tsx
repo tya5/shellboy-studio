@@ -1,17 +1,16 @@
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { subjectState } from "./panel-read";
 import { AppTabToolbar } from "./AppTabToolbar";
-import { useAppFrameRelay } from "./app-frame-relay";
+import { AppFrameSlot } from "./AppFrames";
 import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "../system/InlineText";
 import { useThreadRows } from "./thread-rows";
-import { appTabKey, appTabName } from "../../../ui-core/src/apps";
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { appTabName } from "../../../ui-core/src/apps";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
 import { ACTION_PENDING, ConnectionStatus, LOST_CONNECTION, UNAVAILABLE, blocked, control, pageBlock, running } from "../system/connection-status";
-import { AppFrame } from "../system/components/AppFrame";
 import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
@@ -140,27 +139,18 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   );
 }
 
-/**
- * Stays mounted once anything is open, so apps keep running in any view. Only messages from an app's own
- * frame count; their text is shown as text. This is also the relay for the app API. `covered`: the sign-in screen
- * has the view, so the Apps are hidden as they are in any other view.
- */
+/** The Apps page with its open Apps; their frames are `AppFrames`, placed over this page's slot. `covered`: the sign-in screen has the view. */
 export function AppsHost({ context, covered }: { context: DesignContext; covered?: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
   const route = model.route.value;
   const tabs = apps.tabs.value;
-  const builtin = context.prefs.value.theme;
-  const fallback = useMemo(() => ({theme: builtin}), [builtin]);
-  const theme = context.customThemes?.frameTheme?.value ?? fallback;
   const opener = useRef<HTMLAnchorElement>(null);
   const library = useRef<HTMLDivElement>(null);
   const showing = !covered && route.view === "apps";
   const current = showing ? route.appName : undefined;
   const query = showing ? route.appQuery : undefined;
-
-  const frames = useAppFrameRelay(model, theme);
 
   if (!showing && tabs.length === 0) return null;
   const open = tabs.find((x) => x.name === current && x.query === (query ?? ""));
@@ -196,18 +186,7 @@ export function AppsHost({ context, covered }: { context: DesignContext; covered
       }} /></div> : null}
       {showing && <AppLaunch model={model} returnFocus={() => opener.current?.isConnected ? opener.current : library.current?.querySelector<HTMLAnchorElement>("a") ?? null}
         folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />}
-      {tabs.map((tab) => (
-        <AppFrame
-          key={`${tab.id}:${tab.url}`}
-          title={tab.title}
-          url={tab.url}
-          hidden={tab.name !== current || tab.query !== (query ?? "")}
-          frameRef={(el) => {
-            if (el) frames.current.set(appTabKey(tab.name, tab.query), el);
-            else frames.current.delete(appTabKey(tab.name, tab.query));
-          }}
-        />
-      ))}
+      {open ? <AppFrameSlot key={open.id} id={open.id} /> : null}
       </div>
         </PhoneSectionOpener.Provider></>}
       </SectionNav>
