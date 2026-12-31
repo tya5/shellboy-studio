@@ -59,6 +59,19 @@ const reconcile: Event = { type: "demand", request: request("reconcile"), replac
 const hint: Event = { type: "demand", request: request("hint") };
 const failed: ReadResult<Rows> = { kind: "failed", error: { kind: "owner", code: "cursor_expired", diagnosticText: "Expired" } };
 
+it("binds a changed scope only after admitting its demand", () => {
+  const scope = (value: string) => ({ value, matches: (bound: string | undefined) => bound === value });
+  const first = transition(initialLifecycle<Rows, string>(), { type: "demand", scope: scope("old"), request: request("hint") }).next;
+  const refused = transition(first, {
+    type: "demand", scope: scope("new"), request: { ...request("reconcile"), admits: () => false },
+  });
+  expect(refused.next).toBe(first);
+  const admitted = transition(refused.next, { type: "demand", scope: scope("new"), request: request("hint") });
+  expect(admitted.next.scope).toBe("new");
+  expect(admitted.effects).toContainEqual({ type: "cancel", demand: first.current });
+  expect(admitted.next.current).not.toBe(first.current);
+});
+
 // mode / demand / accepted rows and coverage / cursor / depth / allowed empty / error
 const cases: [string, Step[]][] = [
   ["replace a loaded prefix with a shorter terminal cut", [

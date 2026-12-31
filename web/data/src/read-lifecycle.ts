@@ -39,7 +39,8 @@ export interface Request<C> {
   readonly done?: (result?: C) => void;
 }
 type Demand<C> = Receipt<{ request: Request<C>; cancel: Cancel; cut?: Accepted<C>; replanning: boolean }>;
-export interface Lifecycle<C> {
+export interface Lifecycle<C, S = unknown> {
+  readonly scope?: S;
   readonly mode: Mode;
   readonly cut?: Accepted<C>;
   readonly current?: Demand<C>;
@@ -57,9 +58,13 @@ export interface Lifecycle<C> {
 type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean };
 type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease | undefined> };
 type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => ImageEdit<C> | undefined };
+type DemandOptions<S> = {
+  replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean;
+  scope?: { value: S; matches: (bound: S | undefined) => boolean };
+};
 export type ReadEvent<C> = Event<C>;
-type Event<C> =
-  | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean }
+type Event<C, S = unknown> =
+  | ({ type: "demand"; request: Request<C> } & DemandOptions<S>)
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   /** `drop`: what the cut describes has ended, so nothing of it stays to be shown (Studio issue 674). */
   | { type: "cancel"; unavailable?: boolean; unconfirm?: boolean; reconfirmOnReturn?: boolean; drop?: boolean }
@@ -123,15 +128,15 @@ function imageCut<C>(state: Lifecycle<C>): Accepted<C> | undefined {
   return canStart(state.mode) && !state.current && !state.invalidated && !state.failure ? state.cut : undefined;
 }
 
-export function initialLifecycle<C>(): Lifecycle<C> {
+export function initialLifecycle<C, S = unknown>(): Lifecycle<C, S> {
   return { mode: { attachment: "retired", readiness: "ready" } };
 }
 
 /** The sole writer of demand, coverage, availability, and retained-cut lifetimes. */
-export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lifecycle<C>; effects: Effect<C>[]; publish: boolean; edited: boolean } {
+export function transition<C, S = unknown>(state: Lifecycle<C, S>, event: Event<C, S>): { next: Lifecycle<C, S>; effects: Effect<C>[]; publish: boolean; edited: boolean } {
   let next = state, publish = false, edited = false;
   const effects: Effect<C>[] = [];
-  const update = (patch: Partial<Lifecycle<C>>, visible = true) => { next = { ...next, ...patch }; publish ||= visible; };
+  const update = (patch: Partial<Lifecycle<C, S>>, visible = true) => { next = { ...next, ...patch }; publish ||= visible; };
   const finish = (request: Request<C> | undefined, value?: C) => { if (request?.done) effects.push({ type: "finish", request, value }); };
   const detach = () => {
     const { retired } = retireRequest(next.current);
@@ -155,7 +160,12 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
   switch (event.type) {
     case "demand": {
       if (event.request.admits && !event.request.admits(next)) { finish(event.request); break; }
-      if (event.newScope) { detach(); if (event.keep && next.cut) keep(next.cut); else drop(); update({ mode: stepMode(next.mode, event.available === false ? "bind-offline" : "bind") }); }
+      const scope = event.scope;
+      if (event.newScope || scope && (next.mode.attachment === "retired" || !scope.matches(next.scope))) {
+        detach();
+        if (event.keep && next.cut) keep(next.cut); else drop();
+        update({ scope: scope?.value, mode: stepMode(next.mode, event.available === false ? "bind-offline" : "bind") });
+      }
       if (event.available && next.mode.readiness !== "ready") update({ mode: stepMode(next.mode, "ready") });
       if (event.warm && next.mode.attachment === "cooled") {
         update({ mode: stepMode(next.mode, "warm") });
@@ -252,7 +262,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       break;
     case "retire":
       if (next.mode.attachment === "retired" && (next.mode.readiness === "denied") === !!event.denied) break;
-      detach(); drop(); update({ mode: stepMode(next.mode, event.denied ? "deny" : "retire") });
+      detach(); drop(); update({ scope: undefined, mode: stepMode(next.mode, event.denied ? "deny" : "retire") });
       break;
     case "evicted":
       if (next.mode.attachment === "cooled" && next.cut?.token === event.token) { detach(); drop(); }
@@ -322,11 +332,11 @@ export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolea
     emptyAllowed: canStart(state.mode) && !state.failure && !state.invalidated && isCompleteEmpty(state.cut, empty) };
 }
 
-export class ReadLifecycle<C> {
-  state = initialLifecycle<C>();
+export class ReadLifecycle<C, S = unknown> {
+  state = initialLifecycle<C, S>();
   private processing = false;
-  private readonly events: (Event<C> | ImageOffer<C>)[] = [];
-  constructor(private readonly publish: (state: Lifecycle<C>, accepted?: C) => void) {}
+  private readonly events: (Event<C, S> | ImageOffer<C>)[] = [];
+  constructor(private readonly publish: (state: Lifecycle<C, S>, accepted?: C) => void) {}
 
   /** An accepted cut that a committed row may edit now: no read in flight, none invalidated or failed. */
   get imageReady(): boolean {
@@ -341,9 +351,9 @@ export class ReadLifecycle<C> {
     return this.enqueue({ type: "named-unit", revise }) === true;
   }
 
-  dispatch(event: Event<C>): void { this.enqueue(event); }
+  dispatch(event: Event<C, S>): void { this.enqueue(event); }
 
-  private enqueue(event: Event<C> | ImageOffer<C>): boolean | undefined {
+  private enqueue(event: Event<C, S> | ImageOffer<C>): boolean | undefined {
     this.events.push(event);
     if (this.processing) return;
     this.processing = true;
@@ -351,7 +361,7 @@ export class ReadLifecycle<C> {
     try {
       while (this.events.length) {
         const offered = this.events.shift()!;
-        let event: Event<C>;
+        let event: Event<C, S>;
         if (offered.type === "offer-summary-image") {
           // Materialize reservations while dispatch holds the queue, never in the reducer.
           const cut = imageCut(this.state);
@@ -375,7 +385,7 @@ export class ReadLifecycle<C> {
     return outcome;
   }
 
-  request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; keep?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; continuation?: boolean; requiresAccepted?: boolean; admits?: Request<C>["admits"] }): Promise<C | undefined> {
+  request(intent: ReadIntent, execute: Request<C>["execute"], options?: DemandOptions<S> & Pick<Request<C>, "action" | "continuation" | "requiresAccepted" | "admits">): Promise<C | undefined> {
     return new Promise(done => this.dispatch({ type: "demand", request: { intent, execute, done, action: options?.action, continuation: options?.continuation, requiresAccepted: options?.requiresAccepted, admits: options?.admits }, ...options }));
   }
 

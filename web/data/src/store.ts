@@ -62,17 +62,10 @@ export interface Resource<T> {
 
 export type OwnerConnection = { readonly serial: number; readonly identity: "first" | "replaced" | "moved" | undefined };
 
-const INDEX_READ_KEYS = ["list", "archive", "pinned", "children", "active"] as const;
-const MAIN_LIST_ROOTS = { all: true, filtered: false, enrolled: true } as const;
-type IndexReadKey = typeof INDEX_READ_KEYS[number];
-export type StoreListKind = Exclude<IndexReadKey, "list"> | keyof typeof MAIN_LIST_ROOTS;
-
 /** One paged `thread.list` read into the row cache: the sidebar's All list or its Archive band. */
 interface ListPages {
-  readonly readKey: Exclude<IndexReadKey, "active">;
   key?: string;
-  machine: ReadLifecycle<IndexValue>;
-  boundFilter?: Readonly<ListFilter>;
+  machine: ReadLifecycle<IndexValue, Readonly<ListFilter>>;
   hint: Signal<number>;
   action: ReadonlySignal<ReturnType<typeof indexAction>>;
   readonly state: Signal<ThreadListState>;
@@ -631,17 +624,16 @@ export class ShellboyData {
     } });
   })();
   readonly childMembership: ReadonlySignal<ReadonlyMap<string, ChildMembership>> = this.shownChildPlaces;
-  private readonly listPages: ListPages = this.makeListPages("list", this.listSig, filter => listArgs(filter,
-    (this.treeList || filter.enrolledRoots === true) && MAIN_LIST_ROOTS[flatList(filter) ? "filtered" : filter.enrolledRoots ? "enrolled" : "all"]));
+  private readonly listPages: ListPages = this.makeListPages(this.listSig, filter => listArgs(filter, (this.treeList || filter.enrolledRoots === true) && !flatList(filter)));
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
-  private readonly archivePages: ListPages = this.makeListPages("archive", signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }, this.treeList && !flatList(filter)));
+  private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }, this.treeList && !flatList(filter)));
   private readonly retainedRows: RetainedMap<string, RetainedThreadRow>;
   /** Rows a by-ID read is in flight for: a list baseline shares it (one read positions every list holding the row). */
   private readonly exactReads = new Map<string, { epoch: number; generation: number }>();
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
-  private readonly pinnedPages = this.makeListPages("pinned", this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }, false));
+  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }, false));
   private activeFlight?: { cancel: Cancel; pages: { page: ActivePage; charge: ReadCharge }[]; size: number; through: number; unfenced: boolean };
   private activeAt?: number;
   /** The summary chain (Studio issue 593): every change page from `from` through `at` was seen in this epoch and generation. */
@@ -1099,7 +1091,7 @@ export class ShellboyData {
     let pages = this.childPages.get(key);
     if (pages) pages.refs++;
     else {
-      pages = { ...this.makeListPages("children", signal({ ...emptyPaged(), filter: {} }), () => ({ archived: archiveMode, limit: PAGE_LIMIT }), parent), key, parent, refs: 1 };
+      pages = { ...this.makeListPages(signal({ ...emptyPaged(), filter: {} }), () => ({ archived: archiveMode, limit: PAGE_LIMIT }), parent), key, parent, refs: 1 };
       // The person opened a parent: the bands show their places now (Studio issue 614).
       this.releasePlaces();
       this.childPages.set(key, pages);
@@ -1178,7 +1170,7 @@ export class ShellboyData {
   }
 
   private indexKey(target: ListPages): string {
-    return target.readKey === "children" ? `${target.readKey}:${target.key}` : target.readKey === "list" ? target.readKey : "archive";
+    return target.parent ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
 
   private requestHintedIndex(key: string): void {
@@ -1998,6 +1990,17 @@ export class ShellboyData {
     if (!key.startsWith("children:") && shouldRequalifyRead(this.session.peek(), epoch, this.link.connection.peek() === "open")) void this.refresher.requestFresh(key);
   }
 
+  private readonly listReaders = {
+    list: (onSent: () => void) => this.readList(this.listPages, onSent),
+    archive: (onSent: () => void) => this.readList(this.archivePages, onSent),
+    pinned: (onSent: () => void) => this.readPinned(onSent),
+    active: (onSent: () => void) => this.readActive(onSent),
+    children: (onSent: () => void, key: string) => {
+      const pages = this.childPages.get(key);
+      if (pages && this.canRead()) return this.readList(pages, onSent);
+    },
+  };
+
   private async readKey(key: string, onSent: () => void): Promise<void> {
     if (key === "child-totals") return this.readChildTotals(onSent);
     if (key === "held-rows") return this.readHeldRows();
@@ -2007,16 +2010,10 @@ export class ShellboyData {
       return;
     }
     if (key === "lists") { await this.readRound(onSent); return; }
-    if (key === "pinned") return this.readPinned(onSent);
-    if (key === "active") return this.readActive(onSent);
-    if (key === "archive") { await this.readList(this.archivePages, onSent); return; }
-    if (key.startsWith("children:")) {
-      const pages = this.childPages.get(key.slice("children:".length));
-      if (pages && this.canRead()) await this.readList(pages, onSent);
+    const listKey = key.startsWith("children:") ? "children" : key === "children" ? undefined : key;
+    if (listKey && Object.hasOwn(this.listReaders, listKey)) {
+      await this.listReaders[listKey as StoreListReader](onSent, key.slice("children:".length));
       return;
-    }
-    if (key === "list") {
-      await this.readList(this.listPages, onSent); return;
     }
     const sep = key.indexOf(":");
     const kind = key.slice(0, sep);
@@ -2676,8 +2673,8 @@ export class ShellboyData {
     if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) await this.readList(this.pinnedPages, onSent);
   }
 
-  private makeListPages(readKey: ListPages["readKey"], state: Signal<ThreadListState>, args: ListPages["args"], parent?: ThreadContext): ListPages {
-    const machine = new ReadLifecycle<IndexValue>(life => {
+  private makeListPages(state: Signal<ThreadListState>, args: ListPages["args"], parent?: ThreadContext): ListPages {
+    const machine = new ReadLifecycle<IndexValue, Readonly<ListFilter>>(life => {
       const cut = life.cut;
       const value = cut?.value ?? { items: [], filter: state.peek().filter };
       const { boundary, ...rows } = value;
@@ -2696,7 +2693,7 @@ export class ShellboyData {
       state.value;
       return this.indexAction(machine.state, parent !== undefined, this.indexFilter(state, parent), hint.value);
     });
-    return { readKey, state, machine, action, args, parent, hint };
+    return { state, machine, action, args, parent, hint };
   }
 
   private qualifiedPages(pages: readonly IndexPage[], rows: ReadonlyMap<string, ThreadSummary>): IndexPage[] {
@@ -2876,9 +2873,6 @@ export class ShellboyData {
     if (!this.listRefs || !this.canRead() || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     const life = target.machine.state, prior = life.cut;
     if (action === "more" && prior?.unconfirmed) return;
-    // The first read binds its filter before there is an accepted cut. Hints join that same demand.
-    const newScope = life.mode.attachment === "retired" || !sameListFilter(target.boundFilter, filter);
-    target.boundFilter = filter;
     const keep = !!prior && this.authorizeEachRead && prior.value.filter?.enrolledRoots !== filter.enrolledRoots;
     const intent = action === "more" || (continuation && action === "retry" && prior?.cursor !== undefined) ? "extend" : action ? "reconcile" : "hint";
     const enrolledMore = this.enrolledTree.peek() && action === "more";
@@ -2893,7 +2887,7 @@ export class ShellboyData {
       const sectionFailed = target.parent && target.machine.state.failure?.kind === "section";
       const plan = startList(cut, filter, replanning || (sectionFailed && intent === "extend") ? "replan" : intent === "extend" ? "more" : "prefix");
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, priority);
-    }, { newScope, keep, available: true, warm: !action,
+    }, { scope: { value: filter, matches: bound => sameListFilter(bound, filter) }, keep, available: true, warm: !action,
       action, continuation, requiresAccepted: enrolledMore, admits: action ? state => {
         if (target.parent && !continuation) return state.failure?.kind === "section" && !state.current?.work.request.action;
         const projected = indexAction(state);
@@ -3212,6 +3206,9 @@ function canLoadMore(pages: ListPages): boolean {
   const cur = pages.state.value;
   return cur.continuation !== undefined;
 }
+
+/** The Thread list family dispatched by the store, excluding count-only and by-ID reads. */
+export type StoreListReader = keyof ShellboyData["listReaders"];
 
 /**
  * A filter or search shows the owner's results flat; otherwise the sidebar is a tree whose top-level

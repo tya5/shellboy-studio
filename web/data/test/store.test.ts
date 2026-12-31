@@ -8,7 +8,7 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter, type StoreListKind } from "../src/store";
+import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter, type StoreListReader } from "../src/store";
 import { Cancel } from "../src/operations";
 import { INDEX_RETENTION_REFUSAL } from "../src/store-index";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
@@ -99,8 +99,9 @@ type ListWitness = (data: ShellboyData, t: FakeTransport) => {
   open?: () => { close(): void };
   args?: Partial<ThreadListArgs>;
 };
+type ListWitnessKind = StoreListReader | "filtered" | "enrolled";
 const cases = {
-  all: (d, t) => ({ read: () => reserveIndex(t, "main"), shown: () => d.threadList.value.items.some(r => r.thread_id === "row"), args: { roots: true } }),
+  list: (d, t) => ({ read: () => reserveIndex(t, "main"), shown: () => d.threadList.value.items.some(r => r.thread_id === "row"), args: { roots: true } }),
   archive: (d, t) => ({ read: () => reserveIndex(t, "archive"), shown: () => d.archivedList.value.items.some(r => r.thread_id === "row"), args: { roots: true, archived: "only" } }),
   pinned: (d, t) => ({ read: () => reserveIndex(t, "pinned"), shown: () => d.pinnedThreads.value.some(r => r.thread_id === "row"), args: { tags: ["pin"] } }),
   filtered: (d, t) => {
@@ -130,9 +131,9 @@ const cases = {
       expect(f.data.threadList.value.items.map(r => r.thread_id)).toEqual(["row"]);
     } finally { f.close(); }
   },
-} satisfies Record<Exclude<StoreListKind, "enrolled">, ListWitness> & Record<"enrolled", () => Promise<void>>;
+} satisfies Record<Exclude<ListWitnessKind, "enrolled">, ListWitness> & Record<"enrolled", () => Promise<void>>;
 
-it.each(Object.keys(cases) as StoreListKind[])("accepts the first %s read while committed changes arrive faster than the reply", async kind => {
+it.each(Object.keys(cases) as ListWitnessKind[])("accepts the first %s read while committed changes arrive faster than the reply", async kind => {
   if (kind === "enrolled") return cases.enrolled();
   const { t, data, db } = await setup({ owner: false });
   respondAsOwner(t, db);
