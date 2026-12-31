@@ -178,8 +178,8 @@ With a keyboard, use Tab or Shift+Tab to leave a row menu and continue outside t
 | `Alt+5` | Settings |
 | `Alt+6` | Branches |
 | `Alt+8` | Apps |
-| `Cmd/Ctrl+B` | Toggle sidebar |
-| `Alt+9` | Toggle right panel |
+| `Cmd/Ctrl+B` | Show/hide sidebar |
+| `Alt+9` | Show/hide right panel |
 | `Escape` | Focus Conversation |
 <!-- /command-defaults -->
 
@@ -548,8 +548,8 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | `Alt+5` | 設定 |
 | `Alt+6` | 分岐 |
 | `Alt+8` | アプリ |
-| `Cmd/Ctrl+B` | サイドバーを閉じる / 開く |
-| `Alt+9` | 右パネルを開閉 |
+| `Cmd/Ctrl+B` | サイドバーの表示/非表示 |
+| `Alt+9` | 右パネルの表示/非表示 |
 | `Escape` | 会話に移動 |
 <!-- /command-defaults -->
 

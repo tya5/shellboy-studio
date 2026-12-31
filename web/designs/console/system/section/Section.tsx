@@ -397,13 +397,19 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, connectionStatus)} sectionFamily="list" />)}
       {values?.map(row => {
         if (row.family === "list") return null;
+        if (row.value.kind === "shortcut") return <dl key={row.id} class="section-shortcut-row" data-unavailable={row.value.unavailable || undefined}>
+          <dt><Icon role={row.value.icon} size="small" /><span>{row.label}</span>
+            <span class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : "shortcuts.default")}</span>
+          </dt>
+          <dd>{formatProperty(row.value, t, language, clock)}</dd>
+        </dl>;
         const editor = row.family === "property" ? row.editor : undefined;
         const blockedBy = row.family === "property" && row.sharedBlocker?.edit ? rowBlocker(row) : undefined;
         const choiceReason = editor?.kind === "config-choice" ? shared(editor.control, blockedBy).reason : undefined;
         const labelId = editor?.kind === "config-index-content" ? `${feedbackPrefix}-label-${row.id}` : undefined;
         const choiceReasonId = choiceReason ? `${feedbackPrefix}-choice-${row.id}` : undefined;
         return <dl key={row.id} class="section-value-row" data-row-family={row.family} data-value-text={row.value.kind === "reported-model" || undefined} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-          <dt id={labelId}>{row.value.kind === "shortcut" && <Icon role={row.value.icon} size="small" />}{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}{row.value.kind === "shortcut" && <span class="section-shortcut-badge">{t(row.value.unavailable ? "shortcuts.unavailable" : "shortcuts.default")}</span>}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={blockedBy} choiceReasonId={choiceReasonId} editor={row.editor} feedback={row.feedback} label={row.label} labelId={labelId} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+          <dt id={labelId}>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "connection-check" && row.value.outcome === "failed" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={blockedBy} choiceReasonId={choiceReasonId} editor={row.editor} feedback={row.feedback} label={row.label} labelId={labelId} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
           {valueNote(row.value, t) && <dd class="section-value-note">{valueNote(row.value, t)}</dd>}
           {/* A message has its own row right under its setting, before the help; the field and label never move (Studio issue 676). */}
           {choiceReason && <dd role="status" id={choiceReasonId}>{choiceReason}</dd>}

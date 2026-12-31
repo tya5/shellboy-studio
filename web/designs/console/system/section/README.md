@@ -63,4 +63,4 @@ The property copy editor places its value and copy control in one centered line.
 
 A property row with the Indexing checkbox editor names its fieldset from the visible property label. Do not repeat that label as a second heading.
 
-A `shortcut` Property value shows a read-only catalogue key in a `kbd`, its semantic icon and the default or unavailable state. It is not a key editor or a command action.
+A `shortcut` Property value shows the name and semantic icon, a plain source line, and a read-only `kbd` aligned with the name. An unavailable default keeps the same layout and uses muted text. It is not a key editor or a command action.
