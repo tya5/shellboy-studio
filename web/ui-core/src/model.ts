@@ -11,7 +11,7 @@ import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import type { TrimAskSettlement } from "./thread-trim";
 import type { RetainedShellOutputs } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
-import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, selectedThread } from "./selection";
+import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, selectAddress, selectedThread } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import type { DesignScheduler } from "./design";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
@@ -1317,7 +1317,7 @@ export class AppModel {
     batch(() => {
       this.pending.keepHandoff?.(undefined);
       this.pendingSettingFocus.value = settingId;
-      this.selection.value = { ...this.selection.peek(), route };
+      this.selection.value = selectAddress(this.selection.peek(), route);
       this.onNavigate?.(formatRoute(route), route, "push");
     });
   }
@@ -1997,12 +1997,13 @@ export class AppModel {
 
   canCreateFirstThread(): boolean { return canCreateFirstThread(this.source); }
 
-  async createThread(stillHere = () => true): Promise<void> {
+  async createThread(): Promise<void> {
+    const visit = this.selection.peek().visit;
     const cwd = this.details.value?.cwd;
     const claim = this.claimReport();
     const out = await this.ops.threadCreate(cwd !== undefined ? { cwd } : {});
     claim.settle(this.failure("thread.create", out));
-    if (out.ok && stillHere()) this.openThread(out.value.thread_id);
+    if (out.ok && this.selection.peek().visit === visit) this.openThread(out.value.thread_id);
   }
 
   private claimReport(): FeedbackClaim { return this.bandFeedback.peek().claim(); }

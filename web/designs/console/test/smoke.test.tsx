@@ -3110,13 +3110,14 @@ describe("Setup", () => {
   const click = (el: Element | null | undefined) => act(() => void (el as HTMLElement).click());
   const button = (el: Element, label: string) => [...el.querySelectorAll("button, a.btn, a.nav-link")].find((b) => b.textContent?.trim() === label) as HTMLElement | undefined;
 
-  it.each(["empty", "refused", "failed list", "existing", "left"] as const)("continues from first setup with %s", async scenario => {
+  it.each(["empty", "refused", "failed list", "existing", "filtered", "left", "returned", "sidebar"] as const)("continues from first setup with %s", async scenario => {
     const { model, t, db, data } = await fixtureModel({
-      route: "setup", lang: "ja", capabilities: ["config.edit", "connection.setup", "history.window"],
+      route: scenario === "sidebar" ? "conversation" : "setup", lang: "ja", capabilities: ["config.edit", "connection.setup", "history.window"],
       ownerResponds: call => call.command !== "thread.create",
+      configureData: data => { if (scenario === "filtered") data.setListFilter({ cwd: "/no-match" }); },
       configure(d) {
-        d.threads = scenario === "existing" ? { lead: summary("lead", { title: "Unsent" }) } : {};
-        d.details = scenario === "existing" ? { lead: details("lead", { title: "Unsent" }) } : {};
+        d.threads = (scenario === "existing" || scenario === "filtered") ? { lead: summary("lead", { title: "Unsent" }) } : {};
+        d.details = (scenario === "existing" || scenario === "filtered") ? { lead: details("lead", { title: "Unsent" }) } : {};
         owner(d as never, c => {
           if (c.command === "config.get") return { ok: true, result: config };
           if (c.command === "thread.list" && scenario === "failed list") return { ok: false, code: "unavailable", message: "list unavailable" };
@@ -3127,62 +3128,79 @@ describe("Setup", () => {
       },
     });
     const el = draw(model, { lang: "ja" });
-    const wait = (name: string, check: () => boolean) => { return vi.waitFor(() => { if (!check()) throw new Error(`Missing outcome: ${name}; ${text(el).slice(-450)}`); }, { timeout: 1200 }); };
+    const wait = (check: () => boolean) => domPublication(el, check).promise;
+    const previousUrl = location.href;
+    history.replaceState(null, "", scenario === "sidebar" ? "#/conversation" : "#/setup");
+    const events = new AbortController();
+    const readLocation = () => model.applyRoute(parseRoute(location.hash));
+    for (const event of ["hashchange", "popstate"]) addEventListener(event, readLocation, { signal: events.signal });
+    const go = (href: string) => click(el.querySelector(`a[href="${href}"]`));
     const tr = model.t.value;
     const create = () => button(el, tr("action.new"));
+    const composer = () => el.querySelector<HTMLTextAreaElement>(".composer-root textarea");
     try {
-      await wait("provider is ready", () => !!el.querySelector("select"));
-      act(() => { const select = el.querySelector("select")!; select.value = "openai"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-      const password = () => el.querySelector<HTMLInputElement>('input[type="password"]');
-      await wait("API key field", () => !!password());
-      act(() => { password()!.value = KEY; password()!.dispatchEvent(new Event("input", { bubbles: true })); });
-      click(button(el, tr("setup.test.run")));
-      const radio = () => [...el.querySelectorAll("label")].find(label => label.textContent?.trim() === "model-a")?.querySelector("input");
-      await wait("model result", () => !!radio());
-      click(radio());
-      await wait("save enabled", () => button(el, tr("setup.save.run"))?.getAttribute("aria-disabled") !== "true");
+      if (scenario !== "sidebar") {
+        await wait(() => !!el.querySelector("select"));
+        act(() => { const select = el.querySelector("select")!; select.value = "openai"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+        const password = () => el.querySelector<HTMLInputElement>('input[type="password"]');
+        await wait(() => !!password());
+        act(() => { password()!.value = KEY; password()!.dispatchEvent(new Event("input", { bubbles: true })); });
+        click(button(el, tr("setup.test.run")));
+        const radio = () => [...el.querySelectorAll("label")].find(label => label.textContent?.trim() === "model-a")?.querySelector("input");
+        await wait(() => !!radio());
+        click(radio());
+        await wait(() => button(el, tr("setup.save.run"))?.getAttribute("aria-disabled") === null);
 
-      click(button(el, tr("setup.save.run")));
-      const composer = () => el.querySelector<HTMLTextAreaElement>(".composer-root textarea");
-      await wait("saved setup next action", () => !!(create() || button(el, tr("setup.done"))));
-      if (scenario === "existing" || scenario === "failed list") {
-        const link = button(el, tr("setup.done"));
-        expect(link?.getAttribute("href")).toBe("#/conversation");
-        expect(create()).toBeUndefined();
-        if (scenario === "existing") {
-          click(link);
-          act(() => model.applyRoute({ view: "conversation" }));
-          await wait("existing Thread composer", () => !!composer() && visibleText(el).includes("Unsent"));
-          expect(visibleText(el)).not.toContain("未送信");
+        click(button(el, tr("setup.save.run")));
+        await wait(() => !!(create() || button(el, tr("setup.done"))));
+        if (scenario === "existing" || scenario === "failed list" || scenario === "filtered") {
+          const link = button(el, tr("setup.done"));
+          expect(link?.getAttribute("href")).toBe("#/conversation");
+          expect(create()).toBeUndefined();
+          if (scenario === "existing") {
+            click(link);
+            await wait(() => !!composer() && visibleText(el).includes("Unsent"));
+            expect(visibleText(el)).not.toContain("未送信");
+          }
+          return;
         }
-        return;
       }
       let requested = t.request("thread.create", () => true);
-      click(create());
+      click(scenario === "sidebar" ? el.querySelector(`#thread-sidebar button[aria-label="${tr("threads.new")}"]`) : create());
       let call = await requested;
-      await wait("create is running", () => !!el.querySelector(".setup button[aria-busy=true]"));
+      if (scenario !== "sidebar") await wait(() => !!el.querySelector(".setup button[aria-busy=true]"));
       if (scenario === "refused") {
         t.ownerError(call.id, "unavailable", "Core is busy");
-        await wait("refusal and ready button", () => !!create() && !el.querySelector(".setup button[aria-busy=true]") && text(el).includes("新しいスレッドを作れませんでした。"));
+        await wait(() => !!create() && !el.querySelector(".setup button[aria-busy=true]") && !!el.querySelector('[data-band-notice="error"] [role="alert"]')?.textContent);
         requested = t.request("thread.create", () => true);
         click(create());
         call = await requested;
       }
-      if (scenario === "left") act(() => model.applyRoute({ view: "inbox" }));
+      if (scenario === "left" || scenario === "returned" || scenario === "sidebar") {
+        go("#/inbox");
+        await wait(() => !!el.querySelector('a[href="#/inbox"][aria-current="page"]'));
+        if (scenario === "returned") {
+          history.back();
+          await wait(() => !!create() || !!button(el, tr("setup.done")));
+        }
+      }
+      if (scenario === "empty") act(() => window.dispatchEvent(new Event("hashchange")));
       db.threads.first = summary("first", { title: "Unsent", title_fallback: "not_sent" });
       db.details.first = details("first", { title: "Unsent", title_fallback: "not_sent" });
       db.history.first = [];
       t.ok(call.id, db.details.first);
       t.push({ t: "changed", thread_ids: ["first"], list: true, config_changed: false });
-      if (scenario === "left") {
-        await wait("created Thread appears in the list", () => visibleText(el).includes("未送信"));
-        expect(model.route.value.view).toBe("inbox");
+      if (scenario === "left" || scenario === "returned" || scenario === "sidebar") {
+        await wait(() => visibleText(el).includes("未送信"));
+        expect(composer()).toBeNull();
+        if (scenario === "returned") expect(visibleText(el)).toContain(tr("setup.saved.title"));
+        else expect(el.querySelector('a[href="#/inbox"][aria-current="page"]')).not.toBeNull();
       } else {
-        await wait("new Thread composer and localized name", () => !!composer() && visibleText(el).includes("未送信"));
+        await wait(() => !!composer() && visibleText(el).includes("未送信"));
         act(() => { composer()!.focus(); composer()!.value = "最初のメッセージ"; composer()!.dispatchEvent(new Event("input", { bubbles: true })); });
         expect(composer()?.value).toBe("最初のメッセージ");
       }
-    } finally { model.dispose(); data.stop(); }
+    } finally { events.abort(); history.replaceState(null, "", previousUrl); model.dispose(); data.stop(); }
   });
 
   it("on an owner without the operations, says so and gives the manual steps", async () => {

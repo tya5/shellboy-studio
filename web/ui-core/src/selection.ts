@@ -1,12 +1,17 @@
 import type { OpError, ThreadSummary } from "../../data/src";
 import { formatRoute, START_ROUTE, type Route } from "./route";
 
-export type Selection = { route: Route; last?: string; deletedFallback?: ReadonlySet<string>; error?: OpError };
+export type Selection = { route: Route; visit?: object; last?: string; deletedFallback?: ReadonlySet<string>; error?: OpError };
 export const initialSelection = (): Selection => ({ route: START_ROUTE });
 export const selectedThread = (s: Selection, newest?: string) => (s.route.view === "enrolled" ? undefined : s.route.threadId) ?? s.last ?? newest;
 
+// Replayed addresses preserve the visit; leaving and returning does not.
+export function selectAddress(s: Selection, route: Route) {
+  return { ...s, route, visit: formatRoute(s.route) === formatRoute(route) && s.route.endpoint === route.endpoint ? s.visit : {} };
+}
+
 export function applySelectionRoute(s: Selection, route: Route) {
-  return { state: { ...s, route, error: undefined, deletedFallback: route.threadId ? undefined : s.deletedFallback }, clearFocus: formatRoute(s.route) !== formatRoute(route) };
+  return { state: { ...selectAddress(s, route), error: undefined, deletedFallback: route.threadId ? undefined : s.deletedFallback }, clearFocus: formatRoute(s.route) !== formatRoute(route) };
 }
 
 export function deleteSelection(s: Selection, selected: string | undefined, deleted: ReadonlySet<string>, fallback?: string) {

@@ -81,8 +81,10 @@ export function firstSidebarThread(data: Pick<ShellboyData, "listMembership" | "
 }
 
 export function canCreateFirstThread(data: Parameters<typeof firstSidebarThread>[0]): boolean {
-  return !data.pinnedError.peek() && !data.listMembership.peek().error && !data.archiveMembership.peek().error
-    && firstSidebarThread(data) === null;
+  return !data.pinnedError.peek() && [data.listMembership.peek(), data.archiveMembership.peek()].every(cut => {
+    const f = cut.filter;
+    return cut.complete && !cut.unconfirmed && !cut.error && f && !f.query && !f.cwd && !f.tags?.length && !f.awaiting && !f.archived && !f.enrolledRoots;
+  }) && firstSidebarThread(data) === null;
 }
 
 /** A Thread's row and its ancestors, as far as `rowOf` knows them, nearest first. */
