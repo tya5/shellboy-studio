@@ -13,7 +13,7 @@ export type ShortcutAvailability = { apps: boolean; sidebar: boolean };
 const icons: Partial<Record<CommandId, IconRole>> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
-  "nav.toggle": "settings.shortcuts", "panel.toggle": "settings.shortcuts", "conversation.focus": "nav.conversation",
+  "nav.toggle": "shell.leftPanel", "panel.toggle": "shell.rightPanel", "conversation.focus": "nav.conversation",
 };
 const defaults = (Object.keys(commands) as CommandId[]).filter(id => commands[id].binding);
 

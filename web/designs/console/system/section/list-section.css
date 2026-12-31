@@ -73,3 +73,19 @@
 
 /* Table bodies declare the layout that controls the shared DataTable cell inset. */
 [data-section-body][data-table-layout] > [data-section-slot="continuation-lane"] > .btn-list-action{margin-inline-start:calc(var(--table-cell-inline-inset) - var(--space-row-inset))}
+
+.section-shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--space-12);
+  margin: 0;
+  padding: var(--space-8);
+  font: var(--type-label);
+}
+.section-shortcut-row + .section-shortcut-row { border-block-start: thin solid var(--line); }
+.section-shortcut-row > dt { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-8); font-weight: 600; }
+.section-shortcut-row > dt > svg { align-self: center; }
+.section-shortcut-row > dd { margin: 0; justify-self: end; }
+.section-shortcut-row[data-unavailable] { color: var(--muted); }
+.section-shortcut-source { grid-column: 2; color: var(--muted); font: var(--type-caption); }
+.section-shortcut-value { font: var(--type-code); white-space: nowrap; }
