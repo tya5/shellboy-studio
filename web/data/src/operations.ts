@@ -1248,8 +1248,9 @@ export class Operations {
   appsCall(name: string, session: string, op: string, args: unknown, read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
     return this.read("apps.call", { name, op, args, session }, outcomeDecoder(decodeRecord), read, undefined);
   }
-  openLayoutApp(context: ThreadContext, name: string, params: Readonly<Record<string, string>>, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
-    return this.read("apps.open", { name, params, embedded_thread: context.threadId }, outcomeDecoder(decodeRecord), read, context);
+  /** `folderKey`: the folder a question's link resolved to, checked by the bridge's admission (Studio issue 743). */
+  openLayoutApp(context: ThreadContext, name: string, params: Readonly<Record<string, string>>, read: ReadOptions, folderKey?: string): Promise<ThreadReadOutcome<Record<string, unknown>>> {
+    return this.read("apps.open", { name, params, embedded_thread: context.threadId, folder_key: folderKey }, outcomeDecoder(decodeRecord), read, context);
   }
   retireLayoutApp(context: ThreadContext, name: string, session: string, instance: string): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     return this.read("apps.embedded.retire", { name, session, thread: context.threadId }, outcomeDecoder(decodeRecord), { selectedInstance: instance }, context);

@@ -104,7 +104,7 @@ function ConversationAppLink({ model, binding, commands, href, children }: { mod
     : result?.kind === "duplicate" ? t("apps.linkDuplicate") : result?.kind === "disconnected" ? t("activity.actionDisconnected")
     : result?.kind === "failed" ? result.message : undefined);
   return <span><Button buttonRef={button} variant="ghost" state={resolving} onClick={resolve}>
-    {children} ({[link.folder, ...values].join(" / ")})</Button>
+    <span>{children} ({[link.folder, ...values].join(" / ")})</span></Button>
     {feedback && <span role={attempt?.error ? "alert" : "status"}> {feedback}</span>}
     {result?.kind === "duplicate" && result.candidates.map(candidate => <AppChoice key={JSON.stringify([candidate.name, candidate.folderKey])}
       label={`${candidate.title} (${candidate.thread} / ${candidate.name})`} state={resolving} returnFocus={returnFocus}

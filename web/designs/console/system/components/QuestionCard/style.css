@@ -14,7 +14,11 @@
 
 /* A question's App sample (Studio issue 743): the name truncates, the act does not; neither moves the box. */
 .question-sample-name{display:flex;align-items:center;gap:var(--space-8);min-block-size:var(--size-control)}
-.question-sample-name>span{flex:0 1 auto;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The App's name starts at the question's text edge and ends with an ellipsis: a link hangs by its padding and border, and its label, not the link, truncates, so the focus ring stays whole. */
+.question-sample-name>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.question-sample-name>span:has(.btn-text),.question-sample-name>span>span:has(.btn-text){display:flex;align-items:center;gap:var(--space-4);min-inline-size:0;overflow:visible}
+.question-sample-name>span .btn-text{min-inline-size:0;margin-inline-start:calc(-1 * (var(--button-inline-padding) + var(--button-border-width)))}
+.question-sample-name>span .btn-text>span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
 .question-sample-name>.btn{flex:none}
 .question-sample-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-8);block-size:var(--size-question-sample);overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--inset);color:var(--muted)}
 /* The narrow box: a phone, or a caller's narrow place (the right panel's Decisions detail). */
