@@ -61,6 +61,8 @@ struct Opened {
     page: bool,
     viewer: Option<viewer_file::Grant>,
     embedded: Option<Embedded>,
+    /// Ends with the session: whatever removes it cancels this, and with it the reads it queued.
+    retired: CancellationToken,
 }
 
 #[derive(Clone)]
@@ -87,10 +89,8 @@ impl EmbeddedScope {
 }
 
 impl Opened {
-    fn retire(self) {
-        if let Some(viewer) = self.viewer {
-            viewer.retired.cancel();
-        }
+    fn retire(&self) {
+        self.retired.cancel();
     }
 }
 
@@ -549,6 +549,7 @@ impl<O: Owner> Apps<O> {
                         }),
                         _ => None,
                     },
+                    retired: CancellationToken::new(),
                 },
             ));
         }
@@ -594,10 +595,14 @@ impl<O: Owner> Apps<O> {
         scope.closed.cancel();
         let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
         sessions.retain(|(_, opened)| {
-            opened
+            let stays = opened
                 .embedded
                 .as_ref()
-                .is_none_or(|binding| binding.scope.id != scope.id)
+                .is_none_or(|binding| binding.scope.id != scope.id);
+            if !stays {
+                opened.retire();
+            }
+            stays
         });
     }
 
@@ -965,6 +970,47 @@ mod tests {
             panic!("Retired scope opened a new session")
         };
         assert_eq!(code, "app_scope");
+    }
+
+    #[tokio::test]
+    async fn a_file_waiting_for_its_read_ends_with_its_session() {
+        use futures_util::FutureExt;
+        let folder = crate::startup_attempt::ProgressTestDir::new();
+        let apps = apps(SelectedOwner {
+            folder: Some(folder.path().into()),
+            ..SelectedOwner::default()
+        });
+        let scope = EmbeddedScope::new();
+        let embedded = OpenIntent::Embedded {
+            instance: "owner-a".into(),
+            thread: "thread".into(),
+            scope: scope.clone(),
+        };
+        let open = async || {
+            let Ok(receipt) = apps.open_at("board", None, &embedded).await else {
+                panic!("App did not open")
+            };
+            let url = receipt["url"].as_str().unwrap();
+            url.split('/').nth(2).unwrap().to_owned()
+        };
+        let (one, other) = (open().await, open().await);
+        // Held to the end, so no wait below can end with a permit.
+        let _taken = apps.global.try_acquire().unwrap();
+        let mut one_file = Box::pin(apps.file(&one, ENTRY, &Method::GET));
+        let mut other_file = Box::pin(apps.file(&other, ENTRY, &Method::GET));
+        assert!(one_file.as_mut().now_or_never().is_none());
+        assert!(other_file.as_mut().now_or_never().is_none());
+        apps.retire_embedded(&scope, "board", "thread", &one, "owner-a");
+        assert_eq!(
+            one_file.now_or_never().unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(other_file.as_mut().now_or_never().is_none());
+        apps.close_embedded_scope(&scope);
+        assert_eq!(
+            other_file.now_or_never().unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

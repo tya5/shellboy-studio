@@ -27,7 +27,6 @@ pub(super) struct Grant {
     pub instance: String,
     pub path: String,
     target: PathBuf,
-    pub retired: tokio_util::sync::CancellationToken,
 }
 
 #[derive(Deserialize)]
@@ -162,7 +161,6 @@ impl<O: Owner> Apps<O> {
             instance: instance.into(),
             path: path.into(),
             target,
-            retired: tokio_util::sync::CancellationToken::new(),
         })
     }
 
@@ -238,10 +236,10 @@ impl<O: Owner> Apps<O> {
                 .map(|(_, opened)| opened.clone())
                 .ok_or(UNAVAILABLE)?
         };
-        let grant = opened.viewer.ok_or(UNAVAILABLE)?;
+        let grant = opened.viewer.as_ref().ok_or(UNAVAILABLE)?;
         let _permit = tokio::select! {
             biased;
-            _ = grant.retired.cancelled() => return Err(UNAVAILABLE),
+            _ = opened.retired.cancelled() => return Err(UNAVAILABLE),
             permit = self.page_reads.permit(Instant::now() + PAGE_READ) => permit
                 .map_err(|_| ("busy", "File readers are busy"))?,
         };
@@ -250,10 +248,10 @@ impl<O: Owner> Apps<O> {
         }
         let page = tokio::select! {
             biased;
-            _ = grant.retired.cancelled() => return Err(UNAVAILABLE),
+            _ = opened.retired.cancelled() => return Err(UNAVAILABLE),
             page = reader(&grant.target, session, request.cursor.as_deref()) => page?,
         };
-        if grant.retired.is_cancelled() || self.viewer_instance().as_deref() != Some(instance) {
+        if opened.retired.is_cancelled() || self.viewer_instance().as_deref() != Some(instance) {
             return Err(UNAVAILABLE);
         }
         Ok(page)

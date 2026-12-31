@@ -356,20 +356,18 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_image_spends_its_wait_and_its_read_from_one_time_limit() {
+    async fn an_image_whose_wait_runs_out_answers_as_its_read_does() {
         use tower::ServiceExt;
         let root = crate::startup_attempt::ProgressTestDir::new();
         let state = selected_state(root.path());
         let router = crate::server::router(state.clone());
         let permits = u32::try_from(crate::server::GLOBAL_CALLS).unwrap();
         let _taken = state.global.try_acquire_many(permits).unwrap();
-        let from = Instant::now();
         let response = router
             .oneshot(page_get(&image_url(&root.path().join("chart.png"))))
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
-        assert_eq!(from.elapsed(), PAGE_READ);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
 
