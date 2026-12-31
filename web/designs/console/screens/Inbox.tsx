@@ -236,8 +236,6 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const failure = failed && { message: field ? refusalWords(t, failed.action === "withdraw" ? "message.cancel" : "message.reply", failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
   const threadTitle = (id: string | null | undefined, sender?: string) => id ? displayThreadTitle(t, rows.get(id)?.summary) : sender || t("inbox.unknownSender");
   const humanButtons = useRef(new Map<string, HTMLButtonElement>());
-  const route = model?.route.value;
-  const addressed = route?.view === "inbox" && route.messageId;
   const pick = (id: string) => { peer?.clearSelection(); onIntent({ type: "pick", id }); };
   useLayoutEffect(() => {
     if (!nextQuestion) return;
@@ -250,9 +248,6 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
     };
     return () => { nextQuestion.current = undefined; };
   });
-  useLayoutEffect(() => {
-    if (addressed && current?.id === addressed) humanButtons.current.get(addressed)?.focus({ preventScroll: true });
-  }, [addressed, current?.id]);
   const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} buttonRef={node => { if (node) humanButtons.current.set(row.id, node); else humanButtons.current.delete(row.id); }} onClick={row.pick} />;
   const renderRow = (p: typeof visible[number]) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
@@ -268,7 +263,7 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
     ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
   const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
   const page = (
-    <div class={addressed ? "inbox inbox-addressed" : "inbox"}>
+    <div class="inbox">
       <PageHeader title={t("view.inbox")} />
       <div class="qlist">
         {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}

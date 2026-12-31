@@ -16,7 +16,7 @@ import "./shortcuts-settings.css";
 const icons: Record<CommandId, IconRole> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
-  "view.home": "nav.home", "request.open-next": "request.direction", "thread.create": "thread.create", "threads.search": "thread.search",
+  "view.home": "nav.home", "request.open-next": "nav.inbox", "thread.create": "thread.create", "threads.search": "thread.search",
   "composer.focus": "thread.rename", "conversation.newest": "conversation.newest", "panel.decisions": "nav.inbox",
   "panel.work": "panel.work", "panel.outputs": "panel.outputs", "panel.thread": "panel.information",
   "nav.toggle": "shell.leftPanel", "panel.toggle": "shell.rightPanel", "conversation.focus": "nav.conversation",
