@@ -917,13 +917,13 @@ function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; bind
   const state = feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
   const t = model.t.value;
   const connected = model.connection.value === "connected";
-  return <ActionRow><Button variant="ghost" state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
+  return <ActionRow><Button variant="ghost" aria-label={`${t("home.try")}: ${offer.label}`} state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
     : state === "reading" ? running(t("common.loading")) : undefined} onClick={event => {
     const opener = event.currentTarget;
     void trial.try(binding, key, offer, () => model.scheduler.frame(() => {
       if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
     }));
-  }}>{t("home.try", { label: offer.label })}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
+  }}>{t("home.try")}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
     state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
 }
 

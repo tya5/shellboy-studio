@@ -37,9 +37,9 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
   document.body.append(host);
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }])),
     updatePrefs: () => {}, designs: [], submitToken: async () => false };
-  const button = (name: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find(b => b.textContent === name);
+  const button = (name: string, within: ParentNode = host) => [...within.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent) === name);
   const published = (name: string, predicate: () => boolean) => ({ name, ...domPublication(host, predicate) });
-  const visibleOffer = () => button("Try Morning check", host.querySelector(".conversation-history-content:not([inert])") ?? document.createDocumentFragment());
+  const visibleOffer = () => button("Try Home: Morning check", host.querySelector(".conversation-history-content:not([inert])") ?? document.createDocumentFragment());
   const ready = published("saved Try action", () => !!visibleOffer());
   const refusal = published("changed-proposal notice", () => host.textContent!.includes("This Home proposal has changed"));
   const trial = published("Return control in admitted trial", () => !!button("Back to conversation"));
@@ -47,10 +47,10 @@ it.each(["assistant", "assistant_response"] as const)("offers the cold saved %s 
     act(() => render(<App context={context} />, host));
     await ready.promise;
     expect(tryOffer).not.toHaveBeenCalled();
-    expect(button("Try Morning check", host.querySelector('[data-node="human"]')!)).toBeUndefined();
-    expect(button("Try Morning check", host.querySelector('[data-node="clipped"]')!)).toBeUndefined();
+    expect(button("Try Home: Morning check", host.querySelector('[data-node="human"]')!)).toBeUndefined();
+    expect(button("Try Home: Morning check", host.querySelector('[data-node="clipped"]')!)).toBeUndefined();
     expect(host.textContent).toContain("Early check");
-    expect(button("Try Early check")).toBeUndefined();
+    expect(button("Try Home: Early check")).toBeUndefined();
     const composer = () => host.querySelector<HTMLTextAreaElement>("textarea[data-conversation-composer]") ?? host.querySelector("textarea")!;
     const field = composer();
     field.value = "Draft to keep";
