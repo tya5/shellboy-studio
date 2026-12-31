@@ -1451,7 +1451,7 @@ export class AppModel {
     const opened = this.source.openThread(this.source.threadContext(id), () => ++ordinal);
     const slot = !opened.ok ? opened : { ...opened, value: new ConversationBinding(opened.value, {
       data: this.source, scheduler: this.scheduler, bodies: this.retainedBodies,
-      translate: () => this.t.peek(), historySupported: () => this.historySupport === "supported",
+      translate: () => this.t.peek(), language: () => this.lang.peek(), historySupported: () => this.historySupport === "supported",
       sends: () => this.shownSends.value.filter(row => row.thread === id),
       connection: this.connection,
       retainedShellOutputs: this.retainedShellOutputs, shellSummary: () => this.t.value("output.shellSummary"),

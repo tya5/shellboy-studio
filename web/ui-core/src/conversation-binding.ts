@@ -9,7 +9,8 @@ import type { DesignScheduler } from "./design";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { senderFact } from "../../data/src/sender";
 import { HistoryBodies, readHistoryBody, type BodyState, type RetainedBodies } from "./history-bodies";
-import type { Translate } from "./i18n";
+import type { Lang, Translate } from "./i18n";
+import { givenAnswerAdmission } from "./given-answer";
 import type { ConnectionView, OwnSend } from "./model";
 import { ownSendPresentation, projectDeferredOwnInputs } from "./own-send-presentation";
 import { ShellActivity, type RetainedShellOutputs } from "./shell-activity";
@@ -36,6 +37,7 @@ type Ports = {
   scheduler: DesignScheduler;
   bodies: RetainedBodies;
   translate(): Translate;
+  language(): Lang;
   historySupported(): boolean;
   sends(): readonly OwnSend[];
   connection: ReadonlySignal<ConnectionView>;
@@ -189,6 +191,10 @@ export class ConversationBinding {
         const terminal_reply_id = snapshot.outstandingReplyId;
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
       } }, {
+        answerAdmission: givenAnswerAdmission(this.ports.language, this.ports.translate, async (id, cancel) => {
+          const result = await this.ports.data.operations.messageGet(id, h.context, { cancel });
+          return result.ok ? result.value.answerSchema : undefined;
+        }),
         ownerPlacement: () => this.ports.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
         historyImages: () => this.ports.data.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
         bodyStore: this.ports.bodies, budget: this.ports.data.retainedBudget, cache: h.readCache, scope: h.threadId,

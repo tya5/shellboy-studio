@@ -1,6 +1,6 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
-import { type AnswerSchema, type AnswerValue, type TypedReply } from "../../../../../data/src/typed-answer";
+import { answerFieldTitle, answerOptionTitle, type AnswerSchema, type AnswerValue, type TypedReply } from "../../../../../data/src/typed-answer";
 import type { MarkdownImage } from "../Message/markdown";
 import { Button } from "../Button";
 import { Check } from "../Check";
@@ -139,7 +139,7 @@ export function TypedAnswer({ schema, pictures, error, pointer, state, reason, l
     {schema.title ? <h3>{schema.title}</h3> : null}
     {schema.description ? <p class="muted caption">{schema.description}</p> : null}
     {Object.entries(schema.properties).map(([key, property]) => {
-      const label = property.title ?? key;
+      const label = answerFieldTitle(key, property);
       const help = property.description;
       const fieldError = localError?.key === key ? labels[localError.kind] : matches(key) ? error : undefined;
       const required = schema.required?.includes(key) === true;
@@ -150,11 +150,11 @@ export function TypedAnswer({ schema, pictures, error, pointer, state, reason, l
       if (property.type === "array") {
         const selected = Array.isArray(value) ? value : [];
         return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required, property.minItems, property.maxItems)}>
-          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{choice.title}</Check>)}
+          {property.items.anyOf.map(choice => <Check key={choice.const} checked={selected.includes(choice.const)} onChange={checked => set(key, checked ? [...selected, choice.const] : selected.filter(value => value !== choice.const))}>{answerOptionTitle(choice)}</Check>)}
         </Group>;
       }
       if (property.type === "string" && property.oneOf) return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
-        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title, picture: picture(key, choice.const) }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} />
+        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: answerOptionTitle(choice), picture: picture(key, choice.const) }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} />
       </Group>;
       const numeric = property.type === "number" || property.type === "integer";
       const format = property.type === "string" ? property.format : undefined;
