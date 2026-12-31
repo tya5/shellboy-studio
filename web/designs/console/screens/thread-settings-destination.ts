@@ -54,10 +54,11 @@ export function useThreadSettingsDestination({ instance, thread, tab, requestedD
     if (panel.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
   };
   const [disclosure, setDisclosure] = useState<{ kind: "info" | "settings"; key: number }>();
-  const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
+  /** `target` is the Thread the action came from when it is not yet the shown one (a pane made current by it). */
+  const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection", target = thread) => {
     setDisclosure(prev => ({ kind: tab, key: (prev?.key ?? 0) + 1 }));
-    if (tab === "settings" && thread) {
-      const next: SettingsDestination = { instance, thread, field, consume: () => dispatch({ type: "consume", destination: next }) };
+    if (tab === "settings" && target) {
+      const next: SettingsDestination = { instance, thread: target, field, consume: () => dispatch({ type: "consume", destination: next }) };
       dispatch({ type: "destination", destination: next });
     } else clearDestination();
     setTab("thread");

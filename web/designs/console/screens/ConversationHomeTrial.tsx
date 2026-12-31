@@ -14,7 +14,7 @@ import { panelFocusReturn } from "./SidePanelBinding";
 
 type Trial = NonNullable<NonNullable<AppModel["homeTrial"]>["shown"]["value"]>;
 
-export function ConversationHomeTrial({ model, trial, openSheet }: { model: AppModel; trial: Trial; openSheet(): void }) {
+export function ConversationHomeTrial({ model, trial, makePaneCurrent, openSheet }: { model: AppModel; trial: Trial; makePaneCurrent(): void; openSheet(): void }) {
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { button.current?.focus({ preventScroll: true }); }, [trial]);
   const controller = model.homeTrial!;
@@ -24,6 +24,7 @@ export function ConversationHomeTrial({ model, trial, openSheet }: { model: AppM
   const t = model.t.value;
   return <HomeProjection model={model} directory={trial.directory} profile={profile} thread={trial.binding.threadId}
     openSchedule={(id, opener) => {
+      makePaneCurrent();
       if (controller.shown.peek() !== trial || model.binding.peek() !== trial.binding) return;
       model.openInPanel({ kind: "schedule", id }, opener, true);
       openSheet();

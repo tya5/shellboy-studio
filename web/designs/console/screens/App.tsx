@@ -469,15 +469,15 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
     shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel } = shell;
+  // The right panel's place is held wherever the conversation docks it, whether or not it shows a Thread (Studio #734).
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
-    rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
+    rightPanel: route.view !== "conversation" || remote || panelPlacement !== "dock" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const [sidebarPreview, setSidebarPreview] = useState<number>();
   const [rightPreview, setRightPreview] = useState<number>();
   const widths = shellWidths(context.prefs.value, facts);
   const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
     rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
-  const inspectorReserve = rightPanelReservation({ ...preview, panelCollapsed: context.prefs.value.panelCollapsed }, facts,
-    !remote && route.view === "conversation" && panelPlacement === "dock");
+  const inspectorReserve = rightPanelReservation(preview, facts);
   const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
@@ -508,7 +508,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
         <ConsoleRegion name="main" layout={layout} context={context} footer={<AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined}
           band={appBandNotice(context, model, conn, launcher, desktopDiagnostic)}
-          panelToggle={facts.rightPanel !== "absent" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => invokeCommand("panel.toggle", { togglePanel })} />
+          panelToggle={panelView.kind === "docked" ? <ShellToggle panel expanded={facts.rightPanel === "expanded"} label={t(facts.rightPanel === "collapsed" ? "panel.expand" : "panel.collapse")} onClick={() => invokeCommand("panel.toggle", { togglePanel })} />
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
