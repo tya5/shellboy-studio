@@ -11,6 +11,9 @@ The module-private glyph registry pairs each factory with the artwork’s left i
 
 | IconRole | Meaning and use | Current glyph |
 | --- | --- | --- |
+| `settings.shortcuts` | Identify the Shortcuts section in Settings. | `keyboard` |
+| `shell.leftPanel` | Identify the left sidebar toggle in the shell and in Shortcuts. | `panelLeft` |
+| `shell.rightPanel` | Identify the right panel toggle in the shell and in Shortcuts. | `panelRight` |
 | `action.selectThreads` | Enter Thread selection mode. | `listChecks` |
 | `action.archive` | Archive the current Thread; row action before it is archived. | Lucide `archive` (`icons/archive.svg`) |
 | `action.unarchive` | Restore an archived Thread; archive-toggle row action. | Lucide `archiveArrowUp` (`icons/archive-arrow-up.svg`) |

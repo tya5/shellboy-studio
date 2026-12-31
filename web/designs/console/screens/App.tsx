@@ -207,7 +207,7 @@ function AppSurface({ context }: { context: DesignContext }) {
       if (dispatchKeyboardCommand(e, conversation ? "conversation" : "studio", {
         showView: view => model.showView(view),
         toggleNav: (document.querySelector(".app")?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
-        togglePanel, openNext: () => model.openNextQuestion(),
+        togglePanel,
       })) e.preventDefault();
     };
     addEventListener("keydown", onKey);
