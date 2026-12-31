@@ -576,6 +576,7 @@ const decodeMessageDetailsFor = (messageId: string): Decoder<MessageDetails> => 
     message_id, thread_id, delivery_status,
     ...(typeof value.named_recipient === "string" ? { named_recipient: value.named_recipient } : {}),
     held_by: held_by as MessageDetails["held_by"],
+    answerSchema: renderableAnswerSchema(value.answer_schema) ? value.answer_schema : undefined,
     receivedAsk: relation?.expect_reply && relation.reply_state !== undefined ? receivedAskFact(relation) : undefined,
   } };
 };

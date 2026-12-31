@@ -1,5 +1,5 @@
 import type { NamedWatch } from "./named-request-cut";
-import type { AnswerSchema } from "./typed-answer";
+import type { AnswerSchema, GivenAnswerFact, givenAnswerFact } from "./typed-answer";
 import { startupProgress, type StartupProgressRecord } from "./startup-progress";
 import { admitInputOperationId } from "./message-provenance";
 import type { ArtifactScopeFilter, CompactListFilters } from "./record-pages";
@@ -637,6 +637,7 @@ export type MessageProvenance =
 export type AttemptId = string & { readonly __attemptId: unique symbol };
 
 export interface HistoryItem {
+  [givenAnswerFact]?: GivenAnswerFact;
   /** Effective cwd recorded on the originating Turn (Core #611), absent for legacy history. */
   cwd?: string;
   spill_tools?: SpillToolSources | null;
@@ -979,6 +980,7 @@ export interface MessageDetails {
   delivery_status: string;
   held_by?: MessageHeldBy;
   receivedAsk?: ReceivedAsk;
+  answerSchema?: import("./typed-answer").AnswerSchema;
   named_recipient?: string;
 }
 

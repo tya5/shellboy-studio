@@ -39,6 +39,9 @@ export class HistoryWindowInput implements HistoryWindowResult {
    return new HistoryWindowInput(decoded.value);
   });
  }
+ withItems(items: readonly HistoryItem[]): HistoryWindowInput {
+  return items===this.items||items.every((row,i)=>row===this.items[i]) ? this : new HistoryWindowInput({...this,items:[...items]});
+ }
  static join(pages:readonly HistoryWindowInput[]):HistoryWindowInput{
   const first=pages[0];if(!first)throw new InputCaptureError('invalid-input');
   const rows=pages.flatMap(page=>page.items);

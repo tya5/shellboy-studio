@@ -1,3 +1,4 @@
+import type { GivenAnswer } from "../../../../../ui-core/src/given-answer";
 import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
 import { IconButton } from "../Button";
 import { characterAssets } from "../../character-assets";
@@ -176,7 +177,7 @@ export function MarkdownImageBox({ image }: { image: MarkdownImage }) {
   return <div class="message-markdown" data-fill="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}><MessageImageFill.Provider value>{nodes}</MessageImageFill.Provider></div>;
 }
 
-export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, offerAction, children }: { offerAction?: OfferAction; reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
+export function Message({ answer, bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, offerAction, children }: { answer?: GivenAnswer; offerAction?: OfferAction; reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {
   return (
     <div class="msg">
       <div class={bot ? "av message-bot" : "av"}>
@@ -187,7 +188,10 @@ export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailed
           {typeof who === "string" ? who : <a href={who.href} title={who.sourceId} aria-label={`${who.role}: ${who.label} (${who.sourceId})`}>{who.label}{who.fallbackId ? <> <code class="sender-id">{who.fallbackId}</code></> : null}</a>}
           {at ? <small class="mono">{at}</small> : null}
         </div>
-        <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} offerAction={offerAction} />
+        {answer === undefined ? <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} offerAction={offerAction} />
+          : typeof answer === "string" ? <div class="message-markdown"><p>{answer}</p></div> : <dl class="message-answer">{answer.map(field => <div key={field.key}>
+            <dt>{field.label}</dt>{field.values.map(value => <dd key={value}>{value}</dd>)}
+          </div>)}</dl>}
         {notice ? <div class="message-notice">{notice}</div> : null}
         {children}
         {(copyMessage && text) || actions ? <div class="msg-acts">

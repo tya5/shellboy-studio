@@ -445,7 +445,7 @@ it("sends, interrupts and crops from A's mounted host while B is selected", asyn
   const opened = data.openThread(data.threadContext("lead"), () => ++ordinal);
   if (!opened.ok) throw new Error("A was not admitted");
   const a = new ConversationBinding(opened.value, {
-    data, scheduler: model.scheduler, bodies: new RetainedBodies(data.retainedBudget), translate: () => model.t.peek(),
+    data, scheduler: model.scheduler, bodies: new RetainedBodies(data.retainedBudget), translate: () => model.t.peek(), language: () => model.lang.peek(),
     historySupported: () => false, sends: () => [], connection: model.connection, retainedShellOutputs: model.retainedShellOutputs,
     shellSummary: () => "Shell", commit() {},
   });
