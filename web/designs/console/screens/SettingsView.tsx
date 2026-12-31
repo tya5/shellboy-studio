@@ -1,4 +1,4 @@
-import { ShortcutsSettings, type ShortcutAvailability } from "./ShortcutsSettings";
+import { ShortcutsSettings } from "./ShortcutsSettings";
 import { HomeSettings } from "./HomeSelection";
 import { Fragment } from "preact";
 import { subviewScrollport } from '../system/owned-scrollport';
@@ -30,11 +30,11 @@ import { bridgeOpen, ownerInfo, ownerLacks } from "../../../ui-core/src/owner-co
 
 const ICONS: Record<SettingsSection, IconRole> = { home: "nav.home", general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core", shortcuts: "settings.shortcuts" };
 
-export function SettingsView({ context, shortcutAvailability }: { context: DesignContext; shortcutAvailability: ShortcutAvailability }) {
-  return <SettingsScreen context={context} shortcutAvailability={shortcutAvailability} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
+export function SettingsView({ context, sidebarAvailable }: { context: DesignContext; sidebarAvailable: boolean }) {
+  return <SettingsScreen context={context} sidebarAvailable={sidebarAvailable} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
 }
 
-export function SettingsScreen({ context, canEdit, shortcutAvailability }: { context: DesignContext; canEdit: boolean; shortcutAvailability: ShortcutAvailability }) {
+export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context: DesignContext; canEdit: boolean; sidebarAvailable: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const addConnection = useRef<HTMLButtonElement>(null);
@@ -159,7 +159,7 @@ export function SettingsScreen({ context, canEdit, shortcutAvailability }: { con
     const configState = configSubjectState(config.read.value, canEdit);
 
     switch (section) {
-      case "shortcuts": return <ShortcutsSettings model={model} availability={shortcutAvailability} />;
+      case "shortcuts": return <ShortcutsSettings model={model} sidebarAvailable={sidebarAvailable} />;
       case "home": return <HomeSettings model={model} />;
       case "core": return <CoreSettings model={model} />;
       case "general": {

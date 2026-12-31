@@ -17,7 +17,7 @@ import { SettingsView } from "../screens/SettingsView";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
-const screens = { apps: AppsHost, settings: ({ context }: { context: DesignContext }) => <SettingsView context={context} shortcutAvailability={{ offered: new Set(), sidebar: false, conversation: false, panel: false }} />, analytics: Analytics };
+const screens = { apps: AppsHost, settings: ({ context }: { context: DesignContext }) => <SettingsView context={context} sidebarAvailable={false} />, analytics: Analytics };
 type MenuView = keyof typeof screens;
 
 function mount(lang: Lang = "en") {

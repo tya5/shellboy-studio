@@ -31,6 +31,8 @@ it.each([1440, 390])("looks up a pressed default in the App at %d px without dis
     const sidebar = t("commands.nav");
     const toggle = (label: string) => root.querySelector(`button[aria-label="${label}"]`);
     expect(row(sidebar)?.textContent).toContain(t(width === 390 ? "shortcuts.unavailable" : "shortcuts.default"));
+    expect(row(t("commands.panel"))?.textContent).toContain(t("shortcuts.default"));
+    expect(row(t("commands.history"))?.textContent).toContain(t("shortcuts.default"));
     await when(() => field.value === "Ctrl+B" && !!row(sidebar) && !row(t("view.apps")), () => {
       field.focus(); press(field, "b", true);
     });

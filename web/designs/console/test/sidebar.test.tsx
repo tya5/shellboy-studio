@@ -209,7 +209,7 @@ it("keeps theme choices in Appearance, not the header or its quick settings", as
     const quickSettings = host.querySelector("aside.panel")!;
     expect(quickSettings.querySelector(theme)).toBeNull();
     act(() => f.model.applyRoute({ view: "settings", section: "appearance" }));
-    act(() => render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><SettingsView context={context} shortcutAvailability={{ offered: new Set(), sidebar: false, conversation: false, panel: false }} /></SectionLayoutContext.Provider>, host));
+    act(() => render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><SettingsView context={context} sidebarAvailable={false} /></SectionLayoutContext.Provider>, host));
     expect(host.querySelector(theme)?.querySelector('[aria-pressed="true"]')).not.toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
