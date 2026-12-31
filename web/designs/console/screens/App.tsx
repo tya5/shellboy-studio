@@ -78,10 +78,6 @@ function InboxBadgeDemand({ model }: { model: AppModel }) {
   return null;
 }
 
-/** Why the Conversation shown now did not open. */
-const openingError = (surface: AppModel["surface"]["value"]) =>
-  surface.kind === "refused" ? surface.error : surface.kind === "admitted" ? surface.binding.handle.detail.value.error : undefined;
-
 function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
@@ -172,13 +168,13 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (thread) setPhonePanel(thread);
   }, [model]);
   const closePanelSheet = useCallback(() => setPhonePanel(undefined), []);
-  // A schedule pressed on Home: the navigation it made owns this one request for its sheet. An error already there is no answer to it.
-  const [sheetRequest, setSheetRequest] = useState<{ route: Route; earlier: unknown }>();
-  const requestSheet = useCallback(() => setSheetRequest({ route: model.route.peek(), earlier: openingError(model.surface.peek()) }), [model]);
-  const requested = sheetRequest?.route === route ? sheetRequest : undefined;
-  const refusal = requested && openingError(surface);
-  const opened = requested && surface.kind === "admitted" && !refusal && !!surface.binding.handle.detail.value.value;
-  const waiting = requested && !opened && (refusal ? refusal === requested.earlier : surface.kind === "pending" || surface.kind === "admitted");
+  // A schedule pressed on Home: the navigation it made owns this one request for its sheet, through a refused open and its
+  // Retry, until the Thread is held or the person leaves.
+  const [sheetRequest, setSheetRequest] = useState<Route>();
+  const requestSheet = useCallback(() => setSheetRequest(model.route.peek()), [model]);
+  const requested = !!sheetRequest && sheetRequest === route;
+  const opened = requested && surface.kind === "admitted" && !!surface.binding.handle.detail.value.value;
+  const waiting = requested && !opened;
   useLayoutEffect(() => {
     if (!sheetRequest || waiting) return;
     setSheetRequest(undefined);

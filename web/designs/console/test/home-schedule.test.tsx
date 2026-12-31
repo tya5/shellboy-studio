@@ -13,6 +13,8 @@ import type { HomeCandidate, HomeChoice } from "../../../ui-core/src/home-choice
 import { loadPrefs } from "../../../ui-core/src/prefs";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { App } from "../screens/App";
+import { ArrangementRecord } from "../../../ui-core/src/arrangement-record";
+import { oneColumn } from "../../../ui-core/src/arrangement";
 
 const digest = "a".repeat(64);
 const profile = { version: 1, title: "Morning check", sources: ["schedule"] } as const;
@@ -23,9 +25,14 @@ const kept = { kind: "kept", revision: "b".repeat(64), profile,
 let close: (() => void) | undefined;
 afterEach(() => { close?.(); close = undefined; });
 
-async function setup(placement: "header" | "band", from: "kept" | "trial") {
-  let held: CallFrame[] | undefined;
-  const f = await fixtureModel({ route: from === "kept" ? "home" : "conversation", ...(from === "trial" && { threadId: "t" }), nowMs: () => Date.parse("2026-12-30T03:00:00Z"),
+async function setup(placement: "header" | "band", from: "kept" | "trial", refusedFromStart = false) {
+  let held: CallFrame[] | undefined = refusedFromStart ? [] : undefined;
+  // Conversation tabs: a refused open shows its own Retry.
+  const records = new Map<string, string>();
+  const arrangementRecord = refusedFromStart ? new ArrangementRecord(() => ({ getItem: key => records.get(key) ?? null,
+    setItem: (key, value) => { records.set(key, value); }, removeItem: key => { records.delete(key); } })) : undefined;
+  arrangementRecord?.write("/temp/owner-a", oneColumn(["t", "u"], "t"));
+  const f = await fixtureModel({ arrangementRecord, route: from === "kept" ? "home" : "conversation", ...(from === "trial" && { threadId: "t" }), nowMs: () => Date.parse("2026-12-30T03:00:00Z"),
     home: { read: async () => ({ kind: "read", value: kept }), tryOffer: async () => ({ kind: "read", value: candidate }), write: vi.fn() },
     ownerResponds: call => {
       if (!held || call.command !== "thread.get") return true;
@@ -58,7 +65,7 @@ async function setup(placement: "header" | "band", from: "kept" | "trial") {
   close = () => { act(() => render(null, host)); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); };
   await act(async () => { render(<App context={context} />, host); });
   if (from === "trial") await press("Try Home");
-  return { ...f, host, button, shown, press, sheet, hold() { held = []; return held; } };
+  return { ...f, host, button, shown, press, sheet, hold() { held = []; return held; }, held: () => held! };
 }
 
 const elsewhere = { away: { view: "inbox" }, other: { view: "conversation", threadId: "u" } } as const;
@@ -73,42 +80,27 @@ it.each(["away", "other"] as const)("opens no sheet later when the person leaves
   act(() => { f.model.navigate(elsewhere[to]); f.model.navigate({ view: "conversation", threadId: "t" }); });
   const opened = signalArrival(() => f.model.binding.value?.handle.detail.value.value);
   const answer = (call: CallFrame) => f.t.ok(call.id, details((call.args as { thread_id: string }).thread_id));
-  held.forEach(answer);
-  held.push = call => { queueMicrotask(() => answer(call)); return 0; };
-  await opened.promise;
-  await act(async () => {});
+  // Preact draws the opened Conversation and runs its effects before act returns.
+  await act(async () => {
+    held.forEach(answer);
+    held.push = call => { queueMicrotask(() => answer(call)); return 0; };
+    await opened.promise;
+  });
   expect(f.button("Check the roster")).toBeUndefined();
   expect(f.sheet()).toBeNull();
 });
 
-it("drops the request when the Thread fails to open: a normal open shows no sheet, another press does", async () => {
-  const f = await setup("header", "kept");
-  const detail = () => f.model.binding.value?.handle.detail.value;
-  const home = async () => { act(() => f.model.navigate({ view: "home" })); await f.shown(() => !!f.button("Check the roster")); };
-  const settles = async (go: () => unknown, settled: () => unknown) => {
-    const arrival = signalArrival(() => settled() || undefined);
-    try { await go(); await arrival.promise; } finally { arrival.dispose(); }
-    await act(async () => {});
-  };
-  const open = () => act(() => f.model.navigate({ view: "conversation", threadId: "t" }));
-  await f.shown(() => !!f.button("Check the roster"));
-  await settles(open, () => detail()?.value);
-  // What was read before stays held beside each failure.
-  const held = f.hold();
-  held.push = call => { queueMicrotask(() => f.t.ownerError(call.id, "storage", "The Thread could not be read")); return 0; };
-  await settles(() => f.t.push({ t: "changed", thread_ids: ["t"], list: false, config_changed: false }), () => detail()?.error);
-  const before = detail()!.error;
-  await home();
-  await settles(() => f.press("Check the roster"), () => { const error = detail()?.error; return error && error !== before; });
-  expect(f.sheet()).toBeNull();
-
-  held.push = call => { queueMicrotask(() => f.t.ok(call.id, details((call.args as { thread_id: string }).thread_id))); return 0; };
-  await home();
-  await settles(open, () => detail()?.value && !detail()!.error);
-  expect(f.sheet()).toBeNull();
-
-  await home();
+it("keeps the request through a refused open: Retry there shows the pressed schedule", async () => {
+  const f = await setup("header", "kept", true);
+  const held = f.held();
+  const refuse = (call: CallFrame) => f.t.ownerError(call.id, "storage", "The Thread could not be read");
+  held.splice(0).forEach(refuse);
+  held.push = call => { queueMicrotask(() => refuse(call)); return 0; };
   await f.press("Check the roster");
+  await f.shown(() => !!f.button("Retry"));
+  expect(f.sheet()).toBeNull();
+  held.push = call => { queueMicrotask(() => f.t.ok(call.id, details((call.args as { thread_id: string }).thread_id))); return 0; };
+  await f.press("Retry");
   await f.shown(() => !!f.sheet()?.textContent!.includes("python3 roster.py"));
 });
 

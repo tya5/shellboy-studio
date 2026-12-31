@@ -530,6 +530,40 @@ async fn home_http_refuses_another_directory_before_core_or_file_work() {
         assert_eq!(ask(Method::POST, path, reset.clone()).await, other);
     }
     assert!(!studio.exists());
+    // A saturated bridge still names the directory first.
+    let state = Shared::new(
+        Arc::new(UnaskedOwner),
+        Hub::new(),
+        Auth::disabled(),
+        ServerConfig {
+            listen: "127.0.0.1:8751".parse().unwrap(),
+            extra_hosts: Vec::new(),
+            debug: false,
+            data_dir: root.0.clone(),
+            config_dir: root.0.clone(),
+        },
+    );
+    let held = state
+        .global
+        .clone()
+        .try_acquire_many_owned(state.global.available_permits() as u32)
+        .unwrap();
+    let busy = bridge_router(state, false);
+    for (path, refusal) in [
+        (selection(&first.0), "other_directory"),
+        (selection(&root.0), "unavailable"),
+    ] {
+        let (_, answer) = local_request(
+            busy.clone(),
+            Method::GET,
+            path,
+            "http://127.0.0.1:8751",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(answer, json!({"kind":"refused","reason":refusal}));
+    }
+    drop(held);
     let own = ask(Method::GET, selection(&root.0), Value::Null).await;
     assert_eq!(
         own,
