@@ -4,7 +4,7 @@
 use super::host::{ApiFail, MAX_DATA, WAIT};
 use serde_json::{Value, json};
 use shellboy::protocol::ServiceEndpoint;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 fn visible(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| (0x21..=0x7e).contains(&b))
@@ -84,19 +84,9 @@ pub(super) async fn call(
         let io = |e: std::io::Error| ("backend_failed", format!("The backend failed: {e}"));
         stream.write_all(request.as_bytes()).await.map_err(io)?;
         stream.write_all(&prepared.body).await.map_err(io)?;
-        let mut raw = Vec::new();
-        // HTTP/1.0 with close: the body ends at EOF. Headers count toward the same bound.
-        (&mut stream)
-            .take(MAX_DATA as u64 + 1)
-            .read_to_end(&mut raw)
-            .await
-            .map_err(io)?;
-        if raw.len() > MAX_DATA {
-            return Err(("too_large", "The response is over 8 MiB".to_owned()));
-        }
-        Ok(raw)
+        read_response(stream).await
     };
-    let raw = match tokio::time::timeout(WAIT, exchange).await {
+    let (raw, split) = match tokio::time::timeout(WAIT, exchange).await {
         Ok(done) => done?,
         Err(_) => {
             return Err((
@@ -105,23 +95,13 @@ pub(super) async fn call(
             ));
         }
     };
-    let bad = || {
-        (
-            "backend_failed",
-            "The backend did not answer with HTTP".to_owned(),
-        )
-    };
-    let split = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or_else(bad)?;
     let head = String::from_utf8_lossy(&raw[..split]).into_owned();
     let status: u16 = head
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|s| s.parse().ok())
-        .ok_or_else(bad)?;
+        .ok_or_else(bad_http)?;
     if status == 401 || status == 403 {
         return Err((
             "backend_refused",
@@ -138,4 +118,63 @@ pub(super) async fn call(
         _ => Value::String(String::from_utf8_lossy(payload).into_owned()),
     };
     Ok(json!({"status": status, "body": body}))
+}
+
+fn bad_http() -> ApiFail {
+    (
+        "backend_failed",
+        "The backend did not answer with HTTP".to_owned(),
+    )
+}
+
+async fn read_response(stream: tokio::net::TcpStream) -> Result<(Vec<u8>, usize), ApiFail> {
+    let io = |e: std::io::Error| ("backend_failed", format!("The backend failed: {e}"));
+    let too_large = || ("too_large", "The response is over 8 MiB".to_owned());
+    let mut reader = BufReader::new(stream.take(MAX_DATA as u64 + 1));
+    let mut raw = Vec::new();
+    while !raw.ends_with(b"\r\n\r\n") {
+        let count = reader.read_until(b'\n', &mut raw).await.map_err(io)?;
+        if raw.len() > MAX_DATA {
+            return Err(too_large());
+        }
+        if count == 0 {
+            return Err(bad_http());
+        }
+    }
+    let split = raw.len() - 4;
+    let mut length = None;
+    for (name, value) in String::from_utf8_lossy(&raw[..split])
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+    {
+        if name.eq_ignore_ascii_case("content-length") {
+            let value = value.trim();
+            if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(bad_http());
+            }
+            let next = value.parse::<usize>().map_err(|_| bad_http())?;
+            if length
+                .replace(next)
+                .is_some_and(|previous| previous != next)
+            {
+                return Err(bad_http());
+            }
+        }
+    }
+    if let Some(length) = length {
+        let start = raw.len();
+        if length > MAX_DATA - start {
+            return Err(too_large());
+        }
+        // With framing, the full body is sufficient; do not read the socket's closing status.
+        raw.resize(start + length, 0);
+        reader.read_exact(&mut raw[start..]).await.map_err(io)?;
+    } else {
+        reader.read_to_end(&mut raw).await.map_err(io)?;
+        if raw.len() > MAX_DATA {
+            return Err(too_large());
+        }
+    }
+    Ok((raw, split))
 }

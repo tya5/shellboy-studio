@@ -2008,3 +2008,95 @@ async fn the_page_is_never_served_a_hidden_file() {
     let ok = http(&web, "GET", &format!("{base}./sub/ok.txt"), &[], "").await;
     assert_eq!((ok.status, ok.body.as_str()), (200, "plain"));
 }
+
+async fn app_response_framing(
+    length: Option<usize>,
+    reset: bool,
+    hold_open_for_answer: bool,
+) -> Value {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    f.service(
+        "state-t1",
+        "t1",
+        "state",
+        Some((listener.local_addr().unwrap().port(), "fixture")),
+    );
+    let (answered, close) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+        }
+        let head = std::str::from_utf8(&head).unwrap();
+        let size = head
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Length: "))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        stream.read_exact(&mut vec![0; size]).await.unwrap();
+        let framing = length.map_or_else(String::new, |n| format!("Content-Length: {n}\r\n"));
+        let response = format!(
+            "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n{framing}\r\n{{\"ok\":true}}"
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+        if hold_open_for_answer {
+            // A full framed answer must be returned before the peer closes (here with a reset).
+            close.await.unwrap();
+        }
+        if reset {
+            stream.set_zero_linger().unwrap();
+        } else {
+            stream.shutdown().await.unwrap();
+        }
+    });
+    let out = ws_app_call(
+        &f,
+        "one",
+        "call",
+        json!({"service_name":"state","path":"/state","body":{"page":true}}),
+    )
+    .await;
+    if hold_open_for_answer {
+        answered.send(()).unwrap();
+    }
+    server.await.unwrap();
+    out
+}
+
+#[tokio::test]
+async fn app_proxy_uses_a_complete_framed_answer_without_waiting_for_peer_close() {
+    let out = app_response_framing(Some(11), true, true).await;
+    assert_eq!(
+        out,
+        json!({"ok":true,"result":{"status":200,"body":{"ok":true}}})
+    );
+}
+
+#[tokio::test]
+async fn app_proxy_rejects_a_short_framed_answer_at_end_or_reset() {
+    for reset in [false, true] {
+        let out = app_response_framing(Some(12), reset, false).await;
+        assert_eq!(out["error"]["code"], "backend_failed", "{out}");
+    }
+}
+
+#[tokio::test]
+async fn app_proxy_uses_an_unframed_answer_at_normal_end() {
+    let out = app_response_framing(None, false, false).await;
+    assert_eq!(
+        out,
+        json!({"ok":true,"result":{"status":200,"body":{"ok":true}}})
+    );
+}
+
+#[tokio::test]
+async fn app_proxy_rejects_an_unframed_answer_at_reset() {
+    let out = app_response_framing(None, true, false).await;
+    assert_eq!(out["error"]["code"], "backend_failed", "{out}");
+}
