@@ -8,17 +8,20 @@ const freezeApp = (app: LayoutApp): LayoutApp => Object.freeze({ ...app, params:
 
 /** The header and the footer take no containers: the fixed parts in order, then Apps where the region has them. */
 function admitFlat<T extends LayoutPart>(nodes: readonly LayoutNode[], required: readonly T[], apps: boolean, at: string): readonly (T | LayoutApp)[] | LayoutEntryRejection {
+  if (!apps && nodes.length > required.length) return refusedEntry(at, { kind: "tooManyItems", limit: required.length });
   const result: (T | LayoutApp)[] = [];
   for (const [index, node] of nodes.entries()) {
     const here = `${at}[${index}]`;
     if ("container" in node) return refusedEntry(here, { kind: "container", container: node.container });
     const fixed = required[index];
     if (fixed) {
-      if (node.part !== fixed) return refusedEntry(`${here}.part`, { kind: "value", values: [fixed] });
+      // A fixed part that stands later in the region has to move; naming it as a value would ask for a second one.
+      if (node.part !== fixed) return nodes.some(other => "part" in other && other.part === fixed)
+        ? refusedEntry(here, { kind: "firstPart", part: fixed }) : refusedEntry(`${here}.part`, { kind: "value", values: [fixed] });
       result.push(fixed);
     } else if (apps && "name" in node) result.push(freezeApp(node));
     else if (required.some(part => part === node.part)) return refusedEntry(here, { kind: "duplicatePart", part: node.part });
-    else return refusedEntry(`${here}.part`, { kind: "value", values: apps ? ["app"] : required });
+    else return refusedEntry(`${here}.part`, { kind: "value", values: ["app"] });
   }
   const missing = required[nodes.length];
   return missing ? refusedEntry(at, { kind: "missingPart", part: missing }) : Object.freeze(result);
@@ -27,6 +30,7 @@ function admitFlat<T extends LayoutPart>(nodes: readonly LayoutNode[], required:
 function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed: readonly P[], required: readonly P[], at: string, sidebar = false): readonly ConsoleNode<P>[] | LayoutEntryRejection {
   const seen = new Set<P>();
   let ownerPicker = false;
+  const placed = (input: readonly LayoutNode[], part: P): boolean => input.some(node => "container" in node ? placed(node.children, part) : node.part === part);
   function visit(input: readonly LayoutNode[], path: string, insideTabs = false): readonly ConsoleNode<P>[] | LayoutEntryRejection {
     const result: ConsoleNode<P>[] = [];
     for (const [index, node] of input.entries()) {
@@ -43,7 +47,8 @@ function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed:
         ownerPicker = true;
       } else {
         const part = allowed.find(part => part === node.part);
-        if (!part) return refusedEntry(`${here}.part`, { kind: "value", values: [...allowed, "app"] });
+        // Offer only what the region does not have yet.
+        if (!part) return refusedEntry(`${here}.part`, { kind: "value", values: [...allowed.filter(part => !placed(nodes, part)), "app"] });
         if (seen.has(part)) return refusedEntry(here, { kind: "duplicatePart", part });
         seen.add(part);
         result.push(part);

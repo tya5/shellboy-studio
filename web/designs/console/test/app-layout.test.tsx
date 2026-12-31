@@ -98,13 +98,19 @@ it("admits one tab group per path while allowing tabs and stacks to compose", ()
 
 it.each([
   [{rightSidebar: defaultLayout.regions.rightSidebar.slice(1)}, "regions.rightSidebar", {kind: "missingPart"}],
-  [{main: [...defaultLayout.regions.main, {part: "thread"}]}, "regions.main[1].part", {kind: "value", values: ["route-content", "app"]}],
-  [{header: [...defaultLayout.regions.header, ...defaultLayout.regions.header]}, "regions.header[1]", {kind: "duplicatePart", part: "route-header"}],
+  [{main: [...defaultLayout.regions.main, {part: "thread"}]}, "regions.main[1].part", {kind: "value"}],
+  [{header: [...defaultLayout.regions.header, {part: "thread"}]}, "regions.header", {kind: "tooManyItems", limit: 1}],
   [{header: []}, "regions.header", {kind: "missingPart", part: "route-header"}],
-  [{footer: [{part: "app", name: "monitor", threadId: "lead", params: {}, height: "compact"}]}, "regions.footer[0].part", {kind: "value", values: ["connection-status"]}],
+  [{footer: [{part: "app", name: "monitor", threadId: "lead", params: {}, height: "compact"}]}, "regions.footer[0].part", {kind: "value"}],
+  [{footer: [{part: "app", name: "monitor", threadId: "lead", params: {}, height: "compact"}, ...defaultLayout.regions.footer]}, "regions.footer[0]", {kind: "firstPart"}],
 ])("names where an arrangement is not admitted %j", (regions, at, problem) => {
   expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...defaultLayout.regions, ...regions}})))
     .toMatchObject({ok: false, rejection: {reason: "entry", at, problem}});
+});
+
+it("does not offer a part the region already has", () => {
+  const result = admitConsoleLayout(JSON.stringify({version: 1, regions: {...defaultLayout.regions, main: [{part: "thread"}, ...defaultLayout.regions.main]}}));
+  expect(result).toMatchObject({ok: false, rejection: {at: "regions.main[0].part", problem: {values: expect.not.arrayContaining(["route-content"])}}});
 });
 
 it("admits a valid layout containing three Apps", () => {
