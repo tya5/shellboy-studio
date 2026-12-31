@@ -9,7 +9,6 @@ import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
 import "./shortcuts-settings.css";
 
-export type ShortcutAvailability = { offered: ReadonlySet<string>; sidebar: boolean; conversation: boolean; panel: boolean };
 const icons: Partial<Record<CommandId, IconRole>> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
@@ -24,7 +23,7 @@ function strokeText(stroke: KeyFacts): string {
   return [ctrlKey && "Ctrl", metaKey && "Cmd", altKey && "Alt", shiftKey && "Shift", name].filter(Boolean).join("+");
 }
 
-export function ShortcutsSettings({ model, availability }: { model: AppModel; availability: ShortcutAvailability }) {
+export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel; sidebarAvailable: boolean }) {
   const t = model.t.value;
   const [pressed, setPressed] = useState<KeyFacts>();
   const caption = pressed ? strokeText(pressed) : "";
@@ -32,8 +31,7 @@ export function ShortcutsSettings({ model, availability }: { model: AppModel; av
     scope: commands[id].scope === "studio" ? "studio" : "conversation",
     row: {
       family: "property", id, label: t(commands[id].name), value: { kind: "shortcut", key: commandHint(id)!,
-        icon: icons[id] ?? "settings.shortcuts", unavailable: id.startsWith("view.") ? !availability.offered.has(id.slice(5))
-          : id === "nav.toggle" ? !availability.sidebar : id === "panel.toggle" ? !availability.panel : !availability.conversation },
+        icon: icons[id] ?? "settings.shortcuts", unavailable: id === "nav.toggle" && !sidebarAvailable },
     } satisfies PropertyRowSpec,
   }));
   return <div class="shortcuts-settings" tabIndex={-1}>
