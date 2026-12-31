@@ -1056,15 +1056,9 @@ export class ConversationWindow {
         const page = this.answerAdmission && await this.answerAdmission.page(bucket.items.filter(row => row !== undefined), this.heldItems(), cancel);
         if (this.disposed || cancel.cancelled || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.inflight.get(b)?.cancel !== cancel) return;
         this.inflight.delete(b);
-        if (page?.some(row => row !== bucket.items[ordinalOf(row)! % WINDOW_NODES])) {
-          const updated = new Bucket();
-          for (const row of page) {
-            const slot = ordinalOf(row)! % WINDOW_NODES;
-            updated.items[slot] = mergeHistoryItem(this.buckets.bucket(b)?.items[slot], row);
-          }
-          updated.filled = page.length;
-          this.storeBucket(b, updated);
-        } else this.attachBucket(b, ref);
+        if (page?.some(row => row !== bucket.items[ordinalOf(row)! % WINDOW_NODES]))
+          this.storeBucket(b, stageBucketPage(this.bucketPageState(), page).buckets.get(b)!);
+        else this.attachBucket(b, ref);
         this.updateBucketPins();
         this.bump(capability);
         return;
@@ -1166,11 +1160,12 @@ export class ConversationWindow {
     // The binding must be in place before a warm selection can publish.
     if (this.revision === undefined) await Promise.resolve();
     if (cancel.cancelled || this.disposed) return;
-    const saved = this.revision === undefined ? this.cachedSelection(viewport)?.window : undefined;
+    const saved = this.revision === undefined ? this.cachedSelection(viewport) : undefined;
     const adopted = this.adoptedBeforeTailRead();
 
-    const out = saved ? { ok: true as const, value: this.answerAdmission
-      ? { ...saved, items: [...await this.answerAdmission.page(saved.items, [], cancel)] } : saved }
+    const { window: cached } = saved ?? {};
+    const out = cached ? { ok: true as const, value: this.answerAdmission
+      ? { ...cached, items: [...await this.answerAdmission.page(cached.items, [], cancel)] } : cached }
       : await this.reader.read(args, cancel);
     if (this.disposed || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.tailCancel !== cancel) return;
     this.tailCancel = undefined;

@@ -1,3 +1,6 @@
+import { givenAnswerFact } from "../../data/src/typed-answer";
+import { givenAnswerAdmission } from "../src/given-answer";
+import { translator } from "../src/i18n";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { describe, expect, it } from "vitest";
@@ -116,6 +119,56 @@ describe("bounded loaded edges", () => {
     }
     expect(r.w.renderRange()!.last).toBeGreaterThan(olderRange.last);
     close(r);
+  });
+  it("publishes the first answer in words after its bucket evicts while a second answer waits", async () => {
+    const schema = { type: "object", properties: { food: { type: "string", title: "Lunch" } } };
+    let questionAsked!: (id: string) => void, settleQuestion!: (schema: unknown) => void;
+    const asked = new Promise<string>(resolve => { questionAsked = resolve; });
+    const pending = new Promise<unknown>(resolve => { settleQuestion = resolve; });
+    const answerAdmission = givenAnswerAdmission(() => "en", () => translator("en"), async id => {
+      if (id === "first-question") return schema;
+      questionAsked(id);
+      return pending;
+    });
+    const r = await rig(310, { answerAdmission, decorate: (ordinal, row) => ordinal === 309 || ordinal === 310 ? {
+      ...row, kind: "user", items: [{ kind: "text", item_identity: `text-${ordinal}`, text_complete: true, text: '{"food":"Pizza"}' }],
+      provenance: { message: { expect_reply: false, reply_to: ordinal === 309 ? "first-question" : "second-question", reply_action: "accept" } },
+    } : row });
+    try {
+      const publishedWords = (ordinal: number, rows = r.w.acceptedView.current.rows) => {
+        const fact = rows.find(row => row.selection?.ordinal === ordinal)?.[givenAnswerFact];
+        return fact?.kind === "words" && Array.isArray(fact.words) ? fact.words.map(field => `${field.label}: ${field.values.join(", ")}`).join(" ") : undefined;
+      };
+      const firstFrame = signalArrival(() => publishedWords(309));
+      await r.settle(() => publishedWords(309) !== undefined);
+      expect(await firstFrame.promise).toBe("Lunch: Pizza");
+      paint(r);
+      await older(r); await older(r); await older(r);
+      r.w.view(r.w.totalHeight() - VIEW, VIEW, true);
+      expect(r.w.following.peek()).toBe(true);
+      // A tail append can extend the same selected path revision.
+      r.owner.total++;
+      const request = r.t.request("history.window", call => args(call).expect_node_id === r.owner.nodeId(309));
+      r.w.changed();
+      const call = await request;
+      r.owner.answered.add(call.id);
+      const response = r.owner.answer(call);
+      if (!response.ok) throw new Error("Expected the appended History page");
+      r.t.ok(call.id, response.result);
+      expect(await asked).toBe("second-question");
+      r.w.view(0, VIEW, false);
+      const budget = r.data.retainedBudget;
+      budget.setLimit(budget.usage.peek().pinned);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
+      expect(r.w.isLoaded(309)).toBe(false);
+      const installed = signalArrival(() => r.w.acceptedView.current.total === 311 ? true : undefined);
+      settleQuestion(schema);
+      await installed.promise;
+      // Select the newly loaded tail from the public viewport, without another owner reply.
+      r.w.view(0, VIEW, true, { ordinal: 310, totalHeight: r.w.totalHeight(), previousFollowing: false });
+      expect(publishedWords(309, r.w.rangeItems())).toBe("Lunch: Pizza");
+      expect(publishedWords(310, r.w.rangeItems())).toBe("Lunch: Pizza");
+    } finally { close(r); }
   });
   it("never walks older pages automatically when the loaded content fits", async () => {
     const r = await open(100_000);

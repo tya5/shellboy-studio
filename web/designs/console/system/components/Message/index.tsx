@@ -1,4 +1,4 @@
-import type { GivenAnswer } from "../../../../../ui-core/src/given-answer";
+import type { GivenAnswer } from "../../../../../data/src/typed-answer";
 import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
 import { IconButton } from "../Button";
 import { characterAssets } from "../../character-assets";
