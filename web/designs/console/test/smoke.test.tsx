@@ -3507,6 +3507,7 @@ it.each([false, true])("keeps the shown Inbox question through a switch (new rep
     const reading = (id: string) => t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
     const first = reading("body-a");
     const page = draw(model);
+    const old = await first;
     const card = () => page.querySelector(".qdetail .q")!;
     const input = card().querySelector("textarea")!;
     input.focus();
@@ -3516,7 +3517,6 @@ it.each([false, true])("keeps the shown Inbox question through a switch (new rep
     act(() => pick("Question B"));
     expect(card().textContent).toContain("Question A");
     expect(card().querySelector("textarea")?.value).toBe("A draft");
-    const old = await first;
     const current = await second;
     const late = () => t.okRaw(old.id, { node_id: "body-a", kind: "user", text: "Question A\n\nLate old body" });
     if (!newestFirst) {

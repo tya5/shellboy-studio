@@ -248,7 +248,7 @@ export class ConversationBinding {
       const key = HistoryBodies.key(node);
       // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
       const cached = reader.bodies.peek(key);
-      if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) continue;
+      if (reader.bodies.reading(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) continue;
       void this.loadBody(node, { handle, reader, kind: "typed" });
     }
   }

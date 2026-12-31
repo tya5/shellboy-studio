@@ -1,3 +1,4 @@
+import { batch } from "@preact/signals-core";
 import { Cancel, type ShellboyData, type ThreadContext } from "../../data/src";
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../data/src/retained-budget";
 
@@ -6,6 +7,7 @@ import type { Translate } from "./i18n";
 
 export interface BodyState {
   cwd?: string;
+  bounded?: true;
   text: string | undefined;
   loading: boolean;
   error: string | undefined;
@@ -18,46 +20,43 @@ export interface BodyState {
 export interface BodyLocation { nodeId: string; ordinal: number | undefined }
 
 export class RetainedBodies {
+  readonly reads = new Map<string, {
+    cancel: Cancel; manualAuthorized: boolean; promise: Promise<void>;
+    interests: Set<{ view: HistoryBodies; onePage: boolean; current(): boolean; release(): void }>;
+  }>();
   private readonly entries: RetainedMap<string, BodyState>;
   constructor(budget: RetainedBudget) { this.entries = new RetainedMap(budget, undefined, true); }
   get(key: string) { return this.entries.get(key); }
   peek(key: string) { return this.entries.peek(key); }
   touch(key: string) { this.entries.touch(key); }
-  set(key: string, body: BodyState | undefined): boolean {
+  set(key: string, body: BodyState | undefined, strict?: boolean): boolean {
     if (!body) { this.entries.delete(key); return true; }
-    const bytes = 64 + retainedStringBytes(key) + [body.text, body.cwd, body.error, body.continuation].reduce((n, s) => n + (s === undefined ? 0 : retainedStringBytes(s)), 0);
-    return this.entries.set(key, body, bytes);
+    const bytes = 64 + retainedStringBytes(key) + [body.text, body.cwd, body.bounded ? undefined : body.error, body.continuation].reduce((n, s) => n + (s === undefined ? 0 : retainedStringBytes(s)), 0);
+    return this.entries.set(key, body, bytes, strict);
   }
   pin(key: string) { return this.entries.pin(key); }
-  clear() { this.entries.clear(); }
+  clear() { batch(() => { for (const read of this.reads.values()) read.cancel.cancel(); this.entries.clear(); }); }
 }
 
 /** Per-view read lifetime; saved bodies are shared across window and detail views. */
 export class HistoryBodies {
-  readonly reads = new Map<string, { position: BodyLocation; manualAuthorized: boolean; cancel: Cancel }>();
+  readonly interests = new Set<{ key: string; position: BodyLocation; release(): void }>();
   private closed = false;
   get active() { return !this.closed; }
-  constructor(private readonly store: RetainedBodies) {}
+  constructor(readonly store: RetainedBodies) {}
   static key(nodeId: string, variant?: string) { return JSON.stringify([nodeId, variant]); }
-  get(nodeId: string, variant?: string) {
-    return this.store.get(HistoryBodies.key(nodeId, variant));
-  }
+  get(nodeId: string, variant?: string) { return this.store.get(HistoryBodies.key(nodeId, variant)); }
   peek(key: string) { return this.store.peek(key); }
-  touch(key: string) { this.store.touch(key); }
   pin(key: string) { return this.store.pin(key); }
-  set(key: string, body: BodyState | undefined) { return !this.closed && this.store.set(key, body); }
+  reading(key: string) { return [...this.interests].some(interest => interest.key === key); }
   reconcile(ordinalOf: (position: BodyLocation) => number | undefined) {
-    for (const [key, read] of this.reads) {
-      const ordinal = ordinalOf(read.position);
-      if (ordinal !== undefined) { read.position.ordinal = ordinal; continue; }
-      read.cancel.cancel();
-      this.reads.delete(key);
+    for (const interest of this.interests) {
+      const ordinal = ordinalOf(interest.position);
+      if (ordinal === undefined) interest.release();
+      else interest.position.ordinal = ordinal;
     }
   }
-  dispose() {
-    this.reconcile(() => undefined);
-    this.closed = true;
-  }
+  dispose() { this.closed = true; this.reconcile(() => undefined); }
 }
 
 /** Read one saved node for either a mounted Conversation or an exact detail. */
@@ -65,75 +64,68 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
   position: BodyLocation, translate: () => Translate, { identity, current, manual, onePage, lifetime }: {
     identity?: string; current(token: { manualAuthorized: boolean }): boolean; manual: boolean; onePage?: boolean; lifetime?: Cancel;
   }): Promise<void> {
-  const nodeId = position.nodeId;
-  const cacheKey = HistoryBodies.key(nodeId, identity);
-  const tokens = bodies.reads;
-  const set = (body: BodyState | undefined) => bodies.set(cacheKey, body);
-  const cached = bodies.peek(cacheKey);
-  if (cached?.text !== undefined && !cached.loading && cached.error === undefined && cached.continuation === undefined) {
-    bodies.touch(cacheKey);
+  const { nodeId } = position;
+  const key = HistoryBodies.key(nodeId, identity), store = bodies.store;
+  const cached = store.peek(key);
+  if (!bodies.active || lifetime?.cancelled || !current({ manualAuthorized: manual })) return;
+  if (cached?.bounded || cached?.text !== undefined && !cached.loading && !cached.error && cached.continuation === undefined) {
+    store.touch(key);
     return;
   }
-  // One cache-slot owner; a manual click upgrades that token without a second RPC.
-  const existing = tokens.get(cacheKey);
-  if (existing !== undefined) {
-    if (manual) {
-      existing.manualAuthorized = true;
-      const reading = bodies.peek(cacheKey);
-      if (reading?.loading && !reading.asked) set({ ...reading, asked: true });
-    }
-    return;
+  const existing = store.reads.get(key);
+  const run: NonNullable<typeof existing> = existing ?? { cancel: new Cancel(), manualAuthorized: manual, interests: new Set(), promise: Promise.resolve() };
+  if (manual) run.manualAuthorized = true;
+  if (![...run.interests].some(interest => interest.view === bodies)) {
+    const release = () => {
+      forget?.();
+      bodies.interests.delete(local);
+      run.interests.delete(interest);
+      if (!run.interests.size) run.cancel.cancel();
+    };
+    const local = { key, position, release };
+    const interest = { view: bodies, onePage: !!onePage, current: () => current(run), release };
+    bodies.interests.add(local);
+    run.interests.add(interest);
+    const forget = lifetime?.add(release);
   }
-  const token = { position, manualAuthorized: manual, cancel: new Cancel() };
-  tokens.set(cacheKey, token);
-  const forget = lifetime?.add(() => token.cancel.cancel());
-  const unpin = bodies.pin(cacheKey);
-  let text = cached?.text ?? "";
-  let cursor = cached?.continuation;
-  const cwd = cached?.cwd;
-  const keepPrefix = () => {
-    if (tokens.get(cacheKey) !== token || !bodies.peek(cacheKey)?.loading) return;
-    set(cursor === undefined ? cached : { text, cwd: bodies.peek(cacheKey)?.cwd, loading: false, error: undefined, continuation: cursor });
-  };
-  const stop = token.cancel.add(() => {
-    keepPrefix();
+  if (existing) {
+    if (manual && cached?.loading && !cached.asked) store.set(key, { ...cached, asked: true });
+    return run.promise;
+  }
+  store.reads.set(key, run);
+  const unpin = store.pin(key);
+  const loadingState = (prefix: BodyState | undefined): BodyState => ({ text: undefined, ...prefix,
+    loading: true, error: undefined, ...(run.manualAuthorized && { asked: true as const }) });
+  let prefix = cached;
+  const finish = () => batch(() => {
+    if (store.reads.get(key) !== run) return;
+    store.reads.delete(key);
+    if (store.peek(key)?.loading) store.set(key, prefix);
+    for (const interest of run.interests) interest.release();
     unpin();
   });
-  try {
-    if (!set({ text: cached?.text, cwd, loading: true, error: undefined, continuation: cursor, ...(token.manualAuthorized && { asked: true as const }) })) return;
-    for (;;) {
-      if (!current(token) || token.cancel.cancelled) return;
-      const out = await operations.historyGet(context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
-      if (!current(token) || token.cancel.cancelled) return;
-      if (!out.ok) {
-        if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, cwd: bodies.peek(cacheKey)?.cwd, loading: false, error: refusalWords(translate(), "read", out.error), continuation: cursor });
-        return;
-      }
-      if (out.value.node_id !== nodeId) {
-        set({ text: undefined, loading: false, error: "history body node mismatch" });
-        return;
-      }
-      const next = text + out.value.text;
-      const savedCwd = out.value.cwd ?? bodies.peek(cacheKey)?.cwd;
+  run.cancel.add(finish);
+  run.promise = Promise.resolve().then(async () => {
+    const live = () => !run.cancel.cancelled && [...run.interests].some(interest => interest.current());
+    const fail = (error: string, bounded?: true) => {
+      store.set(key, { text: undefined, ...prefix, loading: false, error, bounded });
+    };
+    while (live()) {
+      const cursor = prefix?.continuation;
+      const out = await operations.historyGet(context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: run.cancel });
+      if (!live()) return;
+      if (!out.ok) { if (out.error.kind !== "cancelled") fail(refusalWords(translate(), "read", out.error)); return; }
       const continuation = out.value.next_cursor;
-      if (continuation !== undefined && continuation === cursor) {
-        set({ text, cwd: savedCwd, loading: false, error: "History body continuation did not advance", continuation: cursor });
-        return;
+      if (out.value.node_id !== nodeId || continuation !== undefined && continuation === cursor) {
+        fail(translate()("work.textUnavailable")); return;
       }
-      const loading = continuation !== undefined && (!onePage || token.manualAuthorized);
-      if (!set({ text: next, cwd: savedCwd, loading, error: undefined, continuation, ...(loading && token.manualAuthorized && { asked: true as const }) })) {
-        set({ ...bodies.peek(cacheKey)!, loading: false, error: translate()("work.textUnavailable") });
-        return;
-      }
-      text = next;
-      if (!loading || continuation === undefined) return;
-      cursor = continuation;
+      const next = { text: (prefix?.text ?? "") + out.value.text, cwd: out.value.cwd ?? prefix?.cwd, continuation, loading: false, error: undefined };
+      const more = continuation !== undefined && (run.manualAuthorized || [...run.interests].some(interest => !interest.onePage && interest.current()));
+      if (!store.set(key, more ? loadingState(next) : next, true)) { fail(translate()("work.textUnavailable"), true); return; }
+      prefix = next;
+      if (!more) return;
     }
-  } finally {
-    keepPrefix();
-    stop();
-    unpin();
-    forget?.();
-    if (tokens.get(cacheKey) === token) tokens.delete(cacheKey);
-  }
+  }).finally(finish);
+  store.set(key, loadingState(prefix));
+  return run.promise;
 }
