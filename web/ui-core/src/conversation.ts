@@ -62,7 +62,7 @@ export function delegatedToolStep(item: ProjectedSavedItem): StepRow | undefined
     cwd: undefined,
     ...(facts.savedResult ? { savedResult: facts.savedResult } : {}),
     ...(source.nodeId ? { savedCall: { nodeId: source.nodeId, callId: source.callId } } : {}),
-    ...(name ? { toolName: name } : {}),
+    ...(name && name !== "shell" ? { toolName: name } : {}),
   };
 }
 
