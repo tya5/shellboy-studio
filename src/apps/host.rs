@@ -690,6 +690,7 @@ impl<O: Owner> AppHost<O> {
 /// A file under a session's path, read by Studio. Hidden files are never served. A static page serves only its one file, without the API.
 pub(super) async fn serve_file<O: Owner>(
     apps: &Apps<O>,
+    session: &str,
     opened: &Opened,
     method: &Method,
     raw: &str,
@@ -749,7 +750,12 @@ pub(super) async fn serve_file<O: Owner>(
         }
     };
     let body = match file_response.await {
-        Ok(body) if *method != Method::HEAD => body,
+        Ok(body) if *method != Method::HEAD => {
+            if normal == ENTRY {
+                apps.claim(session);
+            }
+            body
+        }
         Ok(_) => Body::empty(),
         Err(error) => {
             let status = match error {
@@ -942,7 +948,7 @@ mod tests {
         let (dir, _hub, cancel, apps) = one_app();
         let first = apps.call("one", "data.wait", json!({})).await;
         let version = first["result"]["version"].as_u64().unwrap();
-        let (host, _) = apps.host("one").await.unwrap();
+        let (host, _) = apps.host("one", None).await.unwrap();
         // Watching the published snapshot opens no data lease of its own.
         let mut published = host.watch.subscribe();
         std::fs::write(dir.join("one/data/x"), "1").unwrap();

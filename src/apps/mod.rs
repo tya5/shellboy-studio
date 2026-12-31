@@ -63,23 +63,27 @@ struct Opened {
     embedded: Option<Embedded>,
     /// Ends with the session: whatever removes it cancels this, and with it the reads it queued.
     retired: CancellationToken,
+    /// The Core that admitted the launch. Another one ends it.
+    instance: String,
+    /// The page connection that asked. An embedded session ends with it; any other, until its page is first served.
+    scope: ConnectionScope,
+    /// The launch page was served, so an App shows it: losing the connection no longer ends the session.
+    claimed: bool,
 }
 
 #[derive(Clone)]
 struct Embedded {
-    instance: String,
     name: String,
     latest: Latest,
-    scope: EmbeddedScope,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct EmbeddedScope {
+pub(crate) struct ConnectionScope {
     id: uuid::Uuid,
     closed: CancellationToken,
 }
 
-impl EmbeddedScope {
+impl ConnectionScope {
     pub(crate) fn new() -> Self {
         Self {
             id: uuid::Uuid::new_v4(),
@@ -94,7 +98,19 @@ impl Opened {
     }
 }
 
+fn end_unless(sessions: &mut VecDeque<(String, Opened)>, stands: impl Fn(&Opened) -> bool) {
+    sessions.retain(|(_, opened)| {
+        let stands = stands(opened);
+        if !stands {
+            opened.retire();
+        }
+        stands
+    });
+}
+
 type Fail = (&'static str, String);
+type Launches = VecDeque<(String, Opened)>;
+type Hosted<O> = (Arc<AppHost<O>>, Latest);
 
 #[derive(Debug)]
 pub(crate) enum OpenIntent {
@@ -102,7 +118,6 @@ pub(crate) enum OpenIntent {
     Embedded {
         instance: String,
         thread: String,
-        scope: EmbeddedScope,
     },
     PortableOpen {
         instance: String,
@@ -186,7 +201,7 @@ impl<O: Owner> Apps<O> {
         global: Arc<Semaphore>,
         cancel: CancellationToken,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        let apps = Arc::new(Self {
             owner,
             hub,
             page_reads: PageReads::new(global.clone(), cancel.clone()),
@@ -196,7 +211,14 @@ impl<O: Owner> Apps<O> {
             sessions: Mutex::new(VecDeque::new()),
             tasks: Mutex::new(Vec::new()),
             cancel,
-        })
+        });
+        let weak = Arc::downgrade(&apps);
+        let _ = apps.hub.core_replaced.set(Box::new(move |old| {
+            if let Some(apps) = weak.upgrade() {
+                end_unless(&mut apps.sessions(), |opened| opened.instance != old);
+            }
+        }));
+        apps
     }
 
     /// One owner read or call, under the bridge's shared call bound.
@@ -236,8 +258,8 @@ impl<O: Owner> Apps<O> {
         }
     }
 
-    async fn latest(&self, name: &str) -> Result<Latest, Fail> {
-        catalog::latest(&|command| self.owner_value(command), name)
+    async fn latest(&self, name: &str, core: Option<&str>) -> Result<Latest, Fail> {
+        catalog::latest(&|command| self.owner_value_at(command, core), name)
             .await
             .map_err(owner_fail)
     }
@@ -299,8 +321,8 @@ impl<O: Owner> Apps<O> {
 
     /// The app host for an artifact whose latest version is an app. A host is replaced when the app's
     /// folder changed, and an unused one is dropped when the table is full.
-    async fn host(self: &Arc<Self>, name: &str) -> Result<(Arc<AppHost<O>>, Latest), Fail> {
-        let latest = self.latest(name).await?;
+    async fn host(self: &Arc<Self>, name: &str, core: Option<&str>) -> Result<Hosted<O>, Fail> {
+        let latest = self.latest(name, core).await?;
         let host = self.host_at(name, &latest).await?;
         Ok((host, latest))
     }
@@ -338,7 +360,7 @@ impl<O: Owner> Apps<O> {
 
     /// Resolve the current declarations without opening a file session.
     pub(crate) async fn launch_spec(&self, name: &str) -> Result<Value, Fail> {
-        let latest = self.latest(name).await?;
+        let latest = self.latest(name, None).await?;
         let params = self.launch_declarations(&latest).await?;
         Ok(json!({ "name": name, "title": latest.title, "params": params.params }))
     }
@@ -396,7 +418,7 @@ impl<O: Owner> Apps<O> {
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
-        self.open_at(name, None, &OpenIntent::Ordinary)
+        self.open_at(name, None, &OpenIntent::Ordinary, &ConnectionScope::new())
             .await
             .map_err(|LaunchFail(code, message, _)| (code, message))
     }
@@ -406,22 +428,16 @@ impl<O: Owner> Apps<O> {
         name: &str,
         values: Option<&Value>,
         intent: &OpenIntent,
+        scope: &ConnectionScope,
     ) -> Result<Value, LaunchFail> {
-        let selected = match intent {
-            OpenIntent::PortableOpen { instance, .. } | OpenIntent::Embedded { instance, .. } => {
-                Some(instance.clone())
-            }
-            OpenIntent::Ordinary => self.viewer_instance(),
-            _ => None,
+        let core = match intent {
+            OpenIntent::PortableOpen { instance, .. }
+            | OpenIntent::PortableFocus { instance, .. }
+            | OpenIntent::Embedded { instance, .. } => instance.clone(),
+            OpenIntent::Ordinary => self.view()?.1,
         };
         let latest = match intent {
-            OpenIntent::Ordinary if selected.is_some() => catalog::latest(
-                &|command| self.owner_value_at(command, selected.as_deref()),
-                name,
-            )
-            .await
-            .map_err(owner_fail)?,
-            OpenIntent::Ordinary => self.latest(name).await?,
+            OpenIntent::Ordinary => self.latest(name, Some(&core)).await?,
             OpenIntent::Embedded {
                 instance, thread, ..
             } => self
@@ -506,29 +522,20 @@ impl<O: Owner> Apps<O> {
             }
         };
         let viewer = if declarations.viewer_file {
-            let instance = selected.as_deref().ok_or_else(content_unreachable)?;
             let path = params.get("path").expect("validated required path");
             Some(
-                self.bind_viewer(instance, &latest.thread, path)
+                self.bind_viewer(&core, &latest.thread, path)
                     .await
                     .map_err(|(code, message)| (code, message.to_owned()))?,
             )
         } else {
             None
         };
-        let viewer_session = viewer.is_some();
         let session = uuid::Uuid::new_v4().simple().to_string();
         {
-            let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-            if let OpenIntent::Embedded { scope, .. } = intent
-                && scope.closed.is_cancelled()
-            {
-                return Err(("app_scope", "Embedded App connection retired".into()).into());
-            }
-            while sessions.len() >= MAX_FILE_SESSIONS {
-                if let Some((_, retired)) = sessions.pop_front() {
-                    retired.retire();
-                }
+            let (mut sessions, now) = self.view()?;
+            if scope.closed.is_cancelled() {
+                return Err(("app_scope", "App connection retired".into()).into());
             }
             sessions.push_back((
                 session.clone(),
@@ -539,28 +546,95 @@ impl<O: Owner> Apps<O> {
                     page,
                     viewer,
                     embedded: match intent {
-                        OpenIntent::Embedded {
-                            instance, scope, ..
-                        } => Some(Embedded {
-                            scope: scope.clone(),
-                            instance: instance.clone(),
+                        OpenIntent::Embedded { .. } => Some(Embedded {
                             name: name.to_owned(),
                             latest: latest.clone(),
                         }),
                         _ => None,
                     },
                     retired: CancellationToken::new(),
+                    instance: core,
+                    scope: scope.clone(),
+                    claimed: false,
                 },
             ));
+            while sessions.len() > MAX_FILE_SESSIONS {
+                let old = (sessions.iter()).position(|(_, o)| o.instance != now);
+                if let Some((_, retired)) = sessions.remove(old.unwrap_or(0)) {
+                    retired.retire();
+                }
+            }
         }
         Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "labels": launch_params::labels(&declarations.params, &params), "viewer_session": viewer_session.then_some(&session)}),
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "labels": launch_params::labels(&declarations.params, &params), "session": session}),
         )
+    }
+
+    fn sessions(&self) -> std::sync::MutexGuard<'_, VecDeque<(String, Opened)>> {
+        self.sessions.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The launch table and the selected Core, read while the table is locked, so no launch in it is newer than the
+    /// selection. Lock order: table, then hub; the hub never takes the table while it holds its own lock.
+    fn view(&self) -> Result<(std::sync::MutexGuard<'_, Launches>, String), Fail> {
+        let sessions = self.sessions();
+        let core =
+            (self.viewer_instance()).ok_or(("app_not_running", "Core is not connected".into()));
+        Ok((sessions, core?))
+    }
+
+    /// The one judge of a launch: it is valid while the connected Core is the one that admitted it. It only compares.
+    fn valid(&self, session: &str, of: impl Fn(&Opened) -> bool) -> Result<Opened, Fail> {
+        let (sessions, core) = self.view()?;
+        (sessions.iter())
+            .find(|(id, opened)| id == session && opened.instance == core && of(opened))
+            .map(|(_, opened)| opened.clone())
+            .ok_or(("app_ended", "This launch has ended. Reopen the App.".into()))
+    }
+
+    /// This App's launch, unless it has ended.
+    fn launched(&self, name: &str, session: &str) -> Result<Opened, Fail> {
+        self.valid(session, |o| o.artifact == name && o.embedded.is_none())
+    }
+
+    /// Of the sessions a returning page still shows, those whose launch stands.
+    pub(crate) fn standing(&self, shown: &[Value]) -> Result<Value, Fail> {
+        let (sessions, core) = self.view()?;
+        let ok = |id: &&Value| (sessions.iter()).any(|(s, o)| **id == *s && o.instance == core);
+        Ok(json!({"standing": shown.iter().filter(ok).collect::<Vec<_>>()}))
+    }
+
+    /// One API call from the page of one launch, for the Core that admitted it.
+    pub(crate) async fn call_launched(
+        self: &Arc<Self>,
+        name: &str,
+        session: &str,
+        op: &str,
+        args: Value,
+    ) -> Value {
+        let opened = match self.launched(name, session) {
+            Ok(opened) => opened,
+            Err((code, message)) => {
+                return json!({"ok": false, "error": {"code": code, "message": message}});
+            }
+        };
+        if op == "file.read" {
+            return self.viewer_read(name, session, args).await;
+        }
+        match self.host(name, Some(&opened.instance)).await {
+            Ok((host, latest)) => {
+                host.call_scoped(op, args, &latest, Some(&opened.instance))
+                    .await
+            }
+            Err((code, message)) => {
+                json!({"ok": false, "error": {"code": code, "message": message}})
+            }
+        }
     }
 
     /// One API call, with the app named by the parent frame and never by the page.
     pub async fn call(self: &Arc<Self>, name: &str, op: &str, args: Value) -> Value {
-        match self.host(name).await {
+        match self.host(name, None).await {
             Ok((host, latest)) => host.call(op, args, &latest).await,
             Err((code, message)) => {
                 json!({"ok": false, "error": {"code": code, "message": message}})
@@ -570,39 +644,30 @@ impl<O: Owner> Apps<O> {
 
     pub(crate) fn retire_embedded(
         &self,
-        scope: &EmbeddedScope,
+        scope: &ConnectionScope,
         name: &str,
         thread: &str,
         session: &str,
         instance: &str,
     ) {
-        let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        let mut sessions = self.sessions();
         if let Some(index) = sessions.iter().position(|(id, opened)| {
             id == session
+                && opened.scope.id == scope.id
                 && opened.thread == thread
-                && opened.embedded.as_ref().is_some_and(|binding| {
-                    binding.scope.id == scope.id
-                        && binding.instance == instance
-                        && binding.name == name
-                })
+                && opened.instance == instance
+                && (opened.embedded.as_ref()).is_some_and(|binding| binding.name == name)
         }) && let Some((_, retired)) = sessions.remove(index)
         {
             retired.retire();
         }
     }
 
-    pub(crate) fn close_embedded_scope(&self, scope: &EmbeddedScope) {
+    /// Ends what the connection leaves without an owner: its embedded sessions, and launches whose page nobody asked for.
+    pub(crate) fn close_scope(&self, scope: &ConnectionScope) {
         scope.closed.cancel();
-        let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        sessions.retain(|(_, opened)| {
-            let stays = opened
-                .embedded
-                .as_ref()
-                .is_none_or(|binding| binding.scope.id != scope.id);
-            if !stays {
-                opened.retire();
-            }
-            stays
+        end_unless(&mut self.sessions(), |opened| {
+            opened.scope.id != scope.id || opened.claimed && opened.embedded.is_none()
         });
     }
 
@@ -615,24 +680,12 @@ impl<O: Owner> Apps<O> {
         args: Value,
     ) -> Value {
         let refused = || json!({"ok": false, "error": {"code": "app_scope", "message": "Embedded App is no longer current"}});
-        let opened =
-            self.sessions
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .iter()
-                .find(|(id, opened)| {
-                    id == session
-                        && opened.embedded.as_ref().is_some_and(|binding| {
-                            binding.instance == instance && binding.name == name
-                        })
-                })
-                .map(|(_, opened)| opened.clone());
-        let Some(binding) = opened.and_then(|opened| opened.embedded) else {
+        let of = |o: &Opened| {
+            o.instance == instance && o.embedded.as_ref().is_some_and(|b| b.name == name)
+        };
+        let Some(binding) = self.valid(session, of).ok().and_then(|o| o.embedded) else {
             return refused();
         };
-        if self.viewer_instance().as_deref() != Some(instance) {
-            return refused();
-        }
         let Ok(host) = self.host_at(name, &binding.latest).await else {
             return refused();
         };
@@ -642,17 +695,18 @@ impl<O: Owner> Apps<O> {
 
     /// One local file of an opened artifact version.
     pub async fn file(self: &Arc<Self>, session: &str, path: &str, method: &Method) -> Response {
-        let opened = {
-            let sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-            sessions
-                .iter()
-                .find(|(s, _)| s == session)
-                .map(|(_, opened)| opened.clone())
-        };
-        let Some(opened) = opened else {
+        let Ok(opened) = self.valid(session, |_| true) else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        host::serve_file(self, &opened, method, path).await
+        host::serve_file(self, session, &opened, method, path).await
+    }
+
+    /// The launch page was read and is being served.
+    fn claim(&self, session: &str) {
+        let mut sessions = self.sessions();
+        if let Some((_, opened)) = sessions.iter_mut().find(|(id, _)| id == session) {
+            opened.claimed = true;
+        }
     }
 
     async fn open_file(
@@ -680,10 +734,7 @@ impl<O: Owner> Apps<O> {
             &opened.thread,
             &opened.artifact,
             opened.version,
-            opened
-                .embedded
-                .as_ref()
-                .map(|binding| binding.instance.as_str()),
+            Some(&opened.instance),
         )
         .await
         .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
@@ -774,6 +825,7 @@ mod tests {
     use super::*;
     use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as OwnerResponse};
     use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::sync::oneshot;
 
     #[derive(Default)]
     struct SelectedOwner {
@@ -782,6 +834,8 @@ mod tests {
         folder_moved: AtomicBool,
         relative_registration: bool,
         folder: Option<std::path::PathBuf>,
+        /// The first request to `owner-a` says it arrived, then waits until it is let go.
+        gate: std::sync::Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
     }
 
     fn board(folder: &str) -> Value {
@@ -813,7 +867,12 @@ mod tests {
             _: Option<String>,
             _: Option<&mut (dyn FnMut(&str) + Send)>,
         ) -> Result<OwnerResponse<Value>, ApiError> {
-            assert_eq!(instance, "owner-a");
+            assert!(matches!(instance, "owner-a" | "owner-b"));
+            let gate = (instance == "owner-a").then(|| self.gate.lock().unwrap().take());
+            if let Some((arrived, go)) = gate.flatten() {
+                arrived.send(()).unwrap();
+                go.await.unwrap();
+            }
             let result = match command {
                 Command::ArtifactList(args) if args.cursor.as_deref() == Some("a-tail") => {
                     self.replaced.store(true, Ordering::SeqCst);
@@ -853,9 +912,11 @@ mod tests {
     }
 
     fn apps(owner: SelectedOwner) -> Arc<Apps<SelectedOwner>> {
+        let hub = Hub::new();
+        hub.connect("owner-a");
         Apps::new(
             Arc::new(owner),
-            Hub::new(),
+            hub,
             Arc::new(Semaphore::new(1)),
             CancellationToken::new(),
         )
@@ -912,9 +973,11 @@ mod tests {
         let intent = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "different-thread".into(),
-            scope: EmbeddedScope::new(),
         };
-        let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent).await else {
+        let Err(LaunchFail(code, _, _)) = apps
+            .open_at("board", None, &intent, &ConnectionScope::new())
+            .await
+        else {
             panic!("an App bound to a different Thread was admitted");
         };
         assert_eq!(code, "app_scope");
@@ -934,14 +997,13 @@ mod tests {
             folder: Some(folder.0.clone()),
             ..SelectedOwner::default()
         });
-        let scope = EmbeddedScope::new();
+        let scope = ConnectionScope::new();
         let intent = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "thread".into(),
-            scope: scope.clone(),
         };
         let open = || async {
-            let Ok(receipt) = apps.open_at("board", None, &intent).await else {
+            let Ok(receipt) = apps.open_at("board", None, &intent, &scope).await else {
                 panic!("App did not open")
             };
             receipt["url"]
@@ -964,12 +1026,63 @@ mod tests {
         apps.retire_embedded(&scope, "board", "thread", &first, "owner-a");
         assert_eq!(status(&first).await, StatusCode::NOT_FOUND);
         assert_eq!(status(&second).await, StatusCode::METHOD_NOT_ALLOWED);
-        apps.close_embedded_scope(&scope);
+        apps.close_scope(&scope);
         assert_eq!(status(&second).await, StatusCode::NOT_FOUND);
-        let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent).await else {
+        let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent, &scope).await else {
             panic!("Retired scope opened a new session")
         };
         assert_eq!(code, "app_scope");
+    }
+
+    #[tokio::test]
+    async fn a_late_launch_of_the_replaced_core_never_pushes_out_a_valid_one() {
+        use futures_util::FutureExt;
+        let folder = crate::startup_attempt::ProgressTestDir::new();
+        let (arrived, mut arrival) = oneshot::channel();
+        let (go, wait) = oneshot::channel();
+        let owner = SelectedOwner {
+            folder: Some(folder.path().into()),
+            gate: std::sync::Mutex::new(Some((arrived, wait))),
+            ..SelectedOwner::default()
+        };
+        let hub = Hub::new();
+        hub.connect("owner-a");
+        // Two owner calls at once: the late open holds one while the opens of B use the other.
+        let calls = Arc::new(Semaphore::new(2));
+        let apps = Apps::new(Arc::new(owner), hub, calls, CancellationToken::new());
+        let scope = ConnectionScope::new();
+        let open = async || {
+            let Ok(receipt) = apps
+                .open_at("board", None, &OpenIntent::Ordinary, &scope)
+                .await
+            else {
+                panic!("App did not open")
+            };
+            receipt["session"].as_str().unwrap().to_owned()
+        };
+        // Core A is selected when the open starts; it waits at A while B replaces A and fills the table.
+        let mut late = Box::pin(open());
+        assert!(late.as_mut().now_or_never().is_none());
+        arrival.try_recv().unwrap();
+        apps.hub.connect("owner-b");
+        let replaced = async {
+            let mut valid = Vec::new();
+            for _ in 0..MAX_FILE_SESSIONS {
+                valid.push(open().await);
+            }
+            go.send(()).unwrap();
+            (valid, late.await)
+        };
+        let wait = std::time::Duration::from_secs(30);
+        let (valid, late) =
+            (tokio::time::timeout(wait, replaced).await).expect("the opens finished");
+        let status = async |id: &str| apps.file(id, ENTRY, &Method::POST).await.status();
+        assert_eq!(status(&late).await, StatusCode::NOT_FOUND);
+        let standing = apps.standing(&[json!(late)]).unwrap();
+        assert_eq!(standing, json!({"standing": []}));
+        for id in &valid {
+            assert_eq!(status(id).await, StatusCode::METHOD_NOT_ALLOWED);
+        }
     }
 
     #[tokio::test]
@@ -980,14 +1093,13 @@ mod tests {
             folder: Some(folder.path().into()),
             ..SelectedOwner::default()
         });
-        let scope = EmbeddedScope::new();
+        let scope = ConnectionScope::new();
         let embedded = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "thread".into(),
-            scope: scope.clone(),
         };
         let open = async || {
-            let Ok(receipt) = apps.open_at("board", None, &embedded).await else {
+            let Ok(receipt) = apps.open_at("board", None, &embedded, &scope).await else {
                 panic!("App did not open")
             };
             let url = receipt["url"].as_str().unwrap();
@@ -1006,7 +1118,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert!(other_file.as_mut().now_or_never().is_none());
-        apps.close_embedded_scope(&scope);
+        apps.close_scope(&scope);
         assert_eq!(
             other_file.now_or_never().unwrap().status(),
             StatusCode::NOT_FOUND
@@ -1025,7 +1137,11 @@ mod tests {
             instance: "owner-a".into(),
             folder_key: key.into(),
         };
-        assert!(apps.open_at(name, None, &focus).await.is_ok());
+        assert!(
+            apps.open_at(name, None, &focus, &ConnectionScope::new())
+                .await
+                .is_ok()
+        );
         apps.owner.folder_moved.store(true, Ordering::SeqCst);
         let open = OpenIntent::PortableOpen {
             instance: "owner-a".into(),
@@ -1033,8 +1149,9 @@ mod tests {
         };
         for intent in [focus, open] {
             // Invalid values also witness that folder refusal precedes launch preparation.
-            let Err(LaunchFail(code, _, _)) =
-                apps.open_at(name, Some(&json!(false)), &intent).await
+            let Err(LaunchFail(code, _, _)) = apps
+                .open_at(name, Some(&json!(false)), &intent, &ConnectionScope::new())
+                .await
             else {
                 panic!("a moved registration was admitted");
             };

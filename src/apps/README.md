@@ -56,6 +56,10 @@ Hand an app over by copying its folder, then register it again in the other Thre
 
 Every call returns a promise and rejects with an `Error` that has a `code`.
 
+The page stays open while the connection is lost: calls reject until it is back, so keep unsaved text on the page and
+try again. When its launch has ended, for example because Core or Studio restarted, every call rejects with code
+`app_ended` until the person presses **Reopen**.
+
 | Call | Result |
 |---|---|
 | `shellboy.params` | Read-only exact launch strings, after `await shellboy.ready` |

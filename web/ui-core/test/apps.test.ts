@@ -63,7 +63,7 @@ describe("the API relay", () => {
     const reply = model.apps.call("board", "data.read", { path: "a" });
     await settle(t, db);
     expect(await reply).toEqual({ ok: true, result: { echoed: "data.read" } });
-    expect(t.calls("apps.call")[0]!.args).toEqual({ name: "board", op: "data.read", args: { path: "a" } });
+    expect(t.calls("apps.call")[0]!.args).toEqual({ name: "board", session: "s1", op: "data.read", args: { path: "a" } });
   });
   it("hint waits don't take the slots ordinary reads need", async () => {
     const { t, db, model } = await opened();
@@ -109,7 +109,7 @@ describe("AppsModel over the fake transport", () => {
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
     expect(model.apps.tabs.value).toHaveLength(1);
-    expect(model.apps.tabs.value[0]).toMatchObject({ url: "/a/s1/index.html", thread: "lead", threadState: "ok" });
+    expect(model.apps.tabs.value[0]).toMatchObject({ url: "/a/s1/index.html", session: "s1", thread: "lead", threadState: "ok" });
   });
   it("Refresh shows a new app without a restart", async () => {
     const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead" });
@@ -455,7 +455,7 @@ describe("owner-qualified Apps admission", () => {
       const opening = t.request("apps.open", () => true);
       const opened = apps.open("board");
       const thread = t.request("thread.get", () => true);
-      t.ok((await opening).id, { name: "board", title: "Board", url: "/a/board/index.html", params: {}, labels: [], thread: "lead" });
+      t.ok((await opening).id, { name: "board", title: "Board", url: "/a/board/index.html", session: "board", params: {}, labels: [], thread: "lead" });
       t.ok((await thread).id, { thread_id: "lead", title: "Lead" });
       expect(await opened).toMatchObject({ kind: "accepted" });
       const error = (message: string) => ({ kind: "script", message, where: undefined });
@@ -480,7 +480,7 @@ describe("owner-qualified Apps admission", () => {
       const opening = t.request("apps.open", () => true);
       const thread = t.request("thread.get", () => true);
       const result = open();
-      t.ok((await opening).id, { name: "board", title: "Board", url, params: {}, labels: [], thread: "lead" });
+      t.ok((await opening).id, { name: "board", title: "Board", url, session: url.split("/")[2], params: {}, labels: [], thread: "lead" });
       t.ok((await thread).id, { thread_id: "lead", title: "Lead" });
       const accepted = await result;
       if (accepted.kind !== "accepted") throw new Error("Expected an open App");
@@ -501,11 +501,11 @@ describe("owner-qualified Apps admission", () => {
     } finally { apps.close("board"); data.stop(); }
   });
 
-  it("reloads by stable ID and never reuses another owner's matching tab", async () => {
+  it("reloads by stable ID and keeps one tab for the same App and values over a restarted Core", async () => {
     const { apps, data, t, select } = owner();
     const params = { note: "one" };
     const request = () => t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board");
-    const accept = (id: number, url: string) => t.ok(id, { name: "board", title: "Board", url, params, labels: ["one"] });
+    const accept = (id: number, url: string) => t.ok(id, { name: "board", title: "Board", url, session: url.split("/")[2], params, labels: ["one"] });
     const first = request();
     const original = apps.open("board", "note=one");
     expect(await apps.open("board", "note=%6Fne")).toEqual({ kind: "retired" });
@@ -516,15 +516,11 @@ describe("owner-qualified Apps admission", () => {
     const reloading = apps.reload(opened.tab.id);
     apps.report("board", { kind: "script", message: "During reload", where: undefined }, "note=one");
     const focused = await apps.open("board", "note=%6Fne");
-    expect(focused).toMatchObject({ kind: "accepted", tab: { id: opened.tab.id, url: "/a/first/index.html" } });
+    expect(focused).toMatchObject({ kind: "accepted", tab: { id: opened.tab.id, url: "/a/first/index.html", session: "first" } });
     accept((await next).id, "/a/reload/index.html");
-    expect(await reloading).toMatchObject({ kind: "accepted", tab: { id: opened.tab.id, url: "/a/reload/index.html" } });
+    expect(await reloading).toMatchObject({ kind: "accepted", tab: { id: opened.tab.id, url: "/a/reload/index.html", session: "reload" } });
     select("second");
-    const latest = request();
-    const replacement = apps.open("board", "note=one");
-    accept((await latest).id, "/a/second/index.html");
-    expect(await replacement).toMatchObject({ kind: "accepted", tab: { url: "/a/second/index.html" } });
-    expect(apps.tabs.value.find(tab => tab.id === opened.tab.id)).toBeUndefined();
+    expect(await apps.open("board", "note=one")).toMatchObject({ kind: "accepted", tab: { id: opened.tab.id, url: "/a/reload/index.html", session: "reload" } });
     data.stop();
   });
   it("validates focus without minting or rewriting an existing tab", async () => {
@@ -546,7 +542,7 @@ describe("owner-qualified Apps admission", () => {
       return settled.tab;
     };
     const params = { note: "one" };
-    const tab = await launch("old", false, { url: "/a/old", params, labels: ["one"] });
+    const tab = await launch("old", false, { url: "/a/old", session: "old", params, labels: ["one"] });
     expect(await launch("old", true, {})).toBe(tab);
     const focused = await launch("new", true, {});
     expect(focused.id).toBe(tab.id);
@@ -563,7 +559,7 @@ describe("owner-qualified Apps admission", () => {
     try {
       const launch = requestOpen();
       const opening = apps.open("board", "path=notes.txt");
-      t.ok((await launch).id, { name: "board", url: "/a/viewer/index.html", viewer_session: "grant-a", params: { path: "notes.txt" }, labels: ["notes.txt"] });
+      t.ok((await launch).id, { name: "board", url: "/a/viewer/index.html", session: "grant-a", params: { path: "notes.txt" }, labels: ["notes.txt"] });
       const opened = await opening;
       if (opened.kind !== "accepted") throw new Error("Expected accepted viewer");
       const read = t.request("apps.call", call => {
@@ -577,10 +573,21 @@ describe("owner-qualified Apps admission", () => {
       const reloading = apps.reload(opened.tab.id);
       t.ownerError((await rejected).id, "invalid_params", "No longer valid");
       expect((await reloading).kind).toBe("refused");
-      expect(apps.tabs.value[0]?.viewerSession).toBe("grant-a");
+      expect(apps.tabs.value[0]?.session).toBe("grant-a");
       expect(t.sent.some(call => call.t === "call" && call.command === "apps.call" && (call.args as { op: string }).op === "file.retire")).toBe(false);
       t.ok(held.id, { ok: true, result: { base64: "bm90ZXM=", next_cursor: null } });
       expect(await outcome).toEqual({ ok: true, result: { base64: "bm90ZXM=", next_cursor: null } });
+    } finally { data.stop(); }
+  });
+  it("ends the session of an open that a restarted Core overtook, and opens nothing", async () => {
+    const { apps, data, t, select } = owner();
+    try {
+      const asked = t.request("apps.open", () => true), opening = apps.open("board"), { id } = await asked;
+      select("second");
+      const ended = t.request("apps.call", call => (call.args as { op: string }).op === "file.retire");
+      t.ok(id, { name: "board", url: "/a/late/index.html", session: "late", params: {}, labels: [] });
+      expect(await opening).toEqual({ kind: "retired" });
+      expect(await ended).toMatchObject({ selected_instance: "second", args: { name: "board", session: "late" } });
     } finally { data.stop(); }
   });
   it("settles two different parameter sets independently", async () => {
@@ -591,7 +598,7 @@ describe("owner-qualified Apps admission", () => {
     const a = apps.open("board", "note=one");
     const b = apps.open("board", "note=two");
     for (const [receipt, note] of [[await second, "two"], [await first, "one"]] as const) {
-      t.ok(receipt.id, { name: "board", title: "Board", url: `/a/${note}/index.html`, params: { note }, labels: [note] });
+      t.ok(receipt.id, { name: "board", title: "Board", url: `/a/${note}/index.html`, session: note, params: { note }, labels: [note] });
     }
     const one = await a, two = await b;
     if (one.kind !== "accepted" || two.kind !== "accepted") throw new Error("Expected two open tabs");
@@ -600,9 +607,9 @@ describe("owner-qualified Apps admission", () => {
     const bad = request("one"), good = request("two");
     const rejected = apps.reload(one.tab.id), accepted = apps.reload(two.tab.id);
     t.ownerError((await bad).id, "invalid_params", "No longer valid", { parameter: "note" });
-    t.ok((await good).id, { name: "board", url: "/a/new-two/index.html", params: { note: "two" }, labels: ["two"] });
+    t.ok((await good).id, { name: "board", url: "/a/new-two/index.html", session: "new-two", params: { note: "two" }, labels: ["two"] });
     expect(await rejected).toEqual({ kind: "refused", refusal: { message: "Couldn't open the app.", field: "note" } });
-    expect(await accepted).toMatchObject({ kind: "accepted", tab: { url: "/a/new-two/index.html" } });
+    expect(await accepted).toMatchObject({ kind: "accepted", tab: { url: "/a/new-two/index.html", session: "new-two" } });
     expect(apps.tabs.value.find(tab => tab.query === "note=one")?.launchRefusal?.field).toBe("note");
     expect(apps.tabs.value.find(tab => tab.query === "note=two")?.launchRefusal).toBeUndefined();
     data.stop();

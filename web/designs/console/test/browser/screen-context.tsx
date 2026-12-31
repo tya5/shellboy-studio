@@ -33,7 +33,7 @@ t.onOwnerCall = call => {
     const demo = args.name === app.name;
     const key = demo ? (++page).toString(16).padStart(32, '0') : 'b'.repeat(32);
     return queueMicrotask(() => t.ok(call.id, { name: args.name, thread: args.embedded_thread ?? 'lead', title: args.embedded_thread ? (demo ? 'On screen' : 'Quiet app') : 'Own page',
-      url: `/a/${key}/index.html`, params: {}, page: !args.embedded_thread }));
+      url: `/a/${key}/index.html`, session: key, params: {}, labels: [], page: !args.embedded_thread }));
   }
   if (standalone && call.command === 'thread.get') return queueMicrotask(() => t.ok(call.id, details('lead')));
   if (call.command === 'apps.call') return queueMicrotask(() => t.ok(call.id, { ok: true, result: {} }));

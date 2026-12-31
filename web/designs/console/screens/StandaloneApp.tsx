@@ -10,7 +10,7 @@ import { AppLaunch } from "./AppLaunch";
 import { AppFolderField } from "./Apps";
 import { AuthPrompt } from "./AuthPrompt";
 import { useAppFrameRelay } from "./app-frame-relay";
-import { ownerScope } from "../../../ui-core/src/owner-connection";
+import { ownerScope, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
 export function StandaloneApp({ context, launch }: { context: DesignContext; launch?: StandaloneLaunch }) {
   const { model } = context;
@@ -24,11 +24,10 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const opener = useRef<HTMLAnchorElement>(null);
   const connection = model.connection.value;
   const tab = accepted.value;
-  const ready = tab && tab.owner === ownerScope(data);
 
   useEffect(() => {
     if (!launch) return;
-    let bound: OpenApp["owner"] | undefined;
+    let bound: OwnerScope | undefined;
     const stop = effect(() => {
       const owner = ownerScope(data);
       const connected = model.connection.value === "connected";
@@ -52,7 +51,7 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   }, [apps, data, launch, model]);
 
   useEffect(() => {
-    if (!ready || !tab) return;
+    if (!tab) return;
     document.title = tab.title;
     const manifest = document.createElement("link");
     manifest.rel = "manifest";
@@ -61,9 +60,9 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
     manifest.href = `${standalonePath({ name: tab.name, query: undefined })}manifest.webmanifest`;
     document.head.append(manifest);
     return () => { manifest.remove(); document.title = "Shellboy Studio"; };
-  }, [ready, tab]);
+  }, [tab]);
 
-  if (ready && tab) return <main class="standalone-app"><AppFrame title={tab.title} url={tab.url} hidden={false}
+  if (tab) return <main class="standalone-app"><AppFrame title={tab.title} url={tab.url} hidden={false}
     frameRef={node => { const key = appTabKey(tab.name, tab.query); if (node) frame.current.set(key, node); else frame.current.delete(key); }} /></main>;
 
   const error = !launch ? t("apps.linkInvalid") : retired.value ? t("apps.standaloneRetired") : undefined;

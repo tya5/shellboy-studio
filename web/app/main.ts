@@ -193,7 +193,7 @@ async function main(): Promise<void> {
     model,
     designs: DESIGNS,
     prefs,
-    teamSession: { confirmed: teamOidc, signOut: () => signOut(copy) },
+    teamSession: { confirmed: teamOidc, signOut: () => signOut(() => { copy.end(); model.apps.end(); }) },
     updatePrefs,
     customThemes: themes,
     layoutFiles,

@@ -2609,7 +2609,7 @@ describe("Apps", () => {
     act(() => { form()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     const launch = await opened;
     await act(async () => {
-      t.ok(launch.id, { name: "board", title: "Board", url: "/a/launch/index.html", params: { note: "Release notes" }, labels: ["Release notes"] });
+      t.ok(launch.id, { name: "board", title: "Board", url: "/a/launch/index.html", session: "launch", params: { note: "Release notes" }, labels: ["Release notes"] });
       await opening;
     });
     expect(el.querySelector('iframe[title="Board"]')).toBeTruthy();
@@ -2789,7 +2789,7 @@ describe("Apps", () => {
     const held = await opened;
     expect(frame(el).getAttribute("src")).toBe(session);
     const fresh = "/a/board-reloaded/index.html";
-    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, thread: "lead", params: {}, labels: [] }); await reloadApp.mock.results[0]!.value; });
+    await act(async () => { t.ok(held.id, { name: "board", title: "Board", url: fresh, session: "board-reloaded", thread: "lead", params: {}, labels: [] }); await reloadApp.mock.results[0]!.value; });
     expect(frame(el)?.getAttribute("src")).toBe(fresh);
   });
   it("keeps the accepted catalogue extent when Show more repeats its cursor", async () => {
@@ -4025,8 +4025,7 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   vi.stubGlobal("fetch", fetcher);
   await showAuthMode();
-  const { SessionCopy } = await import("../../../data/src/session-copy");
-  const signOutAction = vi.fn(() => signOut(new SessionCopy(() => sessionStorage)));
+  const signOutAction = vi.fn(() => signOut(() => {}));
   const page = draw(model, {}, { confirmed: teamOidc, signOut: signOutAction });
   act(() => page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
   const action = () => [...page.querySelectorAll<HTMLButtonElement>("aside button")]
