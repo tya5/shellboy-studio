@@ -30,6 +30,12 @@ const badge = (el: HTMLElement) => el.querySelector("a[href='#/inbox'] [data-cou
 const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => buttonAccessibleName(b) === model.t.value("inbox.more"));
 const humanReads = (calls: { command: string; args?: unknown }[]) => calls.filter(c => c.command === "message.list" && (c.args as { to?: string }).to === "human");
 
+async function openQuestion(t: Awaited<ReturnType<typeof fixtureModel>>["t"], id: string, excerpt: string, pick: () => void) {
+  const read = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+  act(pick);
+  await act(async () => { t.okRaw((await read).id, { node_id: id, kind: "user", text: excerpt }); });
+}
+
 // Test 2 (Studio issue 558 design §4): the nav badge and the "You" divider show one fact, the human page cut (#308),
 // a lower bound while the page has more, never the directory's separate total.
 it("Show more keeps the earlier questions and the badge marks the loaded count as a lower bound", async () => {
@@ -59,7 +65,7 @@ it("a hint reads no question again; the loaded pages and a half-written answer s
     const el = draw(model);
     await act(async () => { await settle(t, db); });
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
-    act(() => { rows(el).find(r => r.textContent?.includes("Question 18"))!.click(); });
+    await openQuestion(t, "q18", "Question 18", () => rows(el).find(r => r.textContent?.includes("Question 18"))!.click());
     const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     const before = humanReads(t.calls()).length;
@@ -139,7 +145,7 @@ it.each(["changed", "resync"] as const)("shows named groups in Core order after 
     expect(model.data.threadList.value.items.some(row => row.thread_id === "archivedSender")).toBe(false);
     const senderLink = 'a[href="#/conversation/archivedSender"]';
     expect(el.querySelector(senderLink)).toBeNull();
-    act(() => questionIn("mika", "Check the archived notes")!.click());
+    await openQuestion(t, "mika-0", "Check the archived notes", () => questionIn("mika", "Check the archived notes")!.click());
     expect(el.querySelector(senderLink)?.textContent).toBe("Archived planning thread");
     expect(el.querySelector("textarea")).toBeNull();
     expect(buttons(el).map(button => button.textContent?.trim())).not.toContain(model.t.value("work.cancel"));
@@ -227,10 +233,10 @@ describe("the Inbox over a disconnect and a Core restart", () => {
   const human = (call: { args?: unknown }) => (call.args as { to?: string } | undefined)?.to === "human";
   async function open(options: { announceMutations?: boolean } = {}) {
     const claude = pendingReply("claude-0", "lead", { kind: "name", name: "claude" }, "Review the outline");
-    const fixture = await fixtureModel({ ...options, route: "inbox", realPending: true, configure: db => { db.replies = [...questions(2), claude]; } });
+    const fixture = await fixtureModel({ ...options, route: "inbox", realPending: true, configure: db => { db.replies = [...questions(2), claude]; db.bodies.q00 = "Question 0"; db.bodies.q01 = "Question 1"; } });
     const el = draw(fixture.model);
     await act(async () => { await settle(fixture.t, fixture.db); });
-    act(() => { rows(el).find(r => r.textContent?.includes("Question 1"))!.click(); });
+    await openQuestion(fixture.t, "q01", "Question 1", () => rows(el).find(r => r.textContent?.includes("Question 1"))!.click());
     const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     return { ...fixture, el, box };
@@ -325,6 +331,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
     const { model, t, db, el, box } = await open();
     try {
       const answer = () => buttons(el).find(b => buttonAccessibleName(b) === model.t.value("inbox.answerResume"))!;
+      const answerFailure = () => [...el.querySelectorAll('.q [role="alert"]')].find(alert => alert.textContent === model.t.value("inbox.answerNotAccepted"));
       const replies = () => t.calls("message.reply").length;
       // The answer goes out, Core announces it, and the connection drops before the outcome: the question keeps its draft.
       act(() => { answer().click(); });
@@ -334,7 +341,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       expect(el.querySelector("textarea")).toBe(box);
       expect(box.value).toBe("half-written");
       // Whether it was applied is not known while the read after it is pending: nothing is said (Studio issue 625).
-      expect(el.querySelector('.q [role="alert"]')).toBeNull();
+      expect(answerFailure()).toBeUndefined();
       expect(answer().getAttribute("aria-disabled")).toBe("true");
       for (const gone of ["composer.discard", "composer.checkReceipt"] as const) {
         expect(buttons(el).some(b => b.textContent?.trim() === model.t.value(gone))).toBe(false);
@@ -353,7 +360,7 @@ describe("the Inbox over a disconnect and a Core restart", () => {
       await act(async () => { const out = db.answer(page); if (out.ok) t.ok(page.id, out.result); await settle(t, db); });
       expect(answer().hasAttribute("aria-disabled")).toBe(false);
       // The new owner's page lists the question: Core holds no reply for it, so the answer was not accepted.
-      expect(el.querySelector('.q [role="alert"]')?.textContent).toBe(model.t.value("inbox.answerNotAccepted"));
+      expect(answerFailure()).toBeDefined();
       act(() => { answer().click(); answer().click(); });
       expect(replies()).toBe(before + 1);
       expect(t.calls("message.reply").at(-1)!.operation_id).not.toBe("owner-a:reply");

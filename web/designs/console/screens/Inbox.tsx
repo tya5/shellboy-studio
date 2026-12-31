@@ -197,7 +197,7 @@ export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: S
   const [shown, setShown] = useState<{ scope: typeof scope; id: string; body: typeof request.body }>();
   const previous = wanted && shown?.scope === scope && shown?.id !== wanted.id && shown
     ? visible.find(item => item.id === shown.id) : undefined;
-  const holding = previous !== undefined && request.body === undefined;
+  const holding = previous !== undefined && request.body === undefined && view.target?.id !== wanted?.id;
   const current = holding ? previous : wanted;
   const body = holding ? shown?.body : request.body;
   useLayoutEffect(() => {
