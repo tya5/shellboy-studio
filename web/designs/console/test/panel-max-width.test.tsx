@@ -9,10 +9,10 @@ import { DESIGNS } from "../../registry";
 import { createLayoutFiles } from "../../../app/layout-files";
 import { admitConsoleLayout } from "../layout";
 import { App } from "../screens/App";
-import { CONVERSATION_MIN_WIDTH, DOCK_MIN_APP_WIDTH, shellWidths } from "../system/layout";
+import { CONVERSATION_MIN_WIDTH, DOCK_MIN_APP_WIDTH, SHELL_RAIL_WIDTH, shellWidths } from "../system/layout";
 import { publicConversationFixture } from "./conversation-fixture";
 
-const open = { appWidth: 1920, sidebarCollapsed: false, rightPanel: "expanded" as const, railWidth: 56 };
+const open = { appWidth: 1920, sidebarCollapsed: false, rightPanel: "expanded" as const };
 
 it("derives the conversation minimum from the default panels at the docking width", () => {
   expect(CONVERSATION_MIN_WIDTH).toBe(580);
@@ -31,8 +31,8 @@ it("lets the sidebar pass 420px and stops at app width minus right panel minus t
 });
 
 it("counts a collapsed pane as its rail and an absent or undocked right panel as nothing", () => {
-  expect(shellWidths({}, { ...open, sidebarCollapsed: true }).right.max).toBe(1920 - open.railWidth - CONVERSATION_MIN_WIDTH);
-  expect(shellWidths({}, { ...open, rightPanel: "collapsed" }).sidebar.max).toBe(1920 - open.railWidth - CONVERSATION_MIN_WIDTH);
+  expect(shellWidths({}, { ...open, sidebarCollapsed: true }).right.max).toBe(1920 - SHELL_RAIL_WIDTH - CONVERSATION_MIN_WIDTH);
+  expect(shellWidths({}, { ...open, rightPanel: "collapsed" }).sidebar.max).toBe(1920 - SHELL_RAIL_WIDTH - CONVERSATION_MIN_WIDTH);
   expect(shellWidths({}, { ...open, rightPanel: "absent" }).sidebar.max).toBe(1920 - CONVERSATION_MIN_WIDTH);
   expect(shellWidths({}, { ...open, appWidth: DOCK_MIN_APP_WIDTH - 1 }).sidebar.max).toBe(DOCK_MIN_APP_WIDTH - 1 - CONVERSATION_MIN_WIDTH);
 });

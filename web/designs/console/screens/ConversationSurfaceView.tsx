@@ -126,15 +126,15 @@ export function ConversationSurfaceView({ t, root, thread, paneId, geometry, act
     </div>;
 }
 
-export function ConversationInspectorFrame({ t, panel, panelView, panelBounds, panelCollapsed, resizePanel, previewPanel, sheetLabel, focusSheetClose, placement }: {
-  t: AppModel["t"]["value"]; panel: ComponentChildren; panelView: ConversationPanel; placement: PanelPlacement;
+export function ConversationInspectorFrame({ t, inspector, panel, panelView, panelBounds, panelCollapsed, resizePanel, previewPanel, sheetLabel, focusSheetClose, placement }: {
+  t: AppModel["t"]["value"]; inspector?: Ref<HTMLDivElement>; panel: ComponentChildren; panelView: ConversationPanel; placement: PanelPlacement;
   panelBounds?: WidthBounds; panelCollapsed?: boolean; resizePanel?: (width: number) => void; previewPanel?: (width: number | undefined) => void;
   sheetLabel?: string; focusSheetClose?: boolean;
 }) {
   const open = panelView.kind === "sheet-open" ? panelView : undefined;
   const returnFocus = useRef<() => HTMLElement | null>(() => null);
   if (open) returnFocus.current = open.returnFocus;
-  return <div hidden={panelView.kind === "absent"} class="conversation-inspector" data-conversation-panel={panelView.kind}>
+  return <div hidden={panelView.kind === "absent"} ref={inspector} class="conversation-inspector" data-conversation-panel={panelView.kind}>
     {panelView.kind === "docked" && resizePanel && panelBounds ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={panelBounds.width} min={panelBounds.min} max={panelBounds.max}
       disabled={panelCollapsed} onPreview={previewPanel ?? (() => {})} onWidth={resizePanel} /> : null}
