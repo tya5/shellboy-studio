@@ -26,6 +26,14 @@ measurements. All accepted History uses one keyed planner and one native writer.
 A qualified reveal supersedes competing corrections for that commit. It only
 changes follow when an actual scroll correction is needed.
 
+While a person holds a pointer down inside the scrollport (primary button, touch
+or pen contact), the writer's pass waits: Studio does not move the Conversation,
+so a press on a link or a text selection stays where it went down. The person's
+own native scroll is observed as usual. The pass runs once at the release, from
+the state the person left; pointer cancel, lost capture and the window losing
+focus are releases too, so the wait can never stay held. No timer and nothing on
+the screen (Studio issue 752).
+
 The selected Thread, not the live owner session, owns the mounted window.
 Owner loss cancels read admission without replacing the displayed cut. On
 return, the existing bounded selection read replaces the cut atomically;
