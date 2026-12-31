@@ -1,4 +1,4 @@
-import { questionBody, useQuestionBody } from "./question-body";
+import { QuestionBody, useQuestionBody } from "./question-body";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
@@ -1208,7 +1208,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
   const bodyId = detail?.kind === "message" ? detail.id : undefined;
   const detailBody = useExactBody(model, bodyId);
   const shownReply = detail?.kind === "reply" ? model.selectedReply.value : undefined;
-  const savedReply = useQuestionBody(model.data, shownReply?.message_id, shownReply?.asked_by ?? binding.threadId);
+  const savedReply = useQuestionBody(model, shownReply?.message_id, shownReply?.thread_id ?? binding.threadId);
   // The reply's Threads are read by ID; `senderTitles` reads the ones no screen holds (Studio issue 612).
   const replyRows = useThreadRows(model.data, shownReply ? [shownReply.sender.thread_id, shownReply.recipient.kind === "thread" ? shownReply.recipient.thread_id : undefined]
     .filter((id): id is string => typeof id === "string") : [], false);
@@ -1284,7 +1284,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
   }
   const side = detail.replySide ?? "asked_by";
   const reply = model.selectedReply.value;
-  const body = reply ? questionBody(reply.excerpt, savedReply.body, savedReply, t) : null;
+  const body = reply ? <QuestionBody model={model} excerpt={reply.excerpt} id={reply.message_id} threadId={reply.thread_id ?? binding.threadId} read={savedReply} /> : null;
   const senderSpeaker = reply && !reply.sender.thread_id ? speakerDisplay(speakerOf({ kind: "message", provenance: { sender: reply.sender } }), model) : undefined;
   const senderName = senderSpeaker?.header
     ? `${senderSpeaker.header.label}${senderSpeaker.header.fallbackId ? ` ${senderSpeaker.header.fallbackId}` : ""}${senderSpeaker.claim ? ` (${senderSpeaker.claim})` : ""}`
@@ -1351,11 +1351,11 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
   const field = failed && answerErrorPointer(failed.error);
   const error = failed && (field ? refusalWords(t, "message.reply", failed.error) : t(openFailureKey("answer", failed.error)));
   const schema = (item ?? question).answerSchema;
-  const saved = useQuestionBody(model.data, closed ? undefined : id, threadId);
+  const saved = useQuestionBody(model, closed ? undefined : id, threadId);
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}>
     <div class="panel-detail-head">{back}</div>
-    <QuestionCard id={`panel-human-${id}`} question={questionBody((item ?? question).question, saved.body, saved, t)}
-      heading={<RequestParties t={t} from={{ kind: "thread", id: threadId, title: asking?.title }} to={{ kind: "name", name: "human" }} />}
+    <QuestionCard id={`panel-human-${id}`} question={closed ? (item ?? question).question : <QuestionBody model={model} excerpt={(item ?? question).question} id={id} threadId={threadId} read={saved} />}
+      heading={<RequestParties t={t} from={question.sender && question.sender.kind !== "model" ? { kind: "name", name: question.sender.label || t("inbox.unknownSender") } : { kind: "thread", id: question.sender?.thread_id ?? threadId, title: asking?.title }} to={{ kind: "name", name: "human" }} />}
       waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
       typed={schema ? { schema, t, field } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
       draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => stillOpen() && pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}

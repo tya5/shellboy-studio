@@ -200,6 +200,7 @@ function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, Messag
       || !isObject(row.sender) || !["model", "external_cli", "human", "unknown"].includes(String(row.sender.kind))
       || (row.sender.label !== undefined && typeof row.sender.label !== "string")
       || !isObject(row.recipient)) return "invalid pending reply";
+    if ("to" in direction && (typeof row.thread_id !== "string" || !row.thread_id)) return "named inbox row lacks its saved-message Thread";
     if (row.sender.kind === "model" ? (typeof row.sender.thread_id !== "string" || row.sender.thread_id !== row.asked_by) : row.asked_by !== null)
       return "invalid pending reply sender";
     if (row.answer_schema !== undefined && !renderableAnswerSchema(row.answer_schema)) return "invalid answer form";
@@ -228,7 +229,7 @@ export function decodeNamedHumanRow(row: unknown): (PendingReply & NamedRow) | u
   if (!isObject(row) || !isNamedOrder(row.order_key)) return;
   const parsed = replyPage({ to: "human" })({ items: [row], limit: 1, filters: { reply_state: "awaiting" } });
   const value = parsed.ok ? parsed.value.items[0] : undefined;
-  return value?.asked_by ? { ...value, order_key: row.order_key } : undefined;
+  return value ? { ...value, order_key: row.order_key } : undefined;
 }
 
 export const ATTACHMENT_PAGE_SIZE = 50;

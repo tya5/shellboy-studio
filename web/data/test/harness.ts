@@ -170,7 +170,7 @@ const tagsOf = (t: unknown): string[] => (t as { tags?: string[] }).tags ?? [];
 const isArchived = (t: unknown): boolean => (t as { archived_at?: string }).archived_at !== undefined;
 
 export function pendingReply(id: string, from: string, to: { kind: "name"; name: string } | { kind: "thread"; thread_id: string }, excerpt: string): PendingReply {
-  return { message_id: id, asked_by: from, sender: { kind: "model", thread_id: from },
+  return { message_id: id, asked_by: from, ...(to.kind === "name" && { thread_id: from }), sender: { kind: "model", thread_id: from },
     recipient: to, excerpt, created_at: "2026-01-01T00:00:00Z" };
 }
 
