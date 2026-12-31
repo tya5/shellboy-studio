@@ -48,9 +48,10 @@ export function renderImage(image: MarkdownImage, externalImages: boolean): stri
   return md.renderer.renderInline([Object.assign(Object.create(image.token), { meta: { ...image.token.meta, grid: false } })], md.options, { externalImages });
 }
 
-export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void, moved?: ReadonlySet<string>) => string {
+/** `sample`: the first top-level paragraph that is one App link and nothing else is drawn as the caller's sample. */
+export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void, moved?: ReadonlySet<string>, sample?: boolean) => string {
   const md = configured();
-  return (text, externalImages = true, takeOffer, moved) => md.render(text, { externalImages, takeOffer, moved });
+  return (text, externalImages = true, takeOffer, moved, sample) => md.render(text, { externalImages, takeOffer, moved, sample });
 }
 
 function configured(): Md {
@@ -247,5 +248,17 @@ function configured(): Md {
     token.attrSet("referrerpolicy", "no-referrer");
     return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
+  // A question's sample (Studio issue 743): decided by the text alone, so its box stands from the first frame.
+  md.core.ruler.push("app_sample", state => {
+    if (!state.env?.sample) return;
+    const at = state.tokens.findIndex((token, i, all) => {
+      const inline = all[i + 1]?.children, link = inline?.[0];
+      return token.type === "paragraph_open" && token.level === 0 && link?.type === "link_open" && link.markup !== "autolink"
+        && destinationKind(link.attrGet("href")) === "app" && inline!.findIndex(part => part.type === "link_close" && part.level === link.level) === inline!.length - 1;
+    });
+    if (at >= 0) state.tokens[at]!.meta = state.tokens[at + 2]!.meta = { sample: state.tokens[at + 1]!.children![0]!.attrGet("href") };
+  });
+  for (const rule of ["paragraph_open", "paragraph_close"] as const) md.renderer.rules[rule] = (tokens, i, options, _env, self) =>
+    tokens[i]!.meta?.sample ? rule === "paragraph_open" ? `<div data-studio-app-sample="${escape(String(tokens[i]!.meta.sample))}">` : "</div>\n" : self.renderToken(tokens, i, options);
   return md;
 }

@@ -128,6 +128,8 @@ After making or updating an app, or when the person asks to see something the ap
 
 Use the app's declared keys and its stable choice values, not their labels. Any Thread can offer the link. Studio shows the folder name and parameter values as written, and looks up the folder only when the person activates the link. It reports missing apps and offers a choice when multiple registrations match. The selected app opens or gets focus in Studio, not a new window. If a parameter is rejected, Studio shows the reason beside the button; use the app’s declared values. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
 
+In a question, to let the person try one of your own Thread's apps while they decide, put its link alone in a paragraph, for example `[Release board](shellboy-app:release-24)`; Studio runs it in the question once the person chooses the question, and a link inside a sentence stays an ordinary link.
+
 ## File references
 
 Use explicit Markdown links for files, for example:

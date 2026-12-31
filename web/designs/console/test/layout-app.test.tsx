@@ -15,19 +15,19 @@ import { createLayoutFiles } from "../../../app/layout-files";
 import { ArrangementRecord } from "../../../ui-core/src/arrangement-record";
 import { oneColumn } from "../../../ui-core/src/arrangement";
 import { App } from "../screens/App";
-import { LayoutAppHost } from "../screens/LayoutApp";
+import { EmbeddedAppHost } from "../screens/LayoutApp";
 
 const spec: LayoutApp = { part: "app", name: "usage-monitor", threadId: "lead", height: "compact", params: {period: "week"} };
 const url = `/a/${"a".repeat(32)}/index.html`;
 
 it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s)", async returnedThread => {
-  const {model, data, t} = await fixtureModel();
+  const {model, data, t} = await fixtureModel({ownerResponds: call => !call.command.startsWith("apps.")});
   const prefs = signal<Prefs>({design: "console", theme: "console", lang: "en", weights: {cached: 0.1, output: 5}});
   const context: DesignContext = {model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false};
   const host = document.body.appendChild(document.createElement("div"));
   const request = t.request("apps.open", call => (call.args as {embedded_thread?: string}).embedded_thread === spec.threadId);
   try {
-    act(() => render(<LayoutAppHost context={context} spec={spec}/>, host));
+    act(() => render(<EmbeddedAppHost context={context} launch={spec} slot={spec.height}/>, host));
     const call = await request;
     expect(call.args).toMatchObject({ name: spec.name, params: spec.params });
     expect(host.querySelector('iframe')).toBeNull();
@@ -41,8 +41,11 @@ it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s
     if (returnedThread === "lead") {
       expect(frame?.getAttribute("src")).toBe(url);
       expect(frame?.getAttribute("sandbox")).not.toContain("allow-same-origin");
+      // A layout slot launches its App again by itself with the next connection (Studio issue 743 keeps this).
+      const again = t.request("apps.open", call => (call.args as {embedded_thread?: string}).embedded_thread === spec.threadId);
       act(() => t.push({t: "hello", enrolled_owner: null, bridge_version: "test", owner: {state: "connected", info: {instance_id: "successor", protocol_version: 5, capabilities: []}}}));
       expect(host.querySelector("iframe")).toBeNull();
+      expect((await again).args).toMatchObject({ name: spec.name, params: spec.params });
     } else {
       expect(frame).toBeNull();
       expect(host.textContent).toContain(model.t.value("layout.appUnavailable"));
@@ -60,8 +63,8 @@ it("retires exactly the removed slot, including its late replacement, while anot
   const replacement = {...spec, name: "late-app"};
   const host = document.body.appendChild(document.createElement("div"));
   const present = (first?: LayoutApp) => act(() => render(<>
-    {first && <LayoutAppHost key="first" context={context} spec={first} />}
-    <LayoutAppHost key="other" context={context} spec={other} />
+    {first && <EmbeddedAppHost key="first" context={context} launch={first} slot={first.height} />}
+    <EmbeddedAppHost key="other" context={context} launch={other} slot={other.height} />
   </>, host));
   const callFor = (command: string, name: string) => t.request(command, call => (call.args as {name?: string})?.name === name);
   const sessionUrl = (letter: string) => `/a/${letter.repeat(32)}/index.html`;

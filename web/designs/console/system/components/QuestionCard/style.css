@@ -11,3 +11,15 @@
 .question-answer-form,.question-answer-group{display:flex;flex-direction:column;gap:var(--space-8);min-inline-size:0}
 .question-answer-group{border:0;margin:0;padding:0}
 .question-answer-group legend{font:var(--type-label);overflow-wrap:anywhere}
+
+/* A question's App sample (Studio issue 743): the name truncates, the act does not; neither moves the box. */
+.question-sample-name{display:flex;align-items:center;gap:var(--space-8);min-block-size:var(--size-control)}
+.question-sample-name>span{flex:0 1 auto;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.question-sample-name>.btn{flex:none}
+.question-sample-box{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-8);block-size:var(--size-question-sample);overflow:hidden;border:1px solid var(--line);border-radius:var(--radius-s);background:var(--inset);color:var(--muted)}
+/* The narrow box: a phone, or a caller's narrow place (the right panel's Decisions detail). */
+.question-sample[data-narrow] .question-sample-box{block-size:var(--size-question-sample-narrow)}
+@container app (max-width:899px){
+  .question-sample-name{min-block-size:var(--size-touch)}
+  .question-sample-box{block-size:var(--size-question-sample-narrow)}
+}

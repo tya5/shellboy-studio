@@ -1,5 +1,7 @@
-import { useLayoutEffect, useMemo, useState } from "preact/hooks";
-import type { AppModel } from "../../../ui-core/src";
+import type { ComponentChildren } from "preact";
+import { useCallback, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import type { AppModel, DesignContext } from "../../../ui-core/src";
+import { parsePortableAppLink } from "../../../ui-core/src/app-launch-route";
 import type { AnswerSchema } from "../../../data/src/typed-answer";
 import { Cancel } from "../../../data/src";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
@@ -7,10 +9,13 @@ import { imageKey, markdownImages, type MarkdownImage } from "../system/componen
 import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 import { Button } from "../system/components/Button";
-import { Markdown, MarkdownImageBox } from "../system/components/Message";
+import { Markdown, MarkdownImageBox, MessageAppSample } from "../system/components/Message";
+import { QuestionSample } from "../system/components/QuestionCard";
+import { EmbeddedAppHost } from "./LayoutApp";
 import { HELD, running } from "../system/connection-status";
 import { Notice } from "../system/components/Notice";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
+import { ConversationAppLinks } from "./ConversationAppLink";
 
 export function useQuestionBody(model: AppModel | undefined, id?: string, threadId?: string | null, held?: string, schema?: AnswerSchema) {
   const data = model?.data;
@@ -32,15 +37,16 @@ export function useQuestionBody(model: AppModel | undefined, id?: string, thread
   }, [bodies]);
   const body = id ? bodies?.get(id) : undefined;
   // One admitted text gives the body, its picture plan and its base folder, shown together; a relative choice picture's
-  // folder is the asking Thread's, from one read of its own (Studio issue 743). The wanted and the shown question keep theirs.
-  const [roles, setRoles] = useState<{ owner: typeof owner; wanted?: Role; held?: Role }>();
-  const roleOf = (key: string | undefined) => roles && roles.owner === owner ? [roles.wanted, roles.held].find(role => role?.id === key) : undefined;
+  // folder is the asking Thread's, from one read of its own (Studio issue 743). The wanted and the shown question keep theirs,
+  // also over a lost connection: a saved message does not change, and its sample's page stays with it.
+  const [roles, setRoles] = useState<{ wanted?: Role; held?: Role }>();
+  const roleOf = (key: string | undefined) => roles && [roles.wanted, roles.held].find(role => role?.id === key);
   const text = body?.text, saved = body?.cwd;
   useLayoutEffect(() => {
     if (!data || !id || text === undefined) return;
     const plan = schema && picturePlan(text, schema), known = roleOf(id);
-    const settle = (cwd: string | undefined) => setRoles(prev => ({ owner, wanted: { id, text, plan, cwd },
-      held: prev && prev.owner === owner && held !== id ? [prev.wanted, prev.held].find(role => role?.id === held) : undefined }));
+    const settle = (cwd: string | undefined) => setRoles(prev => ({ wanted: { id, text, plan, cwd },
+      held: prev && held !== id ? [prev.wanted, prev.held].find(role => role?.id === held) : undefined }));
     if (!plan?.relative || saved !== undefined || known?.plan?.relative || !threadId) return settle(saved ?? known?.cwd);
     const cancel = new Cancel();
     void data.operations.threadGet(data.threadContext(threadId), { cancel }).then(out => { if (!cancel.cancelled) settle(out.ok ? out.value.cwd : undefined); });
@@ -104,20 +110,39 @@ export function useChoicePictures(model: AppModel | undefined, read: Read, id: s
     show: (image: MarkdownImage) => <ChoicePicture model={model} id={role.id} threadId={threadId} cwd={role.cwd} image={image} /> }, [model, role, threadId]);
 }
 
-export function QuestionBody({ model, excerpt, id, threadId, read, active = true, moved }: {
-  model: AppModel; excerpt: string; id: string; threadId?: string | null; read: Read; active?: boolean; moved?: ReadonlySet<string> | undefined;
+/** A question's App links open the App as in a Conversation (Studio issue 743). */
+const CARD = { capture: (check: () => boolean) => check };
+
+/** Where a question's App sample may run: the App host's context, and whether the person chose the question (Studio issue 743). */
+export type SampleHost = { context: DesignContext; chosen: boolean; choose?: () => void; narrow?: boolean };
+
+export function QuestionBody({ model, excerpt, id, threadId, read, active = true, moved, sample }: {
+  model: AppModel; excerpt: string; id: string; threadId?: string | null; read: Read; active?: boolean; moved?: ReadonlySet<string> | undefined; sample?: SampleHost | undefined;
 }) {
   const t = model.t.value;
   const scope = useBodyScope(model, id, threadId);
   const shown = read.shown(id);
+  const drawSample = useCallback((href: string, name: ComponentChildren) => sample && <AppSample host={sample} href={href} name={name} threadId={threadId} />, [sample?.context, sample?.chosen, sample?.narrow, threadId]);
   const body = read.bodies?.get(id);
   const failed = body?.error || active && read.ready && !body?.text;
   const state = !active ? HELD : body?.loading ? running(t("convo.loadingBody")) : undefined;
   return <>
     {shown?.text ? <ConversationFileFeedback model={model} scope={scope}><ConversationFileLinks model={model} scope={scope} node={{ cwd: shown.cwd }}>
-      <Markdown text={shown.text} moved={moved} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
+      <ConversationAppLinks model={model} lifetime={CARD}><MessageAppSample.Provider value={sample && drawSample}>
+        <Markdown text={shown.text} moved={moved} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
+      </MessageAppSample.Provider></ConversationAppLinks>
     </ConversationFileLinks></ConversationFileFeedback> : excerpt}
     {failed ? <Notice tone="bad" actions={read.canRead && <Button variant="retry" state={state} onClick={() => read.read(true)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
       : body?.continuation !== undefined ? <Button variant="ghost" state={state} onClick={() => read.read(true)}>{t("convo.fullMessage")}</Button> : null}
   </>;
+}
+
+function AppSample({ host, href, name, threadId }: { host: SampleHost; href: string; name: ComponentChildren; threadId?: string | null | undefined }) {
+  const { model } = host.context, t = model.t.value;
+  const link = parsePortableAppLink(href);
+  const launch = useMemo(() => link && threadId ? { threadId, folder: link.folder, params: link.values } : undefined, [href, threadId]);
+  // Another Studio's question fetches nothing; no App runs before the person chose its question.
+  const idle = !launch ? <p>{t("apps.linkMissing")}</p> : model.data.pathBrowse.value === "remote_owner" ? <p>{t("artifact.noPreview")}</p>
+    : host.chosen ? undefined : <Button variant="ghost" onClick={host.choose}>{t("artifact.openApp")}</Button>;
+  return launch ? <EmbeddedAppHost context={host.context} launch={launch} sample={{ name, idle, narrow: host.narrow }} /> : <QuestionSample name={name} narrow={host.narrow}>{idle}</QuestionSample>;
 }

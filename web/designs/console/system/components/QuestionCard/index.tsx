@@ -60,3 +60,11 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
     </section>
   );
 }
+
+/** A question's App sample (Studio issue 743): its name line, whose act never moves it, over a box of one size in every state. */
+export function QuestionSample({ name, act, narrow, children }: { name: preact.ComponentChildren; act?: preact.ComponentChildren; narrow?: boolean | undefined; children: preact.ComponentChildren }) {
+  return <div class="question-sample" data-narrow={narrow || undefined}>
+    <div class="question-sample-name"><span>{name}</span>{act}</div>
+    <div class="question-sample-box">{children}</div>
+  </div>;
+}
