@@ -1907,7 +1907,7 @@ function ConversationColumns(props: ConversationProps) {
     if (dock) observer.observe(dock);
     return () => observer.disconnect();
   }, [model, layout?.narrow, dock]);
-  const { projection: projected, current, threadPane, thread } = model.conversationView(!!layout?.narrow);
+  const { projection: projected, threadPane, thread } = model.conversationView(!!layout?.narrow);
   const arrangement = model.arrangement.value;
   const moved = projected && preview && reduceArrangement(arrangement, undefined,
     { kind: "resize", size: projected.size, ...preview });
