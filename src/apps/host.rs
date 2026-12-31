@@ -741,6 +741,13 @@ pub(super) async fn serve_file<O: Owner>(
             Ok(Body::from_stream(stream))
         }
     };
+    let file_response = async {
+        tokio::select! {
+            biased;
+            _ = opened.retired.cancelled() => Err(ReadFail::Status(StatusCode::NOT_FOUND)),
+            body = file_response => body,
+        }
+    };
     let body = match file_response.await {
         Ok(body) if *method != Method::HEAD => body,
         Ok(_) => Body::empty(),

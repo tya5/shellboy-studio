@@ -53,7 +53,7 @@ clients cannot list or mutate docs source registrations.
 |---|---|---|
 | Owner connections for hints | exactly 1 `events.wait` in flight | `events::run` task; ends on the cancellation token (dropping the call closes its connection) |
 | Proxied owner calls, global | 8 (`server::GLOBAL_CALLS`) | semaphore in `Shared` |
-| Files a page loads by itself, waiting for one of those 8 | 64 (`page_reads::MAX_WAITING`: a layout has at most 64 nodes, so one page opens at most 64 App slots together), then HTTP 503; each waits at most 10 s, then 504 (an image's 10 s covers its read too) | `PageReads` in `Shared`; a wait ends when the page leaves or on the cancellation token. A person's press never waits: it is refused at once |
+| Files a page loads by itself, waiting for one of those 8 | 64 (`page_reads::MAX_WAITING`: a layout has at most 64 nodes, so one page opens at most 64 App slots together), then HTTP 503; each waits at most 10 s, then 504 (an image's 10 s covers its read too) | `PageReads` in `Shared`; a wait ends when the page leaves, when its App session is retired, or on the cancellation token. A person's press never waits: it is refused at once |
 | Proxied calls per session | 4 running + 32 waiting, then `busy` (`ws::SESSION_*`) | tasks in the session's `JoinSet`; aborted when the socket closes |
 | Browser sessions | 64 (`hub::MAX_SESSIONS`), then HTTP 503 | `Hub`; removed by `SessionGuard::drop` |
 | Watched Threads per tab | 64 (`hub::MAX_WATCH`) | per-session set |

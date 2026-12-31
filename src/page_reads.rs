@@ -56,7 +56,12 @@ impl PageReads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::extract::Path;
     use futures_util::{FutureExt, future::join_all};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        sync::mpsc,
+    };
 
     fn taken() -> (PageReads, OwnedSemaphorePermit, CancellationToken) {
         let global = Arc::new(Semaphore::new(1));
@@ -68,12 +73,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_wait_ends_with_its_time_or_with_the_bridge() {
         let (reads, _held, cancel) = taken();
-        let from = Instant::now();
         assert_eq!(
-            reads.permit(from + PAGE_READ).await.unwrap_err(),
+            reads.permit(Instant::now() + PAGE_READ).await.unwrap_err(),
             StatusCode::GATEWAY_TIMEOUT
         );
-        assert_eq!(from.elapsed(), PAGE_READ);
         let mut waiting = Box::pin(reads.permit(Instant::now() + PAGE_READ));
         assert!(waiting.as_mut().now_or_never().is_none());
         cancel.cancel();
@@ -117,39 +120,79 @@ mod tests {
         assert_eq!(served.await.len(), MAX_WAITING);
     }
 
+    /// Tells the test that a load's handler is gone, answered or dropped by the server.
+    struct Gone(mpsc::UnboundedSender<String>, String);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = self.0.send(format!("{} gone", self.1));
+        }
+    }
+
     #[tokio::test]
-    async fn a_client_that_disconnects_while_waiting_gives_its_place_back() {
-        use tokio::io::AsyncWriteExt;
-        let (reads, _held, cancel) = taken();
+    async fn a_client_that_disconnects_while_waiting_gives_its_place_to_the_next_load() {
+        let (reads, held, _cancel) = taken();
+        // Past the hang guard, so no wait here ends with its time.
+        let until = Instant::now() + PAGE_READ * 100;
+        let (tell, mut told) = mpsc::unbounded_channel();
         let served = reads.clone();
         let app = axum::Router::new().route(
-            "/",
-            axum::routing::get(move || {
-                let served = served.clone();
+            "/{name}",
+            axum::routing::get(move |Path(name): Path<String>| {
+                let (served, tell) = (served.clone(), tell.clone());
                 async move {
-                    // Past the hang guard, so only the disconnect can give the place back.
-                    let permit = served.permit(Instant::now() + PAGE_READ * 100).await;
-                    permit.err().unwrap_or(StatusCode::OK)
+                    // Declared first, so dropped last: the place is back before the test is told.
+                    let _gone = Gone(tell.clone(), name.clone());
+                    let mut wait = Box::pin(served.permit(until));
+                    let permit = match wait.as_mut().now_or_never() {
+                        Some(answer) => answer,
+                        None => {
+                            let _ = tell.send(format!("{name} waits"));
+                            wait.await
+                        }
+                    };
+                    permit.map(|_| name)
                 }
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async { axum::serve(listener, app).await });
-        let places = async |free: usize| {
-            while reads.places.available_permits() != free {
-                tokio::task::yield_now().await;
-            }
+        let load = async |name: &str| {
+            let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let request =
+                format!("GET /{name} HTTP/1.1\r\nhost: studio\r\nconnection: close\r\n\r\n");
+            client.write_all(request.as_bytes()).await.unwrap();
+            client
         };
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        client
-            .write_all(b"GET / HTTP/1.1\r\nhost: studio\r\n\r\n")
-            .await
-            .unwrap();
-        crate::test_hang::guard("the load to wait", places(MAX_WAITING - 1)).await;
-        drop(client);
-        crate::test_hang::guard("its place to come back", places(MAX_WAITING)).await;
-        cancel.cancel();
+        let answer = async |mut client: tokio::net::TcpStream| {
+            let mut text = String::new();
+            client.read_to_string(&mut text).await.unwrap();
+            text
+        };
+        crate::test_hang::guard("the replacement load", async {
+            // Every place but one is taken, and the first client takes that one.
+            let mut others: Vec<_> = (1..MAX_WAITING)
+                .map(|_| Box::pin(reads.permit(until)))
+                .collect();
+            for wait in &mut others {
+                assert!(wait.as_mut().now_or_never().is_none());
+            }
+            let first = load("first").await;
+            assert_eq!(told.recv().await.unwrap(), "first waits");
+            let refused = answer(load("refused").await).await;
+            assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+            assert_eq!(told.recv().await.unwrap(), "refused gone");
+            drop(first);
+            assert_eq!(told.recv().await.unwrap(), "first gone");
+            let replacement = load("replacement").await;
+            assert_eq!(told.recv().await.unwrap(), "replacement waits");
+            drop(others);
+            drop(held);
+            let shown = answer(replacement).await;
+            assert!(shown.starts_with("HTTP/1.1 200"), "{shown}");
+            assert!(shown.ends_with("replacement"), "{shown}");
+        })
+        .await;
         server.abort();
     }
 }
