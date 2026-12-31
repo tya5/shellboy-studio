@@ -129,3 +129,23 @@ it('shows a question whose folder read is refused without its folder, answerable
     expect(reads()).toHaveLength(1);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
+
+it('reads the folder once when the full message brings relative pictures after a first page without them', async () => {
+  const { model, t, db, data } = await fixtureModel({ route: 'inbox', realPending: true, pathBrowse: 'available', operationEpoch: 'e1',
+    ownerResponds: call => call.command !== 'history.read' && call.command !== 'thread.get', configure: db => { db.replies = [ask('one', 'north')]; } });
+  const host = document.createElement('div'); document.body.append(host);
+  const fullMessage = () => [...host.querySelectorAll<HTMLButtonElement>('.qdetail button')].find(button => button.textContent === model.t.value('convo.fullMessage'));
+  try {
+    const first = asked(t, 'history.read', 'node_id', 'one');
+    await act(async () => { render(<OverlayHost><HeldInbox model={model} /></OverlayHost>, host); await settle(t, db); });
+    await until(host, () => !!fullMessage(), async () => { t.okRaw((await first).id, { node_id: 'one', kind: 'user', text: 'Which one?', next_cursor: 'rest' }); });
+    expect(picturePaths(host)).toEqual([]);
+    const rest = t.request('history.read', call => (call.args as { cursor?: string }).cursor === 'rest');
+    const north = asked(t, 'thread.get', 'thread_id', 'north');
+    await act(async () => { fullMessage()!.click(); });
+    await act(async () => { t.okRaw((await rest).id, { node_id: 'one', kind: 'user', text: '\n\n![A list](design/a.png)\n\n![B large date](design/b.png)' }); });
+    await until(host, () => picturePaths(host).length === 2, async () => { t.okRaw((await north).id, { thread_id: 'north', title: 'North', cwd: '/one' }); });
+    expect(picturePaths(host)).toEqual(resolved('/one/design/a.png', '/one/design/b.png'));
+    expect(t.calls('thread.get').filter(call => (call.args as { thread_id?: string }).thread_id === 'north')).toHaveLength(1);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});

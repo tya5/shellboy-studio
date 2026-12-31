@@ -41,7 +41,7 @@ export function useQuestionBody(model: AppModel | undefined, id?: string, thread
     const plan = schema && picturePlan(text, schema), known = roleOf(id);
     const settle = (cwd: string | undefined) => setRoles(prev => ({ owner, wanted: { id, text, plan, cwd },
       held: prev && prev.owner === owner && held !== id ? [prev.wanted, prev.held].find(role => role?.id === held) : undefined }));
-    if (!plan?.relative || saved !== undefined || known || !threadId) return settle(saved ?? known?.cwd);
+    if (!plan?.relative || saved !== undefined || known?.plan?.relative || !threadId) return settle(saved ?? known?.cwd);
     const cancel = new Cancel();
     void data.operations.threadGet(data.threadContext(threadId), { cancel }).then(out => { if (!cancel.cancelled) settle(out.ok ? out.value.cwd : undefined); });
     return () => cancel.cancel();
