@@ -195,7 +195,7 @@ describe("the awaiting list (kept, owner-wide) on the real store (Studio #668)",
 
 describe("the Inbox (a run bound again by its owner) at a resync (Studio #668)", () => {
   const fenced = { ...connected, info: { ...(connected.state === "connected" ? connected.info : {}), capabilities: ["events.named_request_fence"] } } as typeof connected;
-  const human = (id: string) => ({ message_id: id, asked_by: "a", sender: { kind: "model", thread_id: "a" }, recipient: { kind: "name", name: "human" }, excerpt: `Question ${id}`, created_at: "2026-01-01T00:00:00Z" });
+  const human = (id: string) => ({ message_id: id, thread_id: "a", asked_by: "a", sender: { kind: "model", thread_id: "a" }, recipient: { kind: "name", name: "human" }, excerpt: `Question ${id}`, created_at: "2026-01-01T00:00:00Z" });
   function inbox() {
     const t = new FakeTransport();
     // The questions' Thread names are not under test: their by-ID rows are answered empty.
