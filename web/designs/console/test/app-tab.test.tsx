@@ -45,8 +45,21 @@ it("opens an App by its address as a tab beside its Thread, shows it through a s
     // A pane that shows an App asks for no Thread under the App's key.
     expect(f.t.calls("thread.get").some(call => String((call.args as { thread_id: string }).thread_id).startsWith("app:"))).toBe(false);
 
-    await when(() => !!rowMenu("Board"), () => click(root.querySelector<HTMLElement>(".document-tab-list")!));
-    await when(() => !!item("Open to the right"), () => click(rowMenu("Board")!));
+    // The shown document, of either kind, has no row to open it in a tab; one in the background has.
+    const openMenu = async (name: string) => {
+      if (!rowMenu(name)) await when(() => !!rowMenu(name), () => click(root.querySelector<HTMLElement>(".document-tab-list")!));
+      await when(() => rowMenu(name)!.getAttribute("aria-expanded") === "true" && !!item("Close tab"), () => click(rowMenu(name)!));
+    };
+    const closeMenu = (name: string) => when(() => !item("Close tab"), () => click(rowMenu(name)!));
+    const offers = async (name: string) => { await openMenu(name); const offered = !!item("Open in a tab"); await closeMenu(name); return offered; };
+    expect(await offers("Attendance")).toBe(true);
+    expect(await offers("Board")).toBe(false);
+    await when(() => !shown(), () => f.model.applyRoute(parseRoute("#/conversation/lead")));
+    expect(await offers("Board")).toBe(true);
+    expect(await offers("Attendance")).toBe(false);
+    await when(shown, () => f.model.applyRoute(parseRoute("#/apps/board?")));
+
+    await openMenu("Board");
     // The Thread keeps its own composer in its pane.
     await when(() => panes() === 2 && !!root.querySelector("[data-conversation-composer]"), () => click(item("Open to the right")!));
     expect(shown()).toBe(true);

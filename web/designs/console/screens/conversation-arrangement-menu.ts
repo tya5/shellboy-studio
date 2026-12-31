@@ -17,7 +17,9 @@ export function conversationArrangementMenu(model: AppModel, id: string, admit: 
       label: t(kind === "place" ? "convo.openInTab" : kind === "right" ? "convo.openRight" : "convo.openBelow") };
     return { ...row, capture: () => {
       const select = model.captureConversationPlacement(id, kind);
-      if (!select || kind === "place" && model.selectedId.peek() === id) return;
+      // The document the current pane shows, of either kind, has nowhere to open; without tabs that is the Conversation.
+      const state = model.arrangement.peek();
+      if (!select || kind === "place" && (state ? currentPane(state).selected : model.selectedId.peek()) === id) return;
       return { ...row, onSelect: () => admit(() => { select(); }) };
     } };
   };
