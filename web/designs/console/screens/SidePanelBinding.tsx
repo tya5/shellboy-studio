@@ -81,6 +81,10 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   const nodes = layout ?? [{ container: "tabs", children: tabs.map(item => item.id === "work" ? "activity" as const : item.id as "decisions" | "outputs" | "thread") }];
   const tabItem = (part: "activity" | "decisions" | "outputs" | "thread") => tabs.find(item => item.id === partId(part))!;
   const stock = nodes.length === 1 && typeof nodes[0] !== "string" && "container" in nodes[0]! && nodes[0].container === "tabs" && nodes[0].children.every(child => typeof child === "string");
+  // Panels held by one tab group, however wrapped, fill the sidebar and the tab page scrolls; two or more blocks are a stack (Studio issue 733).
+  const blocks = (node: (typeof nodes)[number]): number => typeof node === "string" ? 1 : "name" in node ? 0
+    : node.container === "tabs" ? 1 : node.children.reduce((sum, child) => sum + blocks(child), 0);
+  const stacked = nodes.reduce((sum, node) => sum + blocks(node), 0) > 1;
   const body = <Region nodes={nodes} label={t("panel.title")} describe={tabItem} exposed={exposed && !panelCollapsed}
     appAvailable={appsAvailable} app={spec => renderApp?.(spec)}
     owner={{ placement: phone ? "sheet" : "dock", collapsed: panelCollapsed,
@@ -100,7 +104,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
     }} />;
   return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" aria-busy={opening || undefined} data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
     {panelCollapsed && <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail onSelect={select} />}
-    <HeadingLevel.Provider value={2}><div class="inspector-region" data-stock={stock || undefined} hidden={panelCollapsed}>{body}</div></HeadingLevel.Provider>
+    <HeadingLevel.Provider value={2}><div class="inspector-region" data-stock={stock || undefined} data-stack={stacked || undefined} hidden={panelCollapsed}>{body}</div></HeadingLevel.Provider>
   </aside>;
 }
 
