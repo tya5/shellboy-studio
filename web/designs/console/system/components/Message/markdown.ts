@@ -25,8 +25,35 @@ function hasImageDestination(token: Token): boolean {
 }
 
 const ALT_ONLY = Object.freeze({});
+type Md = InstanceType<typeof MarkdownIt>;
 
-export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void) => string {
+/** An image the renderer admits: its token, plain alt text and destination (Studio issue 743). */
+export type MarkdownImage = { alt: string; src: string; token: Token };
+export const imageKey = (image: Pick<MarkdownImage, "alt" | "src">) => JSON.stringify([image.alt, image.src]);
+function imageOf(md: Md, token: Token): MarkdownImage | undefined {
+  const src = token.attrGet("src");
+  return token.type === "image" && typeof src === "string" && hasImageDestination(token)
+    ? { alt: md.renderer.renderInlineAsText(token.children ?? [], md.options, ALT_ONLY), src, token } : undefined;
+}
+let shared: Md | undefined;
+const sharedMd = () => shared ??= configured();
+/** The images of a text, in order, from one parse. */
+export function markdownImages(text: string): MarkdownImage[] {
+  const md = sharedMd();
+  return md.parse(text, {}).flatMap((block: Token) => (block.children ?? []).flatMap((token: Token) => imageOf(md, token) ?? []));
+}
+/** One admitted image drawn alone (never as a grid thumbnail) by the same rules as in its text. */
+export function renderImage(image: MarkdownImage, externalImages: boolean): string {
+  const md = sharedMd();
+  return md.renderer.renderInline([Object.assign(Object.create(image.token), { meta: { ...image.token.meta, grid: false } })], md.options, { externalImages });
+}
+
+export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void, moved?: ReadonlySet<string>) => string {
+  const md = configured();
+  return (text, externalImages = true, takeOffer, moved) => md.render(text, { externalImages, takeOffer, moved });
+}
+
+function configured(): Md {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
   md.validateLink = (url) => destinationKind(url) !== "rejected";
   // A Windows drive path keeps its backslashes: they separate folders, they are not Markdown escapes
@@ -38,6 +65,21 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     const written = raw.startsWith("<") ? raw.slice(1, -1) : raw;
     return result.ok && /^[a-z]:\\/i.test(written) ? { ...result, str: written } : result;
   };
+  // Images shown elsewhere (`moved`, by `imageKey`) leave the text, and so does a paragraph they leave empty.
+  md.core.ruler.push("moved_images", state => {
+    const moved = state.env?.moved as ReadonlySet<string> | undefined;
+    if (!moved?.size) return;
+    const blank = (token: Token) => token.type === "softbreak" || token.type === "text" && !token.content.trim();
+    const emptied = new Set<Token>();
+    for (const block of state.tokens) {
+      const children = block.children?.filter(token => { const image = imageOf(md, token); return !image || !moved.has(imageKey(image)); });
+      if (!block.children || children!.length === block.children.length) continue;
+      block.children = children!;
+      if (children!.every(blank)) emptied.add(block);
+    }
+    state.tokens = state.tokens.filter((token, i, all) => !emptied.has(token)
+      && !(token.type === "paragraph_open" && emptied.has(all[i + 1]!)) && !(token.type === "paragraph_close" && emptied.has(all[i - 1]!)));
+  });
   // Project an eligible offer before replacing every other Home label with text,
   // so neither image extraction nor the inline renderer can activate its contents.
   const labelText = (tokens: readonly Token[]): string => tokens.map(token => {
@@ -205,5 +247,5 @@ export function createRenderer(): (text: string, externalImages?: boolean, takeO
     token.attrSet("referrerpolicy", "no-referrer");
     return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
-  return (text, externalImages = true, takeOffer) => md.render(text, { externalImages, takeOffer });
+  return md;
 }

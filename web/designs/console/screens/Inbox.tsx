@@ -1,5 +1,6 @@
 import { displayThreadTitle } from "../../../ui-core/src/threads";
-import { QuestionBody, useQuestionBody } from "./question-body";
+import { QuestionBody, useChoicePictures, useQuestionBody } from "./question-body";
+import { ConversationImageViewer } from "./ConversationImageViewer";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
@@ -196,7 +197,7 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
   const [shown, setShown] = useState<{ scope: typeof scope; id: string }>();
   const previous = wanted && shown?.scope === scope && shown?.id !== wanted.id && shown
     ? visible.find(item => item.id === shown.id) : undefined;
-  const request = useQuestionBody(model, wanted?.id, wanted?.threadId, shown?.scope === scope ? shown?.id : undefined);
+  const request = useQuestionBody(model, wanted?.id, wanted?.threadId, shown?.scope === scope ? shown?.id : undefined, wanted?.recipient === "human" ? wanted.answerSchema : undefined);
   const holding = previous !== undefined && !request.ready && view.target?.id !== wanted?.id;
   const current = holding ? previous : wanted;
   useLayoutEffect(() => {
@@ -205,6 +206,7 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
   }, [current?.id, scope, shown]);
   const enrolledDetail = detail.kind === "enrolled" ? detail.question : undefined;
   const readOnly = current !== undefined && current.recipient !== "human";
+  const pictures = useChoicePictures(model, request, readOnly ? undefined : current?.id, current?.threadId);
   // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
   // editing (Studio issue 602).
   const action = current ? view.actions.get(current.id) : undefined;
@@ -247,7 +249,7 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
   const retryState = (busy: boolean | undefined, label: string): ControlState => !pending.connected
     ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
   const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
-  return (
+  const page = (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />
       <div class="qlist">
@@ -305,8 +307,8 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
             label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
-            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} /> : current.question}
-            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field } : undefined}
+            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} moved={pictures?.moved} /> : current.question}
+            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field, pictures } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.message}
@@ -323,4 +325,5 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
       </div>
     </div>
   );
+  return model ? <ConversationImageViewer model={model}>{page}</ConversationImageViewer> : page;
 }

@@ -45,3 +45,5 @@ keep the existing refusal placement and explain that the answer stays and
 a correction is a new message. Do not offer another control.
 
 An open local question's card uses the conversation's Markdown body. Keep the list's excerpt until the exact saved message arrives. A body read failure and Retry belong to the text region; they do not disable Answer or remove its draft. Keep the body in the card's normal page flow, including when the existing Show the full message action is present.
+
+A typed choice field shows pictures from the question's own body (#743): an image whose alt text equals a choice's title exactly moves to that choice, only when every choice of the field has exactly one such image; otherwise every image stays in the body. The images that move leave the body. Both come from the one saved body read, so the card never shows a picture twice. A read-only card moves nothing. The Inbox and the Decisions detail open these pictures in the shared ImageViewer.

@@ -68,6 +68,10 @@
   --size-image-thumb: 148px;
   /* Width of the fixed 16:9 box of an inline Markdown image, capped at its container. */
   --size-image-inline: 480px;
+  /* Height of a choice's picture in a question card. */
+  --size-choice-picture: 400px;
+  /* Height of a choice's picture in a question card at phone width. */
+  --size-choice-picture-narrow: 200px;
   /* Maximum width of the shared image viewer dialog. */
   --size-image-viewer: 1000px;
   /* Note column beside the image in the image viewer. */

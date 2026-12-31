@@ -349,6 +349,10 @@ A relative path uses the saved message working directory when present, otherwise
 
 An image you attach with `shellboy attachment add --path PATH --kind image` also shows in the conversation, under the same rules as a local image. Studio reads the file at that path when it shows it, so it shows the file as it is now, not as it was when you attached it.
 
+### Show a picture with each choice
+
+When you ask the person to choose between things that differ in how they look (two to four choices), give each choice one image in the question text whose alt text is exactly the choice's `title`. Studio then shows each picture above its choice in the Inbox and the Decisions panel; pressing a picture enlarges it, and the row under it chooses. For example, ask with `shellboy message ask --to human --schema choices.json --text-stdin`, where the text contains `![B Large date](design/b.png)` and `choices.json` has `{"const":"b","title":"B Large date"}` among its `oneOf` choices; a relative image path is read from the Thread's working folder, not from your shell's current directory. If any choice has no such image, two images share its title, or two fields would show the same image, those images stay in the text. Do not add pictures to choices that do not differ in looks.
+
 ## Propose a Home
 
 When asked, write one UTF-8 JSON file atomically to `$SHELLBOY_DATA_DIR/studio/homes/<slug>.json`. Use a lowercase slug of up to 32 letters, digits or hyphens, starting with a letter or digit. The file takes `version: 1`, a short single-line `title` and one to three distinct `sources` in display order: `questions`, `schedule`, `usage`. Do not include retrieved rows, credentials or executable instructions.

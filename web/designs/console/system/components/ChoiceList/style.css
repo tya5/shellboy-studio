@@ -11,3 +11,13 @@
 @container app (max-width:899px){
   .choice-list-option{min-height:var(--size-touch)}
 }
+/* Choices with pictures stand side by side: the picture box has its height before it loads, so the rows and the buttons below never move. */
+.choice-list-root.choice-list-pictures{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.choice-list-column{display:flex;flex-direction:column;min-width:0;border-inline-end:1px solid var(--line)}
+.choice-list-column:last-child{border-inline-end:0}
+.choice-list-column:has(input:checked){background:var(--accent-bg)}
+.choice-list-column .choice-list-option{flex:1;border-bottom:0}
+.choice-list-picture{display:grid;grid-template-rows:minmax(0,1fr);block-size:var(--size-choice-picture);overflow:hidden;background:var(--stage);border-bottom:1px solid var(--line)}
+@container app (max-width:899px){
+  .choice-list-picture{block-size:var(--size-choice-picture-narrow)}
+}
