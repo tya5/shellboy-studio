@@ -20,12 +20,12 @@ export function listenForShortcuts(model: AppModel, targets: () => CommandTarget
     const selection = model.shortcuts, route = model.route.peek();
     const target = e.target instanceof Element ? e.target : document.activeElement;
     if (hasKeyboardLayer(document) || e.defaultPrevented || e.getModifierState("AltGraph") || isImeKeydown(e, composing)
-      || target?.closest('input,textarea,select,iframe,[role="textbox"],[contenteditable]:not([contenteditable="false"])')
+      || document.activeElement?.matches("iframe") || target?.closest('input,textarea,select,iframe,[role="textbox"],[contenteditable]:not([contenteditable="false"])')
       || /^(Dead|Process|Unidentified)$/.test(e.key)) { clear(); return; }
     if (/^(Alt|Control|Meta|Shift)$/.test(e.key)) return;
     const rows = route.view === "enrolled" ? [] : selection?.active.peek();
     if (selection && !rows) return;
-    const conversation = route.view === "conversation" && !!model.binding.peek()?.handle;
+    const conversation = route.view === "conversation" && route.appName === undefined && !!model.binding.peek()?.handle;
     if (prefix && e.repeat) return;
     const first = resolveShortcut(rows ?? [], route.view === "enrolled" ? "setup" : route.view, e, prefix);
     clear();
