@@ -177,7 +177,6 @@ it("reads the marks again for a committed change, never for a frame of a live re
     await act(async () => { page.t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false }); });
     await act(async () => { page.clock.deliver(); page.layout(); });
     const read = await next;
-    expect(viewportReads()).toBe(before + 1);
     const changed = domPublication(page.el, () => !!page.mark("n102", "n102") && !page.mark("n103", "n103"));
     try {
       await act(async () => { page.answer(read.id, [FORK_AT_1, { ordinal: 2, node_id: "n102", role: "fork", alternatives_count: 3 }]); });

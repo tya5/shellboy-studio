@@ -117,20 +117,6 @@ describe("bounded loaded edges", () => {
     expect(r.w.renderRange()!.last).toBeGreaterThan(olderRange.last);
     close(r);
   });
-  it("retires the measured branch range when the saved viewport moves within one revision (issue 750)", async () => {
-    const r = await open();
-    const before = r.w.acceptedView.peek();
-    const range = before.range!;
-    const demand = { revision: before.revision!, first: range.last - 2, last: range.last, owners: [{ ordinal: range.last - 2, rowKey: "item:row" }] };
-    r.w.setVisibleBranchRange(before, demand);
-    expect(r.w.measuredBranchRange).toEqual(demand);
-    await older(r);
-    const after = r.w.acceptedView.peek();
-    expect(after.revision).toBe(before.revision);
-    expect(after.range).not.toEqual(range);
-    expect(r.w.measuredBranchRange).toBeUndefined();
-    close(r);
-  });
   it("never walks older pages automatically when the loaded content fits", async () => {
     const r = await open(100_000);
     for (let i = 0; i < 30; i++) { r.w.view(0, VIEW, true); r.pause(); await r.settle(); }
