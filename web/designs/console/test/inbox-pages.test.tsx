@@ -5,6 +5,7 @@ import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
+import { domPublication } from "../../../test-support/dom-publication";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { pendingReply, respondAsOwner, settle, summary } from "../../../data/test/harness";
@@ -202,6 +203,27 @@ it("keeps a linked request's status while the human list re-reads (#530)", async
     await act(async () => { const r = db.answer(read); if (r.ok) t.ok(read.id, r.result); await settle(t, db); });
     expect(status()).toBe(model.t.value("panel.requestUnavailable"));
   } finally { model.dispose(); }
+});
+
+it("does not move focus when a linked question arrives with the human list", async () => {
+  const human = (call: { args?: unknown }) => (call.args as { to?: string }).to === "human";
+  const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true,
+    ownerResponds: call => call.command !== "message.list" || !human(call), configure: db => { db.replies = questions(1); } });
+  const held = t.request("message.list", human);
+  model.applyRoute({ view: "inbox", messageId: "q00" });
+  const el = draw(model);
+  const visible = domPublication(el, () => el.querySelector(".qdetail")?.textContent?.includes("Question 0") === true);
+  try {
+    const read = await held;
+    const field = el.querySelector<HTMLInputElement>('input[name="thread-search"]')!;
+    field.focus();
+    expect(document.activeElement).toBe(field);
+    const result = db.answer(read);
+    if (!result.ok) throw new Error("Expected the human list");
+    act(() => t.ok(read.id, result.result));
+    await visible.promise;
+    expect(document.activeElement).toBe(field);
+  } finally { visible.dispose(); model.dispose(); }
 });
 
 // Studio issue 558, fact #1: the sidebar row, the Inbox question row and threadAttention read one count.
