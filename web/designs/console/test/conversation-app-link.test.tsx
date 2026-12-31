@@ -112,3 +112,39 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     expect(selected).toMatchObject(chosen);
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+it("keeps a streaming reply's app button, focus, selection and pending open while the reply grows (#749)", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } } as const satisfies OwnerState;
+  const owner: AppLinkOwner = scopeOf(view);
+  const route = signal<Route>({ view: "conversation", threadId: "lead" });
+  const model = { data: screenData({ owner: signal<OwnerState>(view) }), t: signal(translator("en")), selectedId: signal("lead"), navigate: (next: Route) => { route.value = next; } };
+  let resolve: ((result: AppLinkResolution) => void) | undefined;
+  let settle: ((result: LaunchSettlement) => void) | undefined;
+  const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
+    resolve(_folder, _cancel, accept) { resolve = accept; },
+    launch(_owner, _target, _values, _cancel, accept) { settle = accept; },
+  };
+  const binding = { capture: (current: () => boolean) => current };
+  const frame = (text: string) => act(() => render(<ConversationAppLinkBinding model={model} binding={binding} commands={commands}>
+    <Markdown text={text} live copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} /></ConversationAppLinkBinding>, host));
+  const reply = "[Open checks](shellboy-app:repo-board?view=checks)\n\nRemaining work is";
+  try {
+    frame(reply);
+    const opener = host.querySelector("button")!, said = host.querySelectorAll("p")[1]!.firstChild!;
+    opener.focus();
+    getSelection()!.selectAllChildren(said.parentNode!);
+    act(() => opener.click());
+    frame(`${reply} eleven items.\n\nThe release is`);
+    expect(host.querySelector("button")).toBe(opener);
+    expect(document.activeElement).toBe(opener);
+    expect(said.isConnected).toBe(true);
+    expect(getSelection()!.anchorNode).toBe(said.parentNode);
+    expect(opener.getAttribute("aria-disabled")).toBe("true");
+    act(() => resolve!({ kind: "unique", owner, target: { name: "board", folderKey: "folder" } }));
+    frame(`${reply} eleven items.\n\nThe release is on time.`);
+    act(() => settle!({ kind: "accepted", tab: { id: 1, owner, name: "board", title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
+      url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
+    expect(route.value).toEqual({ view: "apps", appName: "board", appQuery: "view=checks" });
+  } finally { act(() => render(null, host)); host.remove(); }
+});
