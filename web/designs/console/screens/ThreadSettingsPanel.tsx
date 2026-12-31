@@ -5,7 +5,7 @@ import type { ComponentProps } from "preact";
 import { CorePathPicker, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { rowsOf } from "../../../ui-core/src/threads";
+import { displayThreadTitle, rowsOf } from "../../../ui-core/src/threads";
 import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
 import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { coreSummaryApplies } from "../../../ui-core/src/usage";
@@ -76,8 +76,8 @@ export function useThreadSettingsPanel({ model, scope, details, saved, action, c
   const lost = connected ? undefined : { edit: true, by: "connection" } as const;
   // The title is a summary fact: read it from the canonical row, as the header does, when the row is present.
   const own = useMemo(() => rowsOf(model.data, () => [details.thread_id]), [model.data, details.thread_id]);
-  const summaryTitle = own.value.get(details.thread_id)?.summary.title;
-  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, summaryTitle ?? saved.title);
+  const summaryRow = own.value.get(details.thread_id)?.summary;
+  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved, displayThreadTitle(t, summaryRow) ?? saved.title);
   const mounted = useContext(MountedConversation);
   const options = { model, binding: scope ?? mounted, details, saved, action, enabled, unavailable, connected, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
