@@ -1131,7 +1131,7 @@ describe("Frame", () => {
       const toggle = page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!;
       act(() => toggle.click());
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
-      const press = () => act(() => toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+      const press = () => act(() => { toggle.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
       press();
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(location.hash).toBe("#/settings/general");
@@ -1148,12 +1148,12 @@ describe("Frame", () => {
       act(() => trigger.click());
       const menu = page.querySelector<HTMLElement>('[role="menu"]')!;
       expect(menu).not.toBeNull();
-      const goInbox = (target: HTMLElement) => act(() => target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true })));
+      const goInbox = (target: HTMLElement) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true })); });
       const crumb = () => page.querySelector(".main > .top .crumb")?.textContent;
       goInbox(menu);
       expect(crumb()).toBe(model.t.value("view.settings"));
       expect(page.querySelector('[role="menu"]')).not.toBeNull();
-      act(() => menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+      act(() => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
       expect(page.querySelector('[role="menu"]')).toBeNull();
       goInbox(trigger);
       expect(crumb()).toBe(model.t.value("view.inbox"));
