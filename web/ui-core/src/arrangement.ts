@@ -266,7 +266,8 @@ export function threadArrangement(state: Arrangement): Arrangement | undefined {
 
 /**
  * A bare Conversation keeps its current pane; other views leave the arrangement parked. An App's address adds its tab to
- * the current pane, beside `thread` when nothing is arranged yet.
+ * the current pane, beside `thread` when nothing is arranged yet. A Thread without a tab takes a shown
+ * Thread's place, which the owner can give again, but never an App's, whose page would end: it comes beside it.
  */
 export function revealArrangementAddress(state: Arrangement | undefined, route: Route, thread?: string) {
   if (route.view === "conversation" && route.appName) {
@@ -276,5 +277,6 @@ export function revealArrangementAddress(state: Arrangement | undefined, route: 
   }
   if (!state || route.view !== "conversation") return { state, route };
   if (!route.threadId) return { state, route: documentRoute(currentPane(state).selected) };
-  return { state: reduceArrangement(state, undefined, { kind: "reveal", id: route.threadId }), route };
+  const beside = !isThreadDocument(currentPane(state).selected) && !arrangementIds(state).includes(route.threadId);
+  return { state: reduceArrangement(state, undefined, { kind: beside ? "place" : "reveal", id: route.threadId }), route };
 }

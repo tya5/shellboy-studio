@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ArrangementRecord } from "../src/arrangement-record";
-import { currentPane, oneColumn, project, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
+import { appDocument, currentPane, oneColumn, project, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
 import { projectConversationTab } from "../src/conversation-tab-presentation";
 
 import { translator } from "../src/i18n";
@@ -24,6 +24,15 @@ test("address replay selects or replaces, bare keeps selected, other routes park
   expect(revealArrangementAddress(tabs, { view: "enrolled", threadId: "a" }).state).toBe(tabs);
   expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "other" }).state)).toEqual({ ids: ["a", "b", "other"], selected: "other" });
   expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "a" }).state)).toEqual({ ids: ["a", "b", "c"], selected: "a" });
+});
+
+test("a Thread without a tab comes beside a shown App, and takes a shown Thread's place", () => {
+  const app = appDocument("board", "");
+  const shown = (threadId: string, state = apply(undefined, "a", { kind: "place", id: app })) => revealArrangementAddress(state, { view: "conversation", threadId }).state;
+  expect(strip(shown("a"))).toEqual({ ids: ["a", app], selected: "a" });
+  expect(strip(shown("b"))).toEqual({ ids: ["a", app, "b"], selected: "b" });
+  expect(strip(shown("c", shown("b")))).toEqual({ ids: ["a", app, "c"], selected: "c" });
+  expect(strip(shown("b", oneColumn([app], app)))).toEqual({ ids: [app, "b"], selected: "b" });
 });
 
 test("close leaves other selection alone, then chooses next else previous", () => {
