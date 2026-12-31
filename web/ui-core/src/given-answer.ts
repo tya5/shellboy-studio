@@ -40,10 +40,9 @@ function formatField(field: AnswerProperty, value: unknown, lang: Lang, t: Trans
   return value.length ? [value] : [];
 }
 
-export function composeGivenAnswer(row: HistoryItem, schema: unknown, lang: Lang, t: Translate): GivenAnswer | undefined {
-  const relation = typedAnswerRelation(row);
-  if (relation?.reply_action === "decline") return t("inbox.decline");
-  if (relation?.reply_action !== "accept" || !renderableAnswerSchema(schema)) return;
+function composeGivenAnswer(row: HistoryItem, action: "accept" | "decline", schema: unknown, lang: Lang, t: Translate): GivenAnswer | undefined {
+  if (action === "decline") return t("inbox.decline");
+  if (!renderableAnswerSchema(schema)) return;
   const item = row.items?.length === 1 ? row.items[0] : undefined;
   if (item?.kind !== "text" || item.text_complete !== true) return;
   let value: unknown;
@@ -66,15 +65,15 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
   const mount = {};
   const schemaOn = (row: HistoryItem) => row.kind === "assistant" && row.provenance?.message?.expect_reply === true
     ? row.provenance.message.answer_schema : undefined;
-  const admit = (row: HistoryItem, schema: unknown) => {
-    const words = composeGivenAnswer(row, schema, language(), translate());
+  const admit = (row: HistoryItem, question: string, action: "accept" | "decline", schema: unknown) => {
+    const words = composeGivenAnswer(row, action, schema, language(), translate());
     return Object.freeze({ ...row, [givenAnswerFact]: words === undefined
-      ? { kind: "body" as const, mount } : { kind: "words" as const, words } });
+      ? { kind: "body" as const, mount, question } : { kind: "words" as const, words } });
   };
   return {
     async page(rows: readonly HistoryItem[], loaded: readonly HistoryItem[], cancel: import("../../data/src").Cancel) {
-      const prior = new Map(loaded.filter(row => row[givenAnswerFact]).map(row => [row.node_id, row]));
-      if (!rows.some(row => typedAnswerRelation(row) || prior.has(row.node_id))) return rows;
+      if (!rows.some(row => typedAnswerRelation(row) || row[givenAnswerFact]?.kind === "body")) return rows;
+      const prior = new Set(loaded.map(row => row.node_id));
       const schemas = new Map([...loaded, ...rows].flatMap(row => {
         const schema = schemaOn(row);
         return schema && row.node_id ? [[row.node_id, schema] as const] : [];
@@ -82,27 +81,26 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
       const reads = new Map<string, Promise<unknown>>();
       return Promise.all(rows.map(async row => {
         const own = row[givenAnswerFact];
-        const old = row.node_id === undefined ? undefined : prior.get(row.node_id);
-        const fact = old?.[givenAnswerFact];
-        if (fact) return fact === own ? row : Object.freeze({ ...row, [givenAnswerFact]: fact });
-        if (own?.kind === "words" || own?.kind === "body" && own.mount === mount) return row;
+        if (prior.has(row.node_id) || own?.kind === "words" || own?.kind === "body" && own.mount === mount) return row;
         const relation = typedAnswerRelation(row);
-        if (!relation) return row;
-        let schema: unknown = schemas.get(relation.reply_to);
-        if (relation.reply_action === "accept" && schema === undefined) {
-          const read = reads.get(relation.reply_to) ?? readSchema(relation.reply_to, cancel);
-          reads.set(relation.reply_to, read);
+        const question = own?.kind === "body" ? own.question : relation?.reply_to;
+        const action = own?.kind === "body" ? "accept" : relation?.reply_action;
+        if (!question || !action) return row;
+        let schema: unknown = schemas.get(question);
+        if (action === "accept" && schema === undefined) {
+          const read = reads.get(question) ?? readSchema(question, cancel);
+          reads.set(question, read);
           schema = await read;
         }
-        return admit(row, schema);
+        return admit(row, question, action, schema);
       }));
     },
     image(row: HistoryItem, loaded: readonly HistoryItem[]) {
       const relation = typedAnswerRelation(row);
-      if (!relation) return row;
+      if (!relation?.reply_action) return row;
       const schema = schemaOn(loaded.find(node => node.node_id === relation.reply_to) ?? {});
       if (relation.reply_action === "accept" && schema === undefined) return;
-      return admit(row, schema);
+      return admit(row, relation.reply_to, relation.reply_action, schema);
     },
   };
 }
@@ -110,7 +108,7 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
 export function givenAnswerBytes(row: HistoryItem | undefined): number {
   const fact = row?.[givenAnswerFact];
   if (!fact) return 0;
-  if (fact.kind === "body") return 32;
+  if (fact.kind === "body") return 32 + retainedStringBytes(fact.question);
   const words = fact.words;
   return 48 + (typeof words === "string" ? retainedStringBytes(words) : words.reduce((sum, field) => sum + 64
     + retainedStringBytes(field.key) + retainedStringBytes(field.label) + field.values.reduce((n, value) => n + retainedStringBytes(value), 0), 0));
