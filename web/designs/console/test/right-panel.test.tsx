@@ -298,6 +298,25 @@ it.each(['replied', 'cancelled', 'deleted'] as const)('keeps the scoped answer o
  } finally { f.model.dispose(); f.data.stop(); }
 });
 
+it('shows the saved Markdown body in the Decisions detail without changing its list excerpt', async () => {
+ const question = pendingReply('saved-question', 'lead', { kind: 'name', name: 'human' }, 'Confirm the route');
+ const f = await setupExposedPanel({ realPending: true, configure(db) {
+  db.replies = [question];
+  db.bodies[question.message_id] = 'Confirm the route\n\nRead the [route plan](https://example.test/route).\n\n- Check the departure';
+ } });
+ try {
+  act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  const row = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="saved-question"] [data-panel-row-trigger]');
+  await observePublication(f.host, () => !!row()?.textContent?.includes(question.excerpt));
+  expect(row()?.textContent).not.toContain('route plan');
+  act(() => row()!.click());
+  const body = () => f.host.querySelector('[data-panel-detail] .question-card-text');
+  await observePublication(f.host, () => body()?.querySelector('a')?.textContent === 'route plan');
+  expect(body()?.querySelector('a')?.getAttribute('href')).toBe('https://example.test/route');
+  expect(body()?.querySelector('li')?.textContent).toBe('Check the departure');
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it.each(['busy', 'delivery_unconfirmed'] as const)('shows the Inbox send outcome in the panel (%s)', async code => {
  const question = pendingReply('answer-outcome', 'lead', { kind: 'name', name: 'human' }, 'Confirm the order');
  const f = await setupExposedPanel({ realPending: true, ownerResponds: call => call.command !== 'message.reply', configure(db) { db.replies = [question]; } });
@@ -484,7 +503,7 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
    expect(f.host.querySelector('.inbox textarea')).toBeNull();
    return;
   }
-  const questionShown = () => f.host.querySelector('.inbox .question-card-text')?.textContent === target.excerpt;
+  const questionShown = () => f.host.querySelector('.inbox .question-card-text')?.textContent?.includes(target.excerpt) === true;
   const unavailable = () => f.host.querySelector('.qdetail [role="status"]')?.textContent === f.model.t.value('panel.requestUnavailable');
   const pendingOutcome = outcome === 'pending' || outcome === 'later-complete';
   const admitted = domPublication(f.host, pendingOutcome ? questionShown : unavailable);
@@ -2133,8 +2152,7 @@ describe('right panel purpose',()=>{
    expect(panel().querySelector('form')).toBeNull();
    await act(async()=>[...panel().querySelectorAll('button')].find(button => button.textContent === f.model.t.value('work.cancel'))!.click());
    // The Thread's request has no answer form; the refusal is said where it was pressed (Studio issue 625).
-   await observePublication(f.host, () => !!panel().querySelector('[role=alert]'));
-   expect(panel().querySelector('[role=alert]')?.textContent).toBe(f.model.t.value('inbox.withdrawNotAccepted'));
+   await observePublication(f.host, () => [...panel().querySelectorAll('[role=alert]')].some(alert => alert.textContent === f.model.t.value('inbox.withdrawNotAccepted')));
    expect(f.host.textContent).not.toContain('Core is shutting down');
   } finally {f.model.dispose();f.data.stop();}
  });
@@ -2154,7 +2172,7 @@ describe('right panel purpose',()=>{
    act(() => cancel()!.click());
    const call = await request;
    act(() => f.t.ok(call.id, { items: [{ message_id: id, outcome: 'already_answered' }] }));
-   await observePublication(f.host, () => panel()?.querySelector('[role=alert]')?.textContent === f.model.t.value('inbox.withdrawAlreadyAnswered'));
+   await observePublication(f.host, () => [...panel()?.querySelectorAll('[role=alert]') ?? []].some(alert => alert.textContent === f.model.t.value('inbox.withdrawAlreadyAnswered')));
    expect(cancel()).toBeDefined();
    expect(panel()?.textContent).not.toContain(f.model.t.value('inbox.withdrawNotAccepted'));
    act(() => panel()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());

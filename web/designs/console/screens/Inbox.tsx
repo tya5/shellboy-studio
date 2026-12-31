@@ -1,3 +1,5 @@
+import { questionBody, useQuestionBody } from "./question-body";
+import type { ScreenData } from "../../../ui-core/src/owner-connection";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
@@ -123,7 +125,7 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
       default: await dispatchInboxAction(pending, action); return;
     }
   };
-  return <InboxView view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
+  return <InboxView data={model.data} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route) }} locale={model.lang.value} />;
 }
 
@@ -178,7 +180,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   };
 }
 
-export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
+export function InboxView({ data, view, onIntent, enrolled, locale }: { data?: ScreenData; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, rows, local, ages } = view;
   const peer = useEnrolledQuestions(enrolled, t, locale ?? "en");
   const failureId = useId();
@@ -189,7 +191,21 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
     : local.targetStatus ? { kind: "targetStatus" as const, status: local.targetStatus }
     : peer?.picked ? { kind: "enrolled" as const, question: peer.picked }
     : { kind: "local" as const, question: localQuestion };
-  const current = detail.kind === "local" ? detail.question : undefined;
+  const wanted = detail.kind === "local" ? detail.question : undefined;
+  const request = useQuestionBody(data, wanted?.id, wanted?.threadId);
+  const scope = data && ownerScope(data);
+  const [shown, setShown] = useState<{ scope: typeof scope; id: string; body: typeof request.body }>();
+  const previous = wanted && shown?.scope === scope && shown?.id !== wanted.id && shown
+    ? visible.find(item => item.id === shown.id) : undefined;
+  const holding = previous !== undefined && request.body === undefined;
+  const current = holding ? previous : wanted;
+  const body = holding ? shown?.body : request.body;
+  useLayoutEffect(() => {
+    if (!wanted) { if (shown) setShown(undefined); }
+    else if (!holding && (shown?.id !== wanted.id || shown.scope !== scope || shown.body !== request.body)) {
+      setShown({ scope, id: wanted.id, body: request.body });
+    }
+  }, [wanted?.id, holding, scope, request.body, shown]);
   const enrolledDetail = detail.kind === "enrolled" ? detail.question : undefined;
   const readOnly = current !== undefined && current.recipient !== "human";
   // A question's send in flight, and its wait for the next read after the reply, block its actions but never its
@@ -292,7 +308,7 @@ export function InboxView({ view, onIntent, enrolled, locale }: { view: InboxVie
             label={readOnly ? undefined : t("inbox.waitingLabel")}
             waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
             readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
-            question={current.question}
+            question={data ? questionBody(current.question, body, request, t, !holding) : current.question}
             typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field } : undefined}
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}

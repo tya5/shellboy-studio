@@ -43,3 +43,5 @@ The Decisions detail reads the Inbox-owned draft and action for the exact questi
 When cancel is refused because the answer was already accepted (#710),
 keep the existing refusal placement and explain that the answer stays and
 a correction is a new message. Do not offer another control.
+
+An open local question's card uses the conversation's Markdown body. Keep the list's excerpt until the exact saved message arrives. A body read failure and Retry belong to the text region; they do not disable Answer or remove its draft. Keep the body in the card's normal page flow, including when the existing Show the full message action is present.
