@@ -17,8 +17,8 @@ export type LayoutProblem =
   | { readonly kind: "type"; readonly type: "object" | "array" | "string" }
   | { readonly kind: "value"; readonly values: readonly string[] }
   | { readonly kind: "pattern"; readonly pattern: string }
-  | { readonly kind: "tooFewItems" | "tooManyNodes" | "tooDeep"; readonly limit: number }
-  | { readonly kind: "missingPart" | "duplicatePart"; readonly part: string }
+  | { readonly kind: "tooFewItems" | "tooManyItems" | "tooManyNodes" | "tooDeep"; readonly limit: number }
+  | { readonly kind: "missingPart" | "duplicatePart" | "firstPart"; readonly part: string }
   | { readonly kind: "container"; readonly container: string };
 /** A refused entry: `at` is its path in the file ("" for the whole document). */
 export type LayoutEntryRejection = { readonly reason: "entry"; readonly at: string; readonly problem: LayoutProblem };
@@ -51,15 +51,15 @@ export function refusedEntry(at: string, problem: LayoutProblem): LayoutEntryRej
   return { reason: "entry", at, problem };
 }
 
-/** A name copied out of the file is cut, so the notice that shows it stays bounded. */
-const named = (name: string) => name.length > 64 ? `${name.slice(0, 64)}…` : name;
+/** A key copied out of the file is cut, so the notice stays bounded, then quoted and escaped, so it reads as one key. */
+const quoted = (key: string) => JSON.stringify(key.length > 64 ? `${key.slice(0, 64)}…` : key);
 
 /** The first expected key that is missing, then the first key that does not belong. */
 function wrongKeys(value: Record<string, unknown>, keys: readonly string[], at: string): LayoutEntryRejection | undefined {
   const missing = keys.find(key => !Object.hasOwn(value, key));
   if (missing !== undefined) return refusedEntry(at, { kind: "missingProperty", property: missing });
   const extra = Object.keys(value).find(key => !keys.includes(key));
-  if (extra !== undefined) return refusedEntry(at, { kind: "extraProperty", property: named(extra) });
+  if (extra !== undefined) return refusedEntry(at, { kind: "extraProperty", property: quoted(extra) });
 }
 
 function wrongApp(node: Record<string, unknown>, at: string): LayoutEntryRejection | undefined {
@@ -70,7 +70,7 @@ function wrongApp(node: Record<string, unknown>, at: string): LayoutEntryRejecti
   if (!THREAD_ID.test(node.threadId)) return refusedEntry(`${at}.threadId`, { kind: "pattern", pattern: THREAD_ID.source });
   if (!object(node.params)) return refusedEntry(`${at}.params`, { kind: "type", type: "object" });
   const value = Object.entries(node.params).find(([, value]) => typeof value !== "string");
-  if (value) return refusedEntry(`${at}.params.${named(value[0])}`, { kind: "type", type: "string" });
+  if (value) return refusedEntry(`${at}.params[${quoted(value[0])}]`, { kind: "type", type: "string" });
   if (node.height !== "compact" && node.height !== "regular") return refusedEntry(`${at}.height`, { kind: "value", values: ["compact", "regular"] });
 }
 
@@ -91,7 +91,8 @@ export function validateLayout(value: unknown): Result {
       const here = `${at}[${index}]`;
       if (--remaining < 0) return refusedEntry(here, { kind: "tooManyNodes", limit: MAX_NODES });
       if (!object(node)) return refusedEntry(here, { kind: "type", type: "object" });
-      if (Object.hasOwn(node, "container") || Object.hasOwn(node, "children")) {
+      // `part` decides what an entry is; a container's keys on a part are extras of it.
+      if (!Object.hasOwn(node, "part") && (Object.hasOwn(node, "container") || Object.hasOwn(node, "children"))) {
         const keys = wrongKeys(node, ["container", "children"], here);
         if (keys) return keys;
         if (!containers.some(kind => kind === node.container)) return refusedEntry(`${here}.container`, { kind: "value", values: containers });
