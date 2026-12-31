@@ -20,7 +20,7 @@ import { customThemes } from "./custom-themes";
 import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
-import { batch, effect } from "@preact/signals-core";
+import { batch, computed, effect } from "@preact/signals-core";
 import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
 import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
@@ -60,8 +60,9 @@ async function main(): Promise<void> {
   }
   const bare = !standalone && !location.hash;
   const preferences = new Preferences(store, DESIGNS, browserLanguage());
-  document.documentElement.lang = preferences.value.value.lang;
-  await showAuthMode();
+  const language = computed(() => preferences.value.value.lang);
+  document.documentElement.lang = language.value;
+  await showAuthMode(language);
   const pair = standalone ? null : /^#pair=([a-f0-9]{64})$/.exec(location.hash);
   if (pair?.[1]) {
     history.replaceState(null, "", location.pathname);
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
   addEventListener("storage", event => { if (event.key === PREF_KEY || event.key === null) preferences.received(); });
   const prefs = preferences.value;
   effect(() => {
-    document.documentElement.lang = prefs.value.lang;
+    document.documentElement.lang = language.value;
   });
 
   const scheduler = browserScheduler;
@@ -117,7 +118,7 @@ async function main(): Promise<void> {
     () => owners.session.value?.data, intent => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner, intent); },
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });
-  effect(() => { if (bridgeOpen(data)) void showAuthMode(); });
+  effect(() => { if (bridgeOpen(data)) void showAuthMode(language); });
   const model = new AppModel({
     scheduler,
     data,

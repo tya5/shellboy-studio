@@ -4020,7 +4020,7 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   const { signOut } = await import("../../../app/team-session");
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   vi.stubGlobal("fetch", fetcher);
-  await showAuthMode();
+  await showAuthMode(model.lang);
   const signOutAction = vi.fn(() => signOut(() => {}));
   const page = draw(model, {}, { confirmed: teamOidc, signOut: signOutAction });
   act(() => page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
@@ -4028,7 +4028,7 @@ it("only offers team sign-out in the application panel while auth mode confirms 
     .find(button => [t("team.signOut"), t("team.retrySignOut")].includes(button.textContent ?? ""));
   expect(action()).toBeUndefined();
   fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true, team_oidc: true }) });
-  await act(async () => { await showAuthMode(); });
+  await act(async () => { await showAuthMode(model.lang); });
   const button = action()!;
   expect(button.disabled).toBe(false);
   fetcher.mockResolvedValue({ ok: false, status: 503 });
@@ -4036,7 +4036,7 @@ it("only offers team sign-out in the application panel while auth mode confirms 
   expect(fetcher).toHaveBeenLastCalledWith("/_team/sign-out", expect.objectContaining({ method: "POST" }));
   expect(action()?.disabled).toBe(false);
   fetcher.mockResolvedValue({ ok: false, status: 401 });
-  await act(async () => { await showAuthMode(); });
+  await act(async () => { await showAuthMode(model.lang); });
   expect(action()).toBeUndefined();
 });
 
