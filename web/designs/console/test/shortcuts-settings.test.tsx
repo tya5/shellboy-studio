@@ -29,7 +29,7 @@ it("looks up a pressed default without leaving Settings or toggling the sidebar"
     const row = (name: string) => [...root.querySelectorAll("dt")].find(term => term.textContent?.startsWith(name))?.parentElement;
     expect(row(t("view.apps"))?.textContent).toContain(t("shortcuts.unavailable"));
     const toggle = t("commands.nav");
-    const ready = domPublication(root, () => field.value === "Cmd/Ctrl+B" && !!row(toggle) && !row(t("view.apps")));
+    const ready = domPublication(root, () => field.value === "Ctrl+B" && !!row(toggle) && !row(t("view.apps")));
     try { act(() => { field.focus(); press(field, "b", { ctrlKey: true }); }); await ready.promise; } finally { ready.dispose(); }
     expect(prefs.value.navCollapsed).not.toBe(true);
     act(() => { press(field, "Escape"); });

@@ -23,9 +23,9 @@ export function ShortcutsSettings({ model, availability }: { model: AppModel; av
   const rows = (pressed?.matches ?? defaults).map(id => ({
     scope: commands[id].scope === "studio" ? "studio" : "conversation",
     row: {
-    family: "property", id, label: t(commands[id].name), value: { kind: "shortcut", key: commandHint(id)!,
-      icon: icons[id] ?? "settings.shortcuts", unavailable: id === "view.apps" ? availability?.apps === false
-        : id === "nav.toggle" ? availability?.sidebar === false : commands[id].scope !== "studio" && !model.selectedId.value },
+      family: "property", id, label: t(commands[id].name), value: { kind: "shortcut", key: commandHint(id)!,
+        icon: icons[id] ?? "settings.shortcuts", unavailable: id === "view.apps" ? availability?.apps === false
+          : id === "nav.toggle" ? availability?.sidebar === false : commands[id].scope !== "studio" && !model.selectedId.value },
     } satisfies PropertyRowSpec,
   }));
   return <div class="shortcuts-settings" tabIndex={-1}>
@@ -36,7 +36,7 @@ export function ShortcutsSettings({ model, availability }: { model: AppModel; av
           if (/^(Alt|AltGraph|Control|Meta|Shift|Dead|Process|Unidentified)$/.test(event.key)) return;
           event.preventDefault();
           const matches = defaults.filter(id => matchesCommandBinding(commands[id].binding!, event));
-          const key = matches.length ? commandHint(matches[0]!)! : [event.ctrlKey && "Ctrl", event.metaKey && "Cmd", event.altKey && "Alt", event.shiftKey && "Shift", event.key === " " ? "Space" : event.key].filter(Boolean).join("+");
+          const key = [event.ctrlKey && "Ctrl", event.metaKey && "Cmd", event.altKey && "Alt", event.shiftKey && "Shift", event.key === " " ? "Space" : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : /^Digit[0-9]$/.test(event.code) ? event.code.slice(5) : event.key.length === 1 ? event.key.toUpperCase() : event.key].filter(Boolean).join("+");
           setPressed({ key, matches });
           if (event.key === "Escape") event.currentTarget.closest<HTMLElement>(".shortcuts-settings")?.focus();
         }} />
