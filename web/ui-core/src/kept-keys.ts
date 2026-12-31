@@ -34,8 +34,10 @@ export function parseKeptKeys(source: string) {
       const binding = commands[command].binding;
       if (field === "without" && (!binding || scope !== (commands[command].scope === "studio" ? "everywhere" : "conversation"))) { report("not_a_default"); continue; }
       const duplicate = rows.find(other => other.ref.field === field && other.command === command && other.scope === scope);
-      if (duplicate) diagnostics.push({ ...ref, reason: "duplicate_row", other: duplicate.ref });
-      else rows.push({ command, scope, keys: field === "bindings" ? keys as string[] : undefined, ref });
+      if (duplicate) {
+        diagnostics.push({ ...duplicate.ref, reason: "duplicate_row", other: ref });
+        diagnostics.push({ ...ref, reason: "duplicate_row", other: duplicate.ref });
+      } else rows.push({ command, scope, keys: field === "bindings" ? keys as string[] : undefined, ref });
     }
   }
   const effective = rows.flatMap(row => row.keys ? [{ ...row, keys: row.keys, owner: row.ref as RowRef | CommandId, ref: row.ref as RowRef | undefined }] : []);
