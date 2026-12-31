@@ -32,7 +32,7 @@ import { useThreadRows } from "./thread-rows";
 import { OwnerThreadList, useChildReads, type OwnerListValue } from "./OwnerThreadList";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
-import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, commands, commandHint, invokeCommand, keyboardCommand, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, commands, commandHint, invokeCommand, dispatchKeyboardCommand, type AppModel, type DesignContext, type ViewName } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -203,8 +203,7 @@ function AppSurface({ context }: { context: DesignContext }) {
       if (target?.closest('input,textarea,select,[role="textbox"]')
         || (target instanceof HTMLElement && target.isContentEditable)) return;
       const conversation = model.route.peek().view === "conversation" && !!model.binding.peek()?.handle;
-      const id = keyboardCommand(e, conversation ? "conversation" : "studio");
-      if (id && invokeCommand(id, {
+      if (dispatchKeyboardCommand(e, conversation ? "conversation" : "studio", {
         showView: view => model.showView(view),
         toggleNav: (document.querySelector(".app")?.clientWidth ?? 0) >= 900 ? toggleNav : undefined,
         togglePanel,

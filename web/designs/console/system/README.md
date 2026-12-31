@@ -266,3 +266,5 @@ outlined buttons: `stage` strip, quiet idle faces with `line-strong` edges, and
 token (28–40 px); `size-touch` is the minimum with coarse input. The fixed
 112–200 px tab width bounds do not follow spacing overrides. `PanelTabs` is
 unchanged and remains the inspector switcher.
+
+Add Studio page commands to the [command catalogue](../../../ui-core/src/commands.ts); keep widget-local keys in their owning component.

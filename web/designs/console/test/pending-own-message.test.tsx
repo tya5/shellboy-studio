@@ -446,7 +446,7 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    expect(row('earlier-answer')).toBeNull();
    expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
    const newerButton = [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find(button => button.getAttribute('aria-label') === f.model.t.peek()('convo.newer'));
+    .find(button => button.getAttribute('aria-label') === "Jump to the newest message");
    expect(newerButton).toBeDefined();
    await act(async () => { newerButton!.click(); });
   } else {
