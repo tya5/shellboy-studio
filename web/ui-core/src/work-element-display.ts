@@ -1,11 +1,12 @@
 import type { MessageKey } from "./i18n";
 import { statusOfShell, type ShellStatusKey } from "./status";
 import { CANONICAL_CASES, workDisplayMetadata, type NormalizedSavedItem, type WorkDisplayMetadata, type CanonicalCase, type ProjectedSavedItem } from "./conversation-items";
-export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]>;
+export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]> | "work.terminal";
 type WorkLabelKey = Extract<MessageKey, `work.${string}`>;
 // Strings are verbatim owner content; keys name Studio-issued wording.
-type WorkLabelPart = string | { readonly key: WorkLabelKey };
-const word = (key: WorkLabelKey): WorkLabelPart => Object.freeze({ key });
+type WorkContentKey = WorkLabelKey | "output.shellSummary";
+type WorkLabelPart = string | { readonly key: WorkContentKey };
+const word = (key: WorkContentKey): WorkLabelPart => Object.freeze({ key });
 
 export interface WorkElementDisplay {
   readonly iconRole: WorkTypeIconRole;
@@ -55,7 +56,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
   if (facts.createdAt) context.push({ name: "created_at", value: facts.createdAt });
   let parts: WorkLabelPart[], label: WorkLabelKey;
   let replyRecoveryThreadId: string | undefined;
-  const iconRole: WorkTypeIconRole = c.iconRole;
+  let iconRole: WorkTypeIconRole = c.iconRole;
   let state: WorkElementDisplay["state"] = facts.publicState ? { source: "wire", value: facts.publicState } : null, detail: WorkElementDisplay["detailPolicy"] = "unavailable";
   switch (c.displayPolicy) {
     case "associated-tool": {
@@ -91,6 +92,10 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       } else {
         parts = [name ?? (source.kind === "tool" && source.compressed ? word("work.compressedExecutionContentMissing") : word("work.executionContentMissing"))];
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
+      }
+      if (name === "shell" && !shells.length) {
+        iconRole = "work.terminal";
+        parts = [word("output.shellSummary")];
       }
       break;
     }
