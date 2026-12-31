@@ -176,6 +176,8 @@ export interface AppModelOptions {
   offsetMinutes?: () => number;
   /** Writes the route to wherever the location lives (the fragment in a browser). */
   onNavigate?: (hash: string, route: Route, mode: "push" | "replace") => void;
+  /** Goes to the Studio screen before this one; false when there is none. */
+  back?: () => boolean;
   arrangementRecord?: ArrangementRecord;
   home?: HomeClient;
   keys?: KeysClient;
@@ -502,6 +504,7 @@ export class AppModel {
   }
   private readonly nowMs: () => number;
   private readonly onNavigate: AppModelOptions["onNavigate"];
+  private readonly back: AppModelOptions["back"];
   private readonly arrangementRecord: AppModelOptions["arrangementRecord"];
   private arrangementDirectory?: string;
   private listHandle: Handle | undefined;
@@ -626,6 +629,7 @@ export class AppModel {
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = options.onNavigate;
+    this.back = options.back;
     this.arrangementRecord = options.arrangementRecord;
     this.insights = new Insights(this.ops, {
       observeUsageTransport: notify => this.data.observePageTransport(notify),
@@ -1287,7 +1291,10 @@ export class AppModel {
     this.onNavigate?.(formatRoute(route), route, "replace");
   }
 
-  conversationTabAct(act: ArrangementAct): boolean {
+  /** Back from an App's page on the phone: the screen before it, or the list of all Apps when nothing is before it. */
+  leaveApp(): void { if (!this.back?.()) this.navigate({ view: "apps" }, "replace"); }
+
+  conversationTabAct(act: ArrangementAct, mode: "push" | "replace" = "push"): boolean {
     const split = act.kind === "right" || act.kind === "below";
     const size = this.conversationSize.peek();
     if (this.route.peek().view !== "conversation" ||
@@ -1309,7 +1316,7 @@ export class AppModel {
       if (selected === id && !this.route.peek().appName) return;
       const route = documentRoute(selected);
       this.tryRoute(route);
-      this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : "push");
+      this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : mode);
     });
     return true;
   }

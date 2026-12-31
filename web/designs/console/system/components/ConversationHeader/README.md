@@ -5,11 +5,11 @@
 - **Why:** The header reuses the row menu for its actions rather than introducing another menu interaction.
 - **Source:** [Studio #66](https://github.com/tya5/shellboy-studio/issues/66); [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
-Conversation title, owner status, and desktop actions. Design system v2 header: the status follows the title with the title group's `space-4` gap plus its `space-8` start margin, and every trailing action is a ghost icon button (`size-control` for standard header icons; overflow uses shared row-action geometry on desktop) `space-8` apart; the desktop ShellToggle stays in ShellFooter. The header does not own per-message actions. On phones the panel sheet toggle precedes the existing Thread overflow; neither replaces the list opener. Uses the existing row menu (WAI-ARIA APG menu button, Studio row actions) rather than a second menu implementation. Model and context controls belong in Composer, not here.
+Conversation title, owner status, and desktop actions. Design system v2 header: the status follows the title with the title group's `space-4` gap plus its `space-8` start margin, and every trailing action is a ghost icon button (`size-control` for standard header icons; overflow uses shared row-action geometry on desktop) `space-8` apart; the desktop ShellToggle stays in ShellFooter. The header does not own per-message actions. On phones the panel sheet toggle precedes the existing Thread overflow; neither replaces the list opener. An App's page on a phone has Back in the list opener's place, no title and no status, because the App brings its own heading (Studio #734); its overflow holds the App's tab menu. Uses the existing row menu (WAI-ARIA APG menu button, Studio row actions) rather than a second menu implementation. Model and context controls belong in Composer, not here.
 
 Only the phone Conversation header overflow overrides the shared row-action size and hit-inset tokens. It reserves a 44 × 44 CSS px layout slot (`size-touch`) with a small hit inset for the rounded corners, rather than keeping a compact button and extending only its hit region. Desktop overflow and row actions elsewhere keep their shared geometry.
 
-The title slot is the conversation route's page heading: the shell's only `h1` (Studio 559), with the header's own type, not a second, hidden heading. The title is one line at every width: the title slot (`conversation-header-name`) is nowrap and ellipsized like the folder, and the header stays one row tall. When space runs out the folder shrinks before the title; the status lane and actions keep their reserved space. The title never wraps to a second line. The full text is offered through the shared truncation Tooltip ([Studio #541](https://github.com/tya5/shellboy-studio/issues/541)).
+The title slot is the conversation route's page heading: the shell's only `h1` (Studio 559; the phone's App page has none), with the header's own type, not a second, hidden heading. The title is one line at every width: the title slot (`conversation-header-name`) is nowrap and ellipsized like the folder, and the header stays one row tall. When space runs out the folder shrinks before the title; the status lane and actions keep their reserved space. The title never wraps to a second line. The full text is offered through the shared truncation Tooltip ([Studio #541](https://github.com/tya5/shellboy-studio/issues/541)).
 
 Styles: style.css in this directory.
 
@@ -25,6 +25,10 @@ On phones, Settings alone stays a direct gear in the overflow slot. If there is 
 
 Closing the Conversation document strip to one tab can focus this heading
 programmatically. It is not an added Tab stop (#696).
+
+On a phone, `menuError` draws the overflow in `bad` while the shown App has errors, as the grid on its desktop tab; the
+caller puts their count in `label`. It changes no size. A phone's Thread header lists the open documents first in its
+overflow when there is more than one.
 
 The local Conversation places its page-wide return-to-one-column command first
 in the header menu while multiple panes exist, including when folded on desktop. The command is not offered on the phone. Thread

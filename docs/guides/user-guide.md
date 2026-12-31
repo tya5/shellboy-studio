@@ -149,10 +149,11 @@ there is room. Choose **Return to one column** in the header menu to keep all
 tabs in one strip.
 On desktop, drag a tab with a mouse or pen to a gap in a strip, onto another
 Conversation to add it at the end, or to the right or lower edge to split
-when there is room. Press Escape to cancel. In **Open Conversation tabs**,
-a tab's row menu offers **Move left**, **Move right**, and **Move to the next
-pane** where available. These commands follow the visible strips, including
-folded tabs. On touch, use the menu rather than dragging.
+when there is room. Press Escape to cancel. In **Open tabs**, a tab's
+row menu offers **Move left**, **Move right**, and **Move to the next pane**
+where available. These commands follow the visible strips, including folded
+tabs. On touch, use the menu rather than dragging. On a phone, **Open tabs** is
+in the header menu; its rows open and close tabs and do not move them.
 
 When you return to a conversation, with or without tabs, it opens where you
 were reading, or at the nearest message that is still there. If neither can
@@ -539,7 +540,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 タブの有無にかかわらず、会話に戻ると前に読んでいた位置が表示されます。その位置のメッセージが残っていない場合は、最も近い位置に残っているメッセージが表示されます。どちらも見つからない場合は、最新のメッセージが表示されます。
 
 タブにフォーカスして左右矢印、Home、End で移動し、Delete で閉じます。
-タッチ操作では **開いている会話の一覧** の各行メニューから **タブを閉じる** を選びます。
+タッチ操作では **開いている一覧** の各行メニューから **タブを閉じる** を選びます。スマートフォンでは、この一覧をヘッダーのメニューから開きます。タブの移動とペインの分割はデスクトップだけの操作です。
 閉じても下書きや実行中の作業は残ります。会話を開けなかった場合は、その会話の **再試行** を選びます。
 
 #### 右パネル

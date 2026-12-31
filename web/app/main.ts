@@ -3,7 +3,7 @@ import { createKeysClient } from "./keys-client";
 import { createHomeClient } from "./home-client";
 import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
-import { routeEntryState } from "../ui-core/src/route";
+import { HistoryEntries } from "./history-entries";
 import { EnrolledAnswers } from "../data/src/enrolled-answers";
 import { ENROLLED_TREE, ENROLLED_TREE_HEADER, enrolledTreeHeader } from "../data/src/enrolled-tree-wire";
 import type { EnrolledRequest } from "../data/src/enrolled-transport";
@@ -120,6 +120,7 @@ async function main(): Promise<void> {
     owners.request, endpoint => { for (const deny of denials) deny(endpoint); },
     () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""), { copy, denied: () => owners.signInNeeded.value });
   effect(() => { if (bridgeOpen(data)) void showAuthMode(language); });
+  const entries = new HistoryEntries(history, hash => location.replace(hash));
   const model = new AppModel({
     scheduler,
     data,
@@ -132,16 +133,19 @@ async function main(): Promise<void> {
     arrangementRecord: new ArrangementRecord(() => sessionStorage),
     onNavigate: (hash, route, mode) => {
       if (model.homeSelection) model.homeSelection.starting.value = false;
-      const current = parseRoute(location.hash, history.state);
-      if (location.hash !== hash || current.endpoint !== route.endpoint) history[mode === "replace" ? "replaceState" : "pushState"](routeEntryState(route), "", hash);
+      const current = parseRoute(location.hash, entries.state);
+      if (location.hash !== hash || current.endpoint !== route.endpoint) entries.write(route, hash, mode);
     },
+    back: () => entries.back(),
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   if (!standalone) {
     const home = model.homeSelection;
+    entries.arrive(true);
     const applyLocation = () => batch(() => {
+      entries.arrive();
       if (home) home.starting.value = false;
-      const route = parseRoute(location.hash, history.state);
+      const route = parseRoute(location.hash, entries.state);
       if (!home && route.view === "home") model.navigate({ view: "conversation" }, "replace");
       else model.applyRoute(route);
     });
@@ -152,7 +156,7 @@ async function main(): Promise<void> {
     if (owners) followEnrolledOwner(data, owners, endpoint => {
       const open = model.route.peek();
       if (open.view !== "enrolled" || open.endpoint !== endpoint) return;
-      history.replaceState(null, "", location.href);
+      entries.write({ view: "enrolled", threadId: open.threadId }, location.hash, "replace");
       applyLocation();
     });
     addEventListener("hashchange", applyLocation);
