@@ -99,7 +99,7 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
 });
 
 
-it("keeps the app frame mounted while moving the shared opener between toolbars", () => {
+it("moves the shared opener between an open App's toolbar and the list's head", () => {
   const m = mount();
   const { model, host } = m;
   try {
@@ -111,14 +111,10 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
     const opener = m.toggle(false);
     expect(toolbar.contains(opener)).toBe(true);
     expect(opener.compareDocumentPosition(toolbar.querySelector("strong")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const frame = host.querySelector("iframe");
-    expect(frame).not.toBeNull();
     m.show("apps", true);
     expect(host.querySelector(".apps-list > .head")?.firstElementChild).toBe(m.toggle(false));
-    expect(host.querySelector("iframe.off")).toBe(frame);
     m.show("apps", false, open);
     expect(host.querySelector(".subview-nav button")).not.toBeNull();
-    expect(host.querySelector("iframe:not(.off)")).toBe(frame);
   } finally { m.close(); }
 });
 

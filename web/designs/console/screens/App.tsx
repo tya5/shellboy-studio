@@ -55,6 +55,7 @@ import { PanelToggle, useConversationPanel } from "./ConversationSurfaceView";
 import { Inbox } from "./Inbox";
 import { Analytics } from "./Analytics";
 import { AppsHost } from "./Apps";
+import { AppFrames, AppPlaceContext, type AppPlace } from "./AppFrames";
 import { Branches } from "./Branches";
 import { Settings } from "./Settings";
 import { Setup } from "./Setup";
@@ -477,9 +478,11 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
     rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
   const listFailure = model.threadDelete.failure.value;
+  const appPlace = useSignal<AppPlace | undefined>(undefined);
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
     <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
+    <AppPlaceContext.Provider value={appPlace}>
     <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
@@ -510,7 +513,6 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={title}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
-          {/* The Apps keep their one place under it: a moved or unmounted frame loses its page (Studio #740). */}
           <AppsHost context={context} covered={conn === "authNeeded"} />
           {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
@@ -525,7 +527,9 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           <MoreMenu label={t("nav.more")} items={moreItems} />
         </nav>
       </main>
+      <AppFrames context={context} />
     </AppFrame>
+    </AppPlaceContext.Provider>
     </SectionLayoutContext.Provider>
   </ConnectionStatus.Provider>;
 }
