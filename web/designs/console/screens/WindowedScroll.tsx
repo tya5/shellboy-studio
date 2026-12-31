@@ -345,10 +345,13 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     frame.current?.();
     frame.current = undefined;
   };
-  // Navigation retires this binding. Invalidate scroll work even without ResizeObserver.
+  // Navigation retires this binding. Invalidate scroll work even without ResizeObserver. The held pointers and the
+  // waiting reveal belong to this reader: they are dropped with it, so the next reader follows from its first pass.
   useLayoutEffect(() => () => {
     latest.current = undefined;
     active.current = undefined;
+    held.current.clear();
+    waited.current = undefined;
     cancelFrame();
     writer.current.cancel();
     planner.release();
@@ -388,8 +391,9 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     // Every way a press can end releases it, so the wait can never stay held.
     const release = (event: Event) => {
       if (event.type === "blur") {
-        // Only the window losing focus ends a press; an element's blur inside the page (a node) does not.
-        if ((event.target as Partial<Node> | null)?.nodeType !== undefined) return;
+        // Only the window's own blur ends a press (its target is the window this listens on); an element's blur
+        // inside the page, which reaches this capture listener too, does not.
+        if (event.target !== event.currentTarget) return;
         held.current.clear();
       } else if (!held.current.delete((event as PointerEvent).pointerId)) return;
       const pending = waited.current;
@@ -399,7 +403,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     };
     const ends = ["pointerup", "pointercancel", "lostpointercapture", "blur"] as const;
     for (const type of ends) view.addEventListener(type, release, true);
-    return () => { for (const type of ends) view.removeEventListener(type, release, true); held.current.clear(); };
+    return () => { for (const type of ends) view.removeEventListener(type, release, true); };
   }, []);
   useLayoutEffect(() => {
     // A rendered generation already has its own sync; do not drain old RO work.

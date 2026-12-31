@@ -34,7 +34,9 @@ the state the person left; pointer cancel, lost capture and the window losing
 focus are releases too, so the wait can never stay held. A reveal asked during
 the hold waits with the pass (the latest one) and is applied at the release
 through the same priority if its row is still in History; otherwise the
-ordinary pass runs. No timer and nothing on
+ordinary pass runs. Both belong to the reader shown in the scrollport: when it
+is retired (Thread switch, reader replaced, unmount) they are dropped and
+nothing runs, so the next reader follows from its first pass. No timer and nothing on
 the screen (Studio issue 752).
 
 The selected Thread, not the live owner session, owns the mounted window.
