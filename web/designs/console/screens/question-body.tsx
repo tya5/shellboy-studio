@@ -50,7 +50,7 @@ export function QuestionBody({ model, excerpt, id, threadId, read, active = true
     {body?.text ? <ConversationFileFeedback model={model} scope={scope}><ConversationFileLinks model={model} scope={scope} node={body}>
       <Markdown text={body.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
     </ConversationFileLinks></ConversationFileFeedback> : excerpt}
-    {failed ? <Notice tone="bad" actions={read.canRead && !body?.bounded && <Button variant="retry" state={state} onClick={() => read.read(false)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
+    {failed ? <Notice tone="bad" actions={read.canRead && <Button variant="retry" state={state} onClick={() => read.read(true)}>{t("action.retry")}</Button>}>{t("work.textUnavailable")}</Notice>
       : body?.continuation !== undefined ? <Button variant="ghost" state={state} onClick={() => read.read(true)}>{t("convo.fullMessage")}</Button> : null}
   </>;
 }

@@ -7,7 +7,6 @@ import type { Translate } from "./i18n";
 
 export interface BodyState {
   cwd?: string;
-  bounded?: true;
   text: string | undefined;
   loading: boolean;
   error: string | undefined;
@@ -31,7 +30,8 @@ export class RetainedBodies {
   touch(key: string) { this.entries.touch(key); }
   set(key: string, body: BodyState | undefined, strict?: boolean): boolean {
     if (!body) { this.entries.delete(key); return true; }
-    const bytes = 64 + retainedStringBytes(key) + [body.text, body.cwd, body.bounded ? undefined : body.error, body.continuation].reduce((n, s) => n + (s === undefined ? 0 : retainedStringBytes(s)), 0);
+    // The fixed entry charge includes loading, failure and manual-read status.
+    const bytes = 64 + retainedStringBytes(key) + [body.text, body.cwd, body.continuation].reduce((n, s) => n + (s === undefined ? 0 : retainedStringBytes(s)), 0);
     return this.entries.set(key, body, bytes, strict);
   }
   pin(key: string) { return this.entries.pin(key); }
@@ -68,7 +68,7 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
   const key = HistoryBodies.key(nodeId, identity), store = bodies.store;
   const cached = store.peek(key);
   if (!bodies.active || lifetime?.cancelled || !current({ manualAuthorized: manual })) return;
-  if (cached?.bounded || cached?.text !== undefined && !cached.loading && !cached.error && cached.continuation === undefined) {
+  if (!cached?.loading && (cached?.error ? !manual : cached?.text !== undefined && cached.continuation === undefined)) {
     store.touch(key);
     return;
   }
@@ -107,9 +107,7 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
   run.cancel.add(finish);
   run.promise = Promise.resolve().then(async () => {
     const live = () => !run.cancel.cancelled && [...run.interests].some(interest => interest.current());
-    const fail = (error: string, bounded?: true) => {
-      store.set(key, { text: undefined, ...prefix, loading: false, error, bounded });
-    };
+    const fail = (error: string) => store.set(key, { text: undefined, ...prefix, loading: false, error });
     while (live()) {
       const cursor = prefix?.continuation;
       const out = await operations.historyGet(context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: run.cancel });
@@ -126,7 +124,7 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
         prefix = next;
         return true;
       });
-      if (!accepted) { fail(translate()("work.textUnavailable"), true); return; }
+      if (!accepted) { fail(translate()("work.textUnavailable")); return; }
       if (!more) return;
     }
   }).finally(finish);

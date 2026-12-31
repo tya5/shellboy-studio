@@ -44,25 +44,37 @@ it("cancels the shared read when the last interested view closes", async () => {
   } finally { first.dispose(); second.dispose(); model.dispose(); data.stop(); }
 });
 
-it("settles an over-budget continuation without charging more bytes or discarding the prefix", async () => {
+it("preserves the prefix and its charge on failure, then completes on Retry after a budget increase", async () => {
   const { model, t, data } = await fixtureModel({ ownerResponds: call => call.command !== "history.read" });
   const budget = new RetainedBudget();
   const bodies = new HistoryBodies(new RetainedBodies(budget));
   const id = "bounded-body";
   const unpin = bodies.pin(HistoryBodies.key(id));
   try {
-    const read = async (manual: boolean, result: { text: string; next_cursor?: string }) => {
-      const pending = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+    const read = async (manual: boolean, cursor: string | undefined, respond: (id: number) => void) => {
+      const pending = t.request("history.read", call => {
+        const target = call.args as { node_id?: string; cursor?: string };
+        return target.node_id === id && target.cursor === cursor;
+      });
       const body = readHistoryBody(data.operations, data.threadContext("lead"), bodies, { nodeId: id, ordinal: undefined },
         () => model.t.peek(), { current: () => true, manual, onePage: true });
-      t.okRaw((await pending).id, { node_id: id, kind: "user", ...result });
+      respond((await pending).id);
       await body;
     };
-    await read(false, { text: "Visible prefix", next_cursor: "next" });
+    const page = (text: string, next_cursor?: string) => (request: number) =>
+      t.okRaw(request, { node_id: id, kind: "user", text, next_cursor });
+    await read(false, undefined, page("Visible prefix", "next"));
     const charged = budget.usage.peek().pinned;
     budget.setLimit(charged);
-    await read(true, { text: "x".repeat(4096) });
+    await read(true, "next", request => t.ownerError(request, "io_failed", "Could not read message"));
+    expect(bodies.get(id)).toMatchObject({ text: "Visible prefix", error: expect.any(String), loading: false });
+    expect(budget.usage.peek().pinned).toBe(charged);
+    const rest = "x".repeat(4096);
+    await read(true, "next", page(rest));
     expect(bodies.get(id)).toMatchObject({ text: "Visible prefix", error: model.t.peek()("work.textUnavailable"), loading: false });
     expect(budget.usage.peek().pinned).toBe(charged);
+    budget.setLimit(charged + 8192);
+    await read(true, "next", page(rest));
+    expect(bodies.get(id)).toMatchObject({ text: "Visible prefix" + rest, error: undefined, loading: false, continuation: undefined });
   } finally { unpin(); bodies.dispose(); model.dispose(); data.stop(); }
 });
