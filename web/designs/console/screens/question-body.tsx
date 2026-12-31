@@ -27,7 +27,7 @@ export function useQuestionBody(model: AppModel | undefined, id?: string, thread
     return () => bodies?.dispose();
   }, [bodies]);
   const body = id ? bodies?.get(id) : undefined;
-  return { bodies, canRead, ready: !canRead || settled === bodies || !!body && !body.loading, read };
+  return { bodies, canRead, ready: !canRead || settled === bodies || body?.text !== undefined || !!body && !body.loading, read };
 }
 
 type Read = ReturnType<typeof useQuestionBody>;

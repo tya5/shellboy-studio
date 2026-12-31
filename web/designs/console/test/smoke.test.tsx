@@ -1,3 +1,4 @@
+import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
 import { WatchClock, watchBaseline } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
@@ -3536,6 +3537,45 @@ it("opens a saved CLI question with its own relative file link", async () => {
   } finally { model.dispose(); data.stop(); }
 });
 
+it("shows the first page of a shared question while the next answer is held", async () => {
+  const pending = fixturePendingAdapter([
+    { id: "old-question", threadId: "lead", question: "Old question", askedAt: "2026-01-01T00:00:00Z" },
+    { id: "shared-question", threadId: "lead", question: "Shared question excerpt", askedAt: "2026-01-01T00:00:00Z" },
+  ]);
+  const { model, t, data } = await fixtureModel({ route: "inbox", pending, ownerResponds: call => call.command !== "history.read" });
+  const reader = new HistoryBodies(model.retainedBodies);
+  const request = (id: string, cursor?: string) => t.request("history.read", call => {
+    const args = call.args as { node_id?: string; cursor?: string };
+    return args.node_id === id && args.cursor === cursor;
+  });
+  try {
+    const old = request("old-question");
+    const page = draw(model);
+    const shown = () => page.querySelector(".qdetail .question-card-text");
+    const oldShown = domPublication(page, () => shown()?.querySelector("p")?.textContent === "Old saved question");
+    try {
+      await act(async () => { t.okRaw((await old).id, { node_id: "old-question", kind: "user", text: "Old saved question" }); });
+      await oldShown.promise;
+    } finally { oldShown.dispose(); }
+    const id = "shared-question";
+    const first = request(id);
+    const reading = readHistoryBody(data.operations, data.threadContext("lead"), reader, { nodeId: id, ordinal: undefined },
+      () => model.t.peek(), { current: () => true, manual: false });
+    const initial = await first;
+    act(() => [...page.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent?.includes("Shared question excerpt"))!.click());
+    const next = request(id, "held-next");
+    const prefix = domPublication(page, () => shown()?.querySelector("p")?.textContent === "First saved page");
+    try {
+      await act(async () => { t.okRaw(initial.id, { node_id: id, kind: "user", text: "First saved page", next_cursor: "held-next" }); });
+      const held = await next;
+      await prefix.promise;
+      expect(shown()?.textContent).not.toContain("Second saved page");
+      await act(async () => { t.okRaw(held.id, { node_id: id, kind: "user", text: "\n\nSecond saved page" }); await reading; });
+      expect(shown()?.textContent).toContain("Second saved page");
+    } finally { prefix.dispose(); }
+  } finally { reader.dispose(); model.dispose(); data.stop(); }
+});
+
 it("continues a cut question only through Show the full message", async () => {
   const id = "long-question";
   const pending = fixturePendingAdapter([{ id, threadId: "lead", question: "Long question", askedAt: "2026-01-01T00:00:00Z" }]);
@@ -3549,6 +3589,10 @@ it("continues a cut question only through Show the full message", async () => {
       await act(async () => { t.okRaw((await first).id, { node_id: id, kind: "user", text: "Long question", next_cursor: "next-page" }); });
       await cut.promise;
     } finally { cut.dispose(); }
+    expect(t.calls("history.read").some(call => {
+      const args = call.args as { node_id?: string; cursor?: string };
+      return args.node_id === id && args.cursor !== undefined;
+    })).toBe(false);
     const next = t.request("history.read", call => (call.args as { node_id?: string; cursor?: string }).node_id === id && (call.args as { cursor?: string }).cursor === "next-page");
     act(() => showAll()!.click());
     const complete = domPublication(page, () => page.querySelector(".question-card-text a")?.textContent === "details" && !showAll());

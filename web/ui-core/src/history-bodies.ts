@@ -28,11 +28,11 @@ export class RetainedBodies {
   get(key: string) { return this.entries.get(key); }
   peek(key: string) { return this.entries.peek(key); }
   touch(key: string) { this.entries.touch(key); }
-  set(key: string, body: BodyState | undefined, strict?: boolean): boolean {
+  set(key: string, body: BodyState | undefined): boolean {
     if (!body) { this.entries.delete(key); return true; }
     // The fixed entry charge includes loading, failure and manual-read status.
     const bytes = 64 + retainedStringBytes(key) + [body.text, body.cwd, body.continuation].reduce((n, s) => n + (s === undefined ? 0 : retainedStringBytes(s)), 0);
-    return this.entries.set(key, body, bytes, strict);
+    return this.entries.set(key, body, bytes, true);
   }
   pin(key: string) { return this.entries.pin(key); }
   clear() { batch(() => { for (const read of this.reads.values()) read.cancel.cancel(); this.entries.clear(); }); }
@@ -120,7 +120,7 @@ export async function readHistoryBody(operations: ShellboyData["operations"], co
       const next = { text: (prefix?.text ?? "") + out.value.text, cwd: out.value.cwd ?? prefix?.cwd, continuation, loading: false, error: undefined };
       const more = continuation !== undefined && (run.manualAuthorized || [...run.interests].some(interest => !interest.onePage && interest.current()));
       const accepted = batch(() => {
-        if (!store.set(key, more ? loadingState(next) : next, true)) return false;
+        if (!store.set(key, more ? loadingState(next) : next)) return false;
         prefix = next;
         return true;
       });
