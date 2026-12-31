@@ -3626,31 +3626,51 @@ it("shows the first page of a shared question while the next answer is held", as
   } finally { reader.dispose(); model.dispose(); data.stop(); }
 });
 
-it("continues a cut question only through Show the full message", async () => {
+it("continues a cut question on demand and preserves the saved prefix until Retry succeeds", async () => {
   const id = "long-question";
   const pending = fixturePendingAdapter([{ id, threadId: "lead", question: "Long question", askedAt: "2026-01-01T00:00:00Z" }]);
   const { model, t, data } = await fixtureModel({ route: "inbox", pending, ownerResponds: call => call.command !== "history.read" });
   try {
     const first = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
     const page = draw(model);
-    const showAll = () => [...page.querySelectorAll<HTMLButtonElement>(".qdetail button")].find(button => button.textContent === model.t.value("convo.fullMessage"));
+    const body = () => page.querySelector(".qdetail .question-card-text");
+    const cardButton = (label: string) => [...page.querySelectorAll<HTMLButtonElement>(".qdetail button")].find(button => button.textContent === label);
+    const showAll = () => cardButton(model.t.value("convo.fullMessage"));
+    const retry = () => cardButton(model.t.value("action.retry"));
     const cut = domPublication(page, () => !!showAll());
     try {
-      await act(async () => { t.okRaw((await first).id, { node_id: id, kind: "user", text: "Long question", next_cursor: "next-page" }); });
+      await act(async () => { t.okRaw((await first).id, { node_id: id, kind: "user", text: "Long saved question", next_cursor: "next-page" }); });
       await cut.promise;
     } finally { cut.dispose(); }
     expect(t.calls("history.read").some(call => {
       const args = call.args as { node_id?: string; cursor?: string };
       return args.node_id === id && args.cursor !== undefined;
     })).toBe(false);
-    const next = t.request("history.read", call => (call.args as { node_id?: string; cursor?: string }).node_id === id && (call.args as { cursor?: string }).cursor === "next-page");
-    act(() => showAll()!.click());
-    const complete = domPublication(page, () => page.querySelector(".question-card-text a")?.textContent === "details" && !showAll());
+    const continuation = () => t.request("history.read", call => {
+      const args = call.args as { node_id?: string; cursor?: string };
+      return args.node_id === id && args.cursor === "next-page";
+    });
+    const next = continuation();
+    const rest = "\n\nRead [details](https://example.test/details).";
+    const refused = domPublication(page, () => !!retry() && !!page.querySelector(".qdetail")?.textContent?.includes(model.t.value("work.textUnavailable")));
     try {
-      await act(async () => { t.okRaw((await next).id, { node_id: id, kind: "user", text: "\n\nRead [details](https://example.test/details)." }); });
+      act(() => { data.retainedBudget.setLimit(0); showAll()!.click(); });
+      await act(async () => { t.okRaw((await next).id, { node_id: id, kind: "user", text: rest }); });
+      await refused.promise;
+    } finally { refused.dispose(); }
+    expect(body()?.querySelector("p")?.textContent).toBe("Long saved question");
+    expect(body()?.querySelector("a")).toBeNull();
+    act(() => { data.retainedBudget.setLimit(64 * 1024 * 1024); });
+    const nextAfterRetry = continuation();
+    const complete = domPublication(page, () => body()?.querySelector('a[href="https://example.test/details"]')?.textContent === "details" && !retry() && !showAll());
+    try {
+      act(() => retry()!.click());
+      const request = await nextAfterRetry;
+      expect(request.id).not.toBe((await next).id);
+      await act(async () => { t.okRaw(request.id, { node_id: id, kind: "user", text: rest }); });
       await complete.promise;
     } finally { complete.dispose(); }
-    expect(page.querySelector(".question-card-text p")?.textContent).toBe("Long question");
+    expect([...body()!.querySelectorAll("p")].map(paragraph => paragraph.textContent)).toEqual(["Long saved question", "Read details."]);
   } finally { model.dispose(); data.stop(); }
 });
 
