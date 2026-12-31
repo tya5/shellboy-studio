@@ -1181,7 +1181,12 @@ describe("Frame", () => {
       press();
       expect(settings.getAttribute("aria-expanded")).toBe("false");
       expect(document.activeElement).toBe(settings);
-      input.focus();
+      act(() => {
+        input.focus();
+        input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        settings.focus();
+        input.focus();
+      });
       press();
       expect(document.activeElement).toBe(history());
       expect(input.value).toBe("下書き");
