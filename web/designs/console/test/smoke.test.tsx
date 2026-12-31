@@ -3509,6 +3509,30 @@ it("keeps the draft and focus when a question body arrives, and answers after a 
   } finally { model.dispose(); data.stop(); }
 });
 
+it("continues a cut question only through Show the full message", async () => {
+  const id = "long-question";
+  const pending = fixturePendingAdapter([{ id, threadId: "lead", question: "Long question", askedAt: "2026-01-01T00:00:00Z" }]);
+  const { model, t, data } = await fixtureModel({ route: "inbox", pending, ownerResponds: call => call.command !== "history.read" });
+  try {
+    const first = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+    const page = draw(model);
+    const showAll = () => [...page.querySelectorAll(".qdetail button")].find(button => button.textContent === model.t.value("convo.fullMessage"));
+    const cut = domPublication(page, () => !!showAll());
+    try {
+      await act(async () => { t.okRaw((await first).id, { node_id: id, kind: "user", text: "Long question", next_cursor: "next-page" }); });
+      await cut.promise;
+    } finally { cut.dispose(); }
+    const next = t.request("history.read", call => (call.args as { node_id?: string; cursor?: string }).node_id === id && (call.args as { cursor?: string }).cursor === "next-page");
+    act(() => showAll()!.click());
+    const complete = domPublication(page, () => page.querySelector(".question-card-text a")?.textContent === "details" && !showAll());
+    try {
+      await act(async () => { t.okRaw((await next).id, { node_id: id, kind: "user", text: "\n\nRead [details](https://example.test/details)." }); });
+      await complete.promise;
+    } finally { complete.dispose(); }
+    expect(page.querySelector(".question-card-text p")?.textContent).toBe("Long question");
+  } finally { model.dispose(); data.stop(); }
+});
+
 it("publishes exact named requests to the mounted Inbox and Decisions without reading the named page again", async () => {
   const recipient = { kind: "name", name: "human" } as const;
   const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
