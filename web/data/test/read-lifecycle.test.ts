@@ -59,17 +59,36 @@ const reconcile: Event = { type: "demand", request: request("reconcile"), replac
 const hint: Event = { type: "demand", request: request("hint") };
 const failed: ReadResult<Rows> = { kind: "failed", error: { kind: "owner", code: "cursor_expired", diagnosticText: "Expired" } };
 
-it("binds a changed scope only after admitting its demand", () => {
+it("keeps the old scope on refusal and binds the next admitted scope", async () => {
+  const reader = new ReadLifecycle<Rows, string>(() => {});
   const scope = (value: string) => ({ value, matches: (bound: string | undefined) => bound === value });
-  const first = transition(initialLifecycle<Rows, string>(), { type: "demand", scope: scope("old"), request: request("hint") }).next;
-  const refused = transition(first, {
-    type: "demand", scope: scope("new"), request: { ...request("reconcile"), admits: () => false },
-  });
-  expect(refused.next).toBe(first);
-  const admitted = transition(refused.next, { type: "demand", scope: scope("new"), request: request("hint") });
-  expect(admitted.next.scope).toBe("new");
-  expect(admitted.effects).toContainEqual({ type: "cancel", demand: first.current });
-  expect(admitted.next.current).not.toBe(first.current);
+  const started: string[] = [], cancelled: string[] = [];
+  const held = reader.request("hint", cancel => {
+    started.push("old filter");
+    return new Promise(resolve => cancel.add(() => {
+      cancelled.push("old filter");
+      resolve({ kind: "cancelled" });
+    }));
+  }, { scope: scope("old filter") });
+  try {
+    await reader.request("reconcile", async () => {
+      started.push("refused filter");
+      return accepted([1]);
+    }, { scope: scope("refused filter"), admits: () => false });
+    expect(reader.state.scope).toBe("old filter");
+    expect(started).toEqual(["old filter"]);
+    expect(cancelled).toEqual([]);
+
+    const shown = await reader.request("hint", async () => {
+      started.push("new filter");
+      return accepted([2]);
+    }, { scope: scope("new filter") });
+    expect(reader.state.scope).toBe("new filter");
+    expect(cancelled).toEqual(["old filter"]);
+    expect(started).toEqual(["old filter", "new filter"]);
+    expect(shown).toEqual([2]);
+    expect(await held).toBeUndefined();
+  } finally { reader.dispatch({ type: "retire" }); }
 });
 
 // mode / demand / accepted rows and coverage / cursor / depth / allowed empty / error
