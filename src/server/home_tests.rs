@@ -804,3 +804,36 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
     assert_eq!(fs::read(proposal).unwrap(), b"changed proposal");
     assert_eq!(fs::read(home).unwrap(), b"unchanged Home");
 }
+
+#[tokio::test]
+async fn shortcuts_guide_example_is_found_at_the_documented_owner_path() {
+    let root = Temp::new();
+    let guide = include_str!("../../docs/guides/agent-guide.md");
+    let (_, section) = guide.split_once("## Propose keyboard shortcuts").unwrap();
+    let path = section
+        .split('`')
+        .find_map(|word| word.strip_prefix("$SHELLBOY_DATA_DIR/"))
+        .unwrap()
+        .replace("<slug>", "guide-example");
+    let (_, example) = section.split_once("```json\n").unwrap();
+    let (source, _) = example.split_once("\n```").unwrap();
+    let path = root.0.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, source).unwrap();
+    let proposal = local(&root, false)
+        .oneshot(
+            Request::get("/keys-files/guide-example")
+                .header(header::HOST, "127.0.0.1:8751")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(proposal.status(), StatusCode::OK);
+    assert_eq!(
+        axum::body::to_bytes(proposal.into_body(), 4096)
+            .await
+            .unwrap(),
+        source
+    );
+}

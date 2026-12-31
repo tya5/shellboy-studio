@@ -906,10 +906,9 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
 function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; binding: ConversationBinding; rowKey: string; offer: HomeOffer }) {
   const trial = model.homeTrial;
   const keys = offer.kind === "keys" ? model.shortcuts : undefined;
-  const key = JSON.stringify([rowKey, offer.slug, offer.digest]);
-  const feedback = trial?.feedback.value, keysOffer = keys?.offer.value;
-  const state = keys ? keysOffer?.key === key ? keysOffer.reading ? "reading" : "unavailable" : undefined
-    : feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
+  const key = JSON.stringify([rowKey, offer.kind, offer.slug, offer.digest]);
+  const feedback = model.pendingOffer?.feedback.value;
+  const state = feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
   const t = model.t.value;
   const connected = model.connection.value === "connected";
   const label = t(keys ? "shortcuts.try" : "home.try");
@@ -919,7 +918,7 @@ function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; bind
     const restore = () => model.scheduler.frame(() => {
       if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
     });
-    if (keys) { if (model.binding.peek() === binding) void keys.try(key, offer, binding.threadId, restore); }
+    if (keys) void keys.try(binding, key, offer, restore);
     else void trial?.try(binding, key, offer, restore);
   }}>{label}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
     keys ? "shortcuts.readFailed" : state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
@@ -1985,7 +1984,7 @@ function ConversationColumns(props: ConversationProps) {
     const fromPane = (open: () => void) => { if (model.currentFromPane(group?.selected.key, shownThread)) open(); };
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
     return <ConversationHost key={!arrangement?.split || shownThread === singleHost.current ? "single" : JSON.stringify([directory, shownThread])} model={model} binding={binding} registerViewer={registerViewer}><FromPane.Provider value={fromPane}>
-      <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={shownThread} group={group}
+      <ConversationContent sidebarAvailable={!!props.sidebarAvailable} model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={shownThread} group={group}
         geometry={group && positioned ? position(group) : undefined} revealHistory={active ? revealHistory : undefined}
         openThreadPanel={(tab, field) => fromPane(() => openThreadPanel(tab, field, shownThread))} openWorkPanel={() => fromPane(openWorkPanel)} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
     </FromPane.Provider></ConversationHost>;
@@ -2090,12 +2089,12 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
     history={{ kind: "slice", model, scope, nodes, state, total: publication?.total, failure }} />;
 }
 
-type ConversationProps = { model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
+type ConversationProps = { sidebarAvailable?: boolean; model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
   layoutContext?: DesignContext; onExpandDockedPanel?: () => void; panelCollapsed?: boolean; rightPanel?: WidthBounds;
   onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; panelPlacement: PanelPlacement; onRenameThread?: () => void };
 
-function ConversationContent({ model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
-  model: AppModel; surface: ConversationProps["surface"]; ownerLabel?: string; hostThread?: string; group?: ProjectedPane; geometry?: JSX.CSSProperties;
+function ConversationContent({ sidebarAvailable, model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
+  sidebarAvailable: boolean; model: AppModel; surface: ConversationProps["surface"]; ownerLabel?: string; hostThread?: string; group?: ProjectedPane; geometry?: JSX.CSSProperties;
   draggedTab?: ReadonlySignal<string | undefined>; panelView: ConversationPanel;
   revealHistory?: { current: ((node: HTMLElement) => void) | undefined };
   openThreadPanel: ReturnType<typeof useThreadSettingsDestination>["openThreadPanel"]; openWorkPanel(): void;
@@ -2150,7 +2149,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial || keysTrial}} : undefined}
-      historyFallback={historyFallback} trial={keysTrial ? <ConversationKeysTrial model={model} /> : showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
+      historyFallback={historyFallback} trial={keysTrial ? <ConversationKeysTrial model={model} sidebarAvailable={sidebarAvailable} /> : showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

@@ -362,7 +362,7 @@ When you ask the person to choose between things that differ in how they look (t
 
 ## Propose keyboard shortcuts
 
-When asked, write one UTF-8 JSON file atomically to `$STUDIO_DATA_DIR/studio/keys/<slug>.json`. Use a slug of at most 32 lowercase ASCII letters, digits and hyphens, starting with a letter or digit. The file limit is 4,096 bytes. For example:
+When asked, write one UTF-8 JSON file atomically to `$SHELLBOY_DATA_DIR/studio/keys/<slug>.json`. Use a slug of at most 32 lowercase ASCII letters, digits and hyphens, starting with a letter or digit. The file limit is 4,096 bytes. For example:
 
 ```json
 {"version":1,"bindings":[{"command":"view.apps","scope":"everywhere","keys":["g","a"]}],"without":[]}

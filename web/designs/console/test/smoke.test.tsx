@@ -1,4 +1,5 @@
 import { HistoryBodies, readHistoryBody } from "../../../ui-core/src/history-bodies";
+import { altChord } from "../../../test/native-key-modifiers";
 import { WatchClock, watchBaseline } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
@@ -1187,7 +1188,7 @@ describe("Frame", () => {
       expect(document.activeElement).toBe(history());
       expect(input.value).toBe("下書き");
       const altInbox = (target: HTMLElement) => act(() => {
-        target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true }));
+        target.dispatchEvent(altChord({ key: "3", code: "Digit3", bubbles: true, cancelable: true }));
       });
       input.focus();
       altInbox(input);
@@ -1206,7 +1207,7 @@ describe("Frame", () => {
       act(() => trigger.click());
       const menu = page.querySelector<HTMLElement>('[role="menu"]')!;
       expect(menu).not.toBeNull();
-      const goInbox = (target: HTMLElement) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: "3", code: "Digit3", altKey: true, bubbles: true, cancelable: true })); });
+      const goInbox = (target: HTMLElement) => act(() => { target.dispatchEvent(altChord({ key: "3", code: "Digit3", bubbles: true, cancelable: true })); });
       const crumb = () => page.querySelector(".main > .top .crumb")?.textContent;
       goInbox(menu);
       expect(crumb()).toBe(model.t.value("view.settings"));

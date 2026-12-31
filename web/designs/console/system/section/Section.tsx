@@ -401,7 +401,8 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
           <dt><Icon role={row.value.icon} size="small" /><span>{row.label}</span>
             <span class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : row.value.custom ? "shortcuts.custom" : "shortcuts.default")}</span>
           </dt>
-          <dd>{formatProperty(row.value, t, language, clock)}</dd>
+          <dd>{row.value.strike ? <s>{formatProperty(row.value, t, language, clock)}</s> : formatProperty(row.value, t, language, clock)}</dd>
+          {row.value.winners?.map(winner => <dd class="section-shortcut-winner" key={winner.label}><Icon role={winner.icon} size="small" />{winner.label}{winner.unavailable && ` · ${t("shortcuts.unavailable")}`}</dd>)}
         </dl>;
         const editor = row.family === "property" ? row.editor : undefined;
         const blockedBy = row.family === "property" && row.sharedBlocker?.edit ? rowBlocker(row) : undefined;

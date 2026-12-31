@@ -81,11 +81,11 @@ export function matchesCommandBinding(binding: Binding, e: KeyFacts): boolean {
   return e.code === `Digit${binding.digit}` && !!e.altKey && !e.ctrlKey && !e.metaKey && (binding.allowShift || !e.shiftKey);
 }
 
-export function keyboardCommand(e: KeyFacts, scope: Command["scope"], composing = false, omitted?: ReadonlySet<CommandId>): CommandId | undefined {
+export function keyboardCommand(e: KeyFacts, scope: Command["scope"], composing = false): CommandId | undefined {
   if (e.defaultPrevented || isImeKeydown(e, composing)) return;
   return (Object.keys(commands) as CommandId[]).find(id => {
     const command = commands[id];
-    return !omitted?.has(id) && (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matchesCommandBinding(command.binding, e);
+    return (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matchesCommandBinding(command.binding, e);
   });
 }
 

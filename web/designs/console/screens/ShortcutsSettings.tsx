@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { commandHint, commands, isImeKeydown, matchesCommandBinding, type CommandId, type KeyFacts } from "../../../ui-core/src/commands";
+import { commands, isImeKeydown, type CommandId, type KeyFacts } from "../../../ui-core/src/commands";
 import { SUBJECT_READY } from "../../../ui-core/src/accepted-page";
 import type { AppModel } from "../../../ui-core/src/model";
 import { formatRoute } from "../../../ui-core/src/route";
@@ -9,15 +9,18 @@ import { Icon, type IconRole } from "../system/components/Icon";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
-import { customStroke } from "./shortcut-keys";
+import { matchesShortcut, shortcutAvailable, shortcutRows } from "../../../ui-core/src/shortcut-map";
 import "./shortcuts-settings.css";
 
-const icons: Partial<Record<CommandId, IconRole>> = {
+const icons: Record<CommandId, IconRole> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
+  "view.home": "nav.home", "request.open-next": "request.direction", "thread.create": "thread.create", "threads.search": "thread.search",
+  "composer.focus": "composer.send", "conversation.newest": "conversation.newest", "panel.decisions": "nav.inbox",
+  "panel.work": "panel.work", "panel.outputs": "panel.outputs", "panel.thread": "panel.information",
   "nav.toggle": "shell.leftPanel", "panel.toggle": "shell.rightPanel", "conversation.focus": "nav.conversation",
 };
-const defaults = (Object.keys(commands) as CommandId[]).filter(id => commands[id].binding);
+
 
 function strokeText(stroke: KeyFacts): string {
   const { key, code, ctrlKey, metaKey, altKey, shiftKey } = stroke;
@@ -32,8 +35,13 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
   const caption = pressed ? strokeText(pressed) : "";
   const selection = model.shortcuts, trial = selection?.trial.value, saved = selection?.saved.value;
   const current = trial ?? (!selection?.off.value && saved?.kind === "kept" ? saved : undefined);
+  const name = current?.record.label ?? current?.record.slug, threadId = current?.record.thread_id;
+  const feedback = selection?.feedback.value;
+  const owner = feedback?.owner;
   return <div class="shortcuts-settings" tabIndex={-1}>
-    <PageHeader title={t("set.section.shortcuts")} toolbar={<>
+    <PageHeader title={t("set.section.shortcuts")} titleAction={name && (threadId
+      ? <a class="shortcut-set-name" href={formatRoute({ view: "conversation", threadId })}>{name}</a>
+      : <span class="shortcut-set-name">{name}</span>)} toolbar={<>
       <Field ariaLabel={t("shortcuts.capture")} placeholder={t("shortcuts.capture")} value={caption}
         leading={<Icon role="thread.search" size="small" />} readOnly inputMode="none" onKeyDown={event => {
           if (event.key === "Tab" || isImeKeydown(event) || event.getModifierState("AltGraph")) return;
@@ -45,35 +53,32 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
         }} />
       <span class="shortcuts-announcement" role="status">{caption}</span>
     </>} actions={selection && <Button variant="ghost" onClick={() => void selection.reset()}>{t("home.reset")}</Button>} />
-    {current && <ActionRow><strong>{current.record.label ?? current.record.slug}</strong>{current.record.thread_id &&
-      <a href={formatRoute({ view: "conversation", threadId: current.record.thread_id })}>{t("shortcuts.origin")}</a>}</ActionRow>}
     {selection?.busy.value && <span role="status">{t("common.loading")}</span>}
-    {selection?.feedback.value && <ActionRow><span role="status">{t(selection.feedback.value === "reset" ? "home.resetRefused" : selection.feedback.value === "stale" ? "shortcuts.stale" : "shortcuts.readFailed")}</span>
-      <Button variant="retry" onClick={() => void selection.read(true)}>{t("action.retry")}</Button></ActionRow>}
+    {selection && (owner === "read" || owner === "reset") && <ActionRow><span role="status">{t(feedback?.state === "stale" ? "shortcuts.stale" : owner === "reset" ? "home.resetRefused" : "shortcuts.readFailed")}</span>
+      <Button variant="retry" onClick={() => void selection.read(owner)}>{t("action.retry")}</Button></ActionRow>}
     {saved?.kind === "broken" && <p role="status">{t("shortcuts.readFailed")} ({saved.reason ?? saved.validation?.reason})</p>}
     <ShortcutRows model={model} sidebarAvailable={sidebarAvailable} pressed={pressed} />
   </div>;
 }
 
-export function ShortcutRows({ model, sidebarAvailable, pressed }: { model: AppModel; sidebarAvailable: boolean; pressed?: KeyFacts }) {
+export function ShortcutRows({ model, sidebarAvailable, pressed, trial }: { model: AppModel; sidebarAvailable: boolean; pressed?: KeyFacts; trial?: boolean }) {
   const t = model.t.value;
-  const selection = model.shortcuts, custom = selection?.active.value ?? [];
-  const rows = defaults.filter(id => !custom.some(row => (!row.keys && row.command === id || row.keys?.length === 1 && row.keys[0] === commandHint(id)) && row.scope === (commands[id].scope === "studio" ? "everywhere" : "conversation")) && (!pressed || matchesCommandBinding(commands[id].binding!, pressed))).map(id => ({
-    scope: commands[id].scope === "studio" ? "everywhere" : "conversation",
-    row: {
-      family: "property", id, label: t(commands[id].name), value: { kind: "shortcut", key: commandHint(id)!,
-        icon: icons[id] ?? "settings.shortcuts", unavailable: id === "nav.toggle" && !sidebarAvailable },
-    } satisfies PropertyRowSpec,
-  }));
-  const captured = pressed ? customStroke(pressed) : undefined;
-  const customRows = custom.flatMap(({ command, scope, keys }) => keys && (!pressed || captured !== undefined && keys.includes(captured)) ? [{ scope, row: {
-    family: "property", id: `${scope}:${command}`, label: t(commands[command].name), value: { kind: "shortcut", key: keys.join(" "),
-      custom: true, icon: icons[command] ?? "settings.shortcuts", unavailable: command === "request.open-next" },
-  } satisfies PropertyRowSpec }] : []);
+  const available = (id: CommandId) => shortcutAvailable(id, { sidebar: sidebarAvailable,
+    apps: !model.apps.list.value.unavailable, home: model.homeSelection?.choice.value?.kind === "kept" });
+  const rows = shortcutRows(model.shortcuts?.active.value ?? [], !!trial).filter(({ row, custom }) => !pressed || matchesShortcut(row, pressed, custom)).map(entry => {
+    const { command, scope, keys } = entry.row;
+    const all = entry.winners;
+    const winners = all && entry.replaced && all.every(item => item.winner.command === all[0]?.winner.command) ? all.slice(0, 1) : all;
+    return { scope, row: { family: "property", id: `${scope}:${command}:${entry.custom}`, label: t(commands[command].name), value: {
+      kind: "shortcut", key: keys!.join(" "), custom: entry.custom, icon: icons[command], unavailable: !available(command), strike: entry.strike,
+      winners: winners?.map(({ view, winner }) => ({ icon: icons[winner.command], unavailable: !available(winner.command),
+        label: `${entry.replaced ? "" : `${t(`view.${view}`)}: `}${t(commands[winner.command].name)}` })),
+    } } satisfies PropertyRowSpec };
+  });
   return <>
-    {rows.length === 0 && customRows.length === 0 && <p role="status">{t("shortcuts.noMatch")}</p>}
-    {[...new Set(["everywhere", "conversation", ...customRows.map(item => item.scope)])].map(scope => {
-      const group = [...customRows, ...rows].filter(item => item.scope === scope).map(item => item.row);
+    {rows.length === 0 && <p role="status">{t("shortcuts.noMatch")}</p>}
+    {[...new Set(["everywhere", "conversation", ...rows.map(item => item.scope)])].map(scope => {
+      const group = rows.filter(item => item.scope === scope).map(item => item.row);
       return group.length > 0 && <Section key={scope} t={t} subject={`shortcuts-${scope}`} spec={{
         title: t(scope === "everywhere" ? "shortcuts.allScreens" : `view.${scope as Exclude<typeof model.route.value.view, "setup" | "enrolled">}`), state: SUBJECT_READY, rows: group,
       }} />;

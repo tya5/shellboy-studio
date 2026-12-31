@@ -3,8 +3,8 @@ import type { HomeRefusal } from "./home-choice";
 import type { ViewName } from "./route";
 
 export const MAX_KEYS_BYTES = 4096;
-const views = ["home", "conversation", "inbox", "analytics", "settings", "branches", "apps"] as const satisfies readonly ViewName[];
-type Scope = "everywhere" | typeof views[number];
+export const shortcutViews = ["home", "conversation", "inbox", "analytics", "settings", "branches", "apps"] as const satisfies readonly ViewName[];
+type Scope = "everywhere" | typeof shortcutViews[number];
 export type KeysRow = { command: CommandId; scope: Scope; keys?: string[] };
 export type KeysRecord = { version: 1; slug: string; digest: string; source: string; label?: string; thread_id?: string };
 export type KeptKeys = { kind: "kept"; revision: string; record: KeysRecord; rows: KeysRow[] };
@@ -23,7 +23,7 @@ type RowRef = { field: "bindings" | "without"; index: number };
 type Diagnostic = RowRef & { reason: string; other?: RowRef | CommandId };
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const commandId = (v: unknown): v is CommandId => typeof v === "string" && Object.hasOwn(commands, v) && commands[v as CommandId].scope !== "composer";
-const scopeId = (v: unknown): v is Scope => v === "everywhere" || views.some(view => view === v);
+const scopeId = (v: unknown): v is Scope => v === "everywhere" || shortcutViews.some(view => view === v);
 const printable = (v: string) => /^[\p{L}\p{N}\p{P}\p{S}]$/u.test(v);
 const stroke = (v: unknown, prefix: boolean) => typeof v === "string" && (printable(v) || /^Alt\+[0-9]$/.test(v) || prefix && v === "Ctrl+X");
 
