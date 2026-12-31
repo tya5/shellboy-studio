@@ -169,10 +169,12 @@ impl Observed {
         if revision == STANDARD_REVISION {
             return standard();
         }
-        let record = bytes.and_then(R::decode).and_then(|record| {
-            record.validate().map_err(|(_, reason)| reason)?;
-            Ok(record)
-        });
+        let record = bytes
+            .and_then(|bytes| R::decode(&bytes))
+            .and_then(|record| {
+                record.validate().map_err(|(_, reason)| reason)?;
+                Ok(record)
+            });
         match record {
             Ok(record) => Selection::Kept { revision, record },
             Err(reason) => Selection::Broken {
