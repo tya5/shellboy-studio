@@ -45,6 +45,10 @@ function launchFailure(value: unknown): AgentLaunchFailure | undefined {
   return { kind: "exited", code: status(value.code), signal: status(value.signal) };
 }
 
+export function agentLaunchFailure(details: unknown): AgentLaunchFailure | undefined {
+  return isObject(details) ? launchFailure(details.launch_failure) : undefined;
+}
+
 export interface AgentCheckFacts {
   launchable: boolean;
   launchFailure?: AgentLaunchFailure;
@@ -66,7 +70,7 @@ export function decodeAgentReply(v: unknown): Decoded<AgentReplyResult> {
 
 export function decodeAgentCheck(v: unknown): Decoded<AgentCheckFacts> {
   if (isObject(v) && v.stage === "handshake" && v.disposition === "unavailable" && v.launchable === false) {
-    const reason = launchFailure(v.launch_failure);
+    const reason = agentLaunchFailure(v);
     if (reason) return { ok: true, value: { launchable: false, launchFailure: reason, protocolSupported: false,
       auth: "unknown", resume: false, cwdChange: false } };
   }

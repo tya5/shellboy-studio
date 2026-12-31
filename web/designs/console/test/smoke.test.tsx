@@ -3054,11 +3054,11 @@ describe("Setup", () => {
     const el = draw(model);
     click(connectionButton(el, model.t.value("setup.add")));
     expect(text(el)).toContain(model.t.value("setup.title"));
-    const keyPrompt = domPublication(el, () => text(el).includes("An API key is required"));
+    const keyPrompt = domPublication(el, () => text(el).includes("An API key is separate from a Claude or ChatGPT subscription"));
     act(() => selectProvider(el, "openai"));
     await keyPrompt.promise;
     const field = el.querySelector<HTMLInputElement>('input[type="password"]')!;
-    expect(text(el)).toContain("An API key is required");
+    expect(text(el)).toContain("An API key is separate from a Claude or ChatGPT subscription");
     expect(el.querySelector('a[href="https://platform.openai.com/api-keys"]')).toBeTruthy();
     act(() => {
       field.value = KEY;

@@ -1,6 +1,7 @@
 mod maintenance;
 mod rescue;
 mod storage;
+mod working_directory;
 
 #[cfg(target_os = "linux")]
 use super::linux as platform;
@@ -232,10 +233,29 @@ impl Launch {
             ));
         }
         let marker_path = dir.join("running.json");
-        let bundled = platform::bundled_core(
-            &std::env::current_exe().map_err(|e| Failure::new(Cause::Settings, io(e)))?,
-        )
-        .map_err(|e| Failure::new(Cause::MissingCore, e))?;
+        let exe = std::env::current_exe().map_err(|e| Failure::new(Cause::Settings, io(e)))?;
+        let bundled =
+            platform::bundled_core(&exe).map_err(|e| Failure::new(Cause::MissingCore, e))?;
+        #[cfg(target_os = "macos")]
+        let desktop_default = Some(Path::new("/"));
+        #[cfg(windows)]
+        let desktop_default = exe.parent();
+        #[cfg(target_os = "linux")]
+        let app_image = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute());
+        #[cfg(target_os = "linux")]
+        let desktop_default = app_image.as_deref().unwrap_or(&exe).parent();
+        let home = PathEnvironment::current()
+            .home
+            .filter(|path| path.is_absolute());
+        let core_cwd = working_directory::core_working_directory(
+            cwd,
+            desktop_default,
+            home.as_deref(),
+            |path| path.canonicalize().ok(),
+            |path| fs::read_dir(path).is_ok(),
+        );
         if !bundled.is_file() {
             return Err(Failure::new(
                 Cause::MissingCore,
@@ -285,7 +305,7 @@ impl Launch {
         let owner = ManagedOwner {
             bundled,
             config,
-            cwd: cwd.into(),
+            cwd: core_cwd,
             log: dir.join("owner.log"),
             data: data_dir.clone(),
             env: None,
@@ -2090,6 +2110,26 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_resolves_case_before_matching_the_application_folder() {
+        let dir = Temp::new();
+        let app = dir.0.join("FixtureApp");
+        let home = dir.0.join("home");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::create_dir(&home).unwrap();
+        assert_eq!(
+            working_directory::core_working_directory(
+                &dir.0.join("fixtureapp"),
+                Some(&app),
+                Some(&home),
+                |p| p.canonicalize().ok(),
+                |p| std::fs::read_dir(p).is_ok(),
+            ),
+            home,
+        );
     }
 
     #[tokio::test]
