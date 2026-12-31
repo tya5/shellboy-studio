@@ -111,10 +111,13 @@ export function isCustomThemeId(value: unknown): value is string {
 }
 
 export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): Prefs {
-  return parsePrefs(store.read(), designs);
+  const saved = parsePrefs(store.read(), designs);
+  return { ...saved, lang: saved.lang ?? "en" };
 }
 
-function parsePrefs(raw: string | null, designs: readonly DesignChoice[]): Prefs {
+type StoredPrefs = Omit<Prefs, "lang"> & { lang?: Lang };
+
+function readSaved(raw: string | null): Partial<Prefs> {
   let saved: Partial<Prefs> = {};
   try {
     const parsed: unknown = JSON.parse(raw ?? "{}");
@@ -122,13 +125,21 @@ function parsePrefs(raw: string | null, designs: readonly DesignChoice[]): Prefs
   } catch {
     // Unreadable preference: use the defaults.
   }
+  return saved;
+}
+
+const validLanguage = (lang: unknown): Lang | undefined => lang === "en" || lang === "ja" ? lang : undefined;
+export const savedLanguage = (raw: string | null): Lang | undefined => validLanguage(readSaved(raw).lang);
+
+function parsePrefs(raw: string | null, designs: readonly DesignChoice[]): StoredPrefs {
+  const saved = readSaved(raw);
   const design = designs.find((d) => d.name === saved.design) ?? designs[0];
   if (!design) throw new Error("no design registered");
   const theme = design.themes.find((t) => t.name === saved.theme) ?? design.themes[0];
   if (!theme) throw new Error(`design ${design.name} has no theme`);
   const sidebarKeys = (value: unknown, defaults: readonly string[] = []) => Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === "string" && key.length <= 4096))].slice(0, 1000) : [...defaults];
   const dismissedRelease = decodeReleaseTag(saved.dismissedRelease);
-  return { design: design.name, theme: theme.name, ...(isCustomThemeId(saved.layoutFile) ? { layoutFile: saved.layoutFile } : {}), ...(isCustomThemeId(saved.customTheme) ? { customTheme: saved.customTheme } : {}), lang: saved.lang === "ja" ? "ja" : "en", externalImages: saved.externalImages !== false, navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
+  return { design: design.name, theme: theme.name, ...(isCustomThemeId(saved.layoutFile) ? { layoutFile: saved.layoutFile } : {}), ...(isCustomThemeId(saved.customTheme) ? { customTheme: saved.customTheme } : {}), lang: validLanguage(saved.lang), externalImages: saved.externalImages !== false, navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
 }
 
 const SHARED = (Object.keys(PREF_SCOPE) as (keyof Prefs)[]).filter(key => PREF_SCOPE[key] === "shared");
@@ -139,8 +150,9 @@ export class Preferences {
   private readonly page: Signal<Prefs>;
   readonly value: ReadonlySignal<Prefs>;
 
-  constructor(private readonly store: PrefStore, private readonly designs: readonly DesignChoice[]) {
-    this.page = signal(this.stored() ?? parsePrefs(null, designs));
+  constructor(private readonly store: PrefStore, private readonly designs: readonly DesignChoice[], private readonly browserLang: Lang = "en") {
+    const saved = this.stored() ?? parsePrefs(null, designs);
+    this.page = signal({ ...saved, lang: saved.lang ?? browserLang });
     this.value = this.page;
   }
 
@@ -151,7 +163,7 @@ export class Preferences {
     // then lasts for this page, and the person's next change tries again for that change only.
     const stored = this.stored();
     if (!stored) return;
-    const written = change(stored);
+    const written = change({ ...stored, lang: stored.lang ?? this.browserLang });
     if (!Object.keys(written).length) return;
     try {
       this.store.write(JSON.stringify({ ...stored, ...written }));
@@ -181,7 +193,7 @@ export class Preferences {
     if (arrived.length) this.page.value = { ...page, ...Object.fromEntries(arrived.map(key => [key, stored[key]])) };
   }
 
-  private stored(): Prefs | undefined {
+  private stored(): StoredPrefs | undefined {
     let raw: string | null;
     try {
       raw = this.store.read();

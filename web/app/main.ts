@@ -1,3 +1,4 @@
+import { browserLanguage, PREF_KEY } from "./browser-language";
 import { createHomeClient } from "./home-client";
 import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
@@ -24,7 +25,6 @@ import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, We
 import { DESIGNS } from "../designs/registry";
 import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
 
-const PREF_KEY = "shellboy-studio.prefs";
 const TICK_MS = 1000;
 
 const store: PrefStore = {
@@ -59,6 +59,8 @@ async function main(): Promise<void> {
     document.head.append(manifest);
   }
   const bare = !standalone && !location.hash;
+  const preferences = new Preferences(store, DESIGNS, browserLanguage());
+  document.documentElement.lang = preferences.value.value.lang;
   await showAuthMode();
   const pair = standalone ? null : /^#pair=([a-f0-9]{64})$/.exec(location.hash);
   if (pair?.[1]) {
@@ -71,7 +73,6 @@ async function main(): Promise<void> {
     history.replaceState(null, "", location.pathname);
   }
 
-  const preferences = new Preferences(store, DESIGNS);
   // The browser tells this page when another page of the origin wrote the store; clear() names no key.
   addEventListener("storage", event => { if (event.key === PREF_KEY || event.key === null) preferences.received(); });
   const prefs = preferences.value;

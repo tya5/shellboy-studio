@@ -61,7 +61,7 @@ Limit: this costs some discipline, and a shared `ui-core` change can affect all 
 ## Decided (user, 2026-11-07)
 
 - Keep Console (default), Light and Terminal as the first systems. Light must keep text at readable contrast.
-- Default UI language is English; Japanese stays available as in the TUI.
+- Studio follows the browser’s language until the person chooses one: Japanese for `ja` or `ja-…`, English otherwise. A saved choice is local to the browser and takes precedence.
 - The app opens on Conversation.
 
 - Build the design system first and every screen on it, so new pages inherit the same taste. Screens use only the system's tokens and components; a screen that needs something new adds it to the system first, with a usage note. A test enforces this.

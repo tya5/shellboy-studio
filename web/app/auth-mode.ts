@@ -1,3 +1,4 @@
+import { entryLanguage } from './browser-language';
 import './auth-mode.css';
 import { signal, type ReadonlySignal } from '@preact/signals-core';
 
@@ -31,8 +32,9 @@ export async function showAuthMode(): Promise<void> {
   const warning = document.createElement('div');
   warning.className = 'studio-no-auth';
   warning.setAttribute('role', 'status');
-  warning.textContent = navigator.language.startsWith('ja') ? '認証なし' : 'Authentication off';
-  warning.title = navigator.language.startsWith('ja')
+  const ja = entryLanguage() === 'ja';
+  warning.textContent = ja ? '認証なし' : 'Authentication off';
+  warning.title = ja
     ? '到達できる全員が操作できます。インターネット公開は禁止です（Tailscale Funnel など）。VPN はユーザー認証の代わりにはなりません。'
     : 'Anyone who can reach Studio can operate it. Never expose it publicly (for example via Tailscale Funnel). A VPN is not user authentication.';
   document.body.classList.add('studio-no-auth-mode');

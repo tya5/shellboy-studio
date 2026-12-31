@@ -96,7 +96,10 @@ export function launchChrome(chromeBin, profile, onEvent, watchdog, onFailure, e
   async function attachStartupPage() {
     // Own the page by its creation receipt, not a discovery event or a transient URL.
     const { targetId } = await request('Target.createTarget', { url: 'about:blank' }, undefined);
-    return request('Target.attachToTarget', { targetId, flatten: true }, undefined);
+    const target = await request('Target.attachToTarget', { targetId, flatten: true }, undefined);
+    const { userAgent } = await request('Browser.getVersion', {}, undefined);
+    await request('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'en-US' }, target.sessionId);
+    return target;
   }
 
   return {
