@@ -126,12 +126,31 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/themes", get(crate::themes::catalog::<O>))
         .route("/layout-files", get(crate::layout_files::list::<O>))
         .route("/layout-files/{id}", get(crate::layout_files::file::<O>))
-        .route("/home-files/{id}", get(crate::home_selection::file::<O>))
+        .route(
+            "/home-files/{id}",
+            get(crate::home_selection::file::<O, crate::home_contract::Record>),
+        )
         .route(
             "/home-selection",
-            get(crate::home_selection::get::<O>).post(
+            get(crate::home_selection::get::<O, crate::home_contract::Record>).post(
                 move |State(state): State<AppState<O>>, request| {
-                    crate::home_selection::post(state, team, request)
+                    crate::home_selection::post::<O, crate::home_contract::Record>(
+                        state, team, request,
+                    )
+                },
+            ),
+        )
+        .route(
+            "/keys-files/{id}",
+            get(crate::home_selection::file::<O, crate::home_selection::KeysRecord>),
+        )
+        .route(
+            "/keys-selection",
+            get(crate::home_selection::get::<O, crate::home_selection::KeysRecord>).post(
+                move |State(state): State<AppState<O>>, request| {
+                    crate::home_selection::post::<O, crate::home_selection::KeysRecord>(
+                        state, team, request,
+                    )
                 },
             ),
         )

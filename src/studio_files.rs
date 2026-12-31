@@ -23,6 +23,7 @@ pub(crate) use directory::Directory;
 pub(crate) enum Kind {
     Layout,
     Home,
+    Keys,
 }
 
 impl Kind {
@@ -30,6 +31,7 @@ impl Kind {
         match self {
             Self::Layout => 32 * 1024,
             Self::Home => MAX_PROFILE_BYTES,
+            Self::Keys => 4096,
         }
     }
 
@@ -37,6 +39,7 @@ impl Kind {
         match self {
             Self::Layout => "layouts",
             Self::Home => "homes",
+            Self::Keys => "keys",
         }
     }
 }
