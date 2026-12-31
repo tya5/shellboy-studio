@@ -90,12 +90,13 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
         }
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       } else {
-        parts = [name ?? (source.kind === "tool" && source.compressed ? word("work.compressedExecutionContentMissing") : word("work.executionContentMissing"))];
+        if (name === "shell") {
+          iconRole = "work.terminal";
+          parts = [word("output.shellSummary")];
+        } else {
+          parts = [name ?? (source.kind === "tool" && source.compressed ? word("work.compressedExecutionContentMissing") : word("work.executionContentMissing"))];
+        }
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
-      }
-      if (name === "shell" && !shells.length) {
-        iconRole = "work.terminal";
-        parts = [word("output.shellSummary")];
       }
       break;
     }

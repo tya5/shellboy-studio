@@ -61,9 +61,11 @@ it("keeps the running Turn's opened group open, with the same rows, while the Tu
     expect(terminal()).toBe(glyph.querySelector("svg")?.innerHTML);
     expect(m.group()!.open).toBe(true);
     expect(rows(m.host)).toEqual(["n-start", "a1"]);
-    // The shell link arrives, then a different tool is called.
-    await m.save([ask, started, linked], () => row(m.host, "a1")?.textContent?.includes("Check the report") === true);
-    await m.save([ask, started, linked, call("a2", "c2", "Read")], () => row(m.host, "a2")?.querySelector(".work-element-row__content")?.textContent === "Read");
+    // Its result is saved before a different tool is called.
+    const saved = [ask, started, call("a1", "c1"), result("r1", "c1")];
+    await m.save(saved, () => !!row(m.host, "a1")?.querySelector('[data-status="completed"]'));
+    const read = call("a2", "c2", "Read");
+    await m.save([...saved, read], () => row(m.host, "a2")?.querySelector(".work-element-row__content")?.textContent === "Read");
     expect(m.group()!.open).toBe(true);
     expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
     // The Turn ends.
@@ -71,9 +73,11 @@ it("keeps the running Turn's opened group open, with the same rows, while the Tu
     expect(m.group()!.open).toBe(true);
     expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
     // The answer arrives.
-    await m.save([ask, started, linked, call("a2", "c2", "Read"), answer], () => m.host.textContent!.includes("All checks passed."));
+    await m.save([...saved, read, answer], () => m.host.textContent!.includes("All checks passed."));
     expect(m.group()!.open).toBe(true);
     expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
+    // The linked execution description replaces the call label.
+    await m.save([ask, started, linked, result("r1", "c1"), read, answer], () => row(m.host, "a1")?.textContent?.includes("Check the report") === true);
   } finally { render(null, glyph); m.stop(); }
 });
 
