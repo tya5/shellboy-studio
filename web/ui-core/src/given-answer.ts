@@ -1,12 +1,10 @@
 import { retainedStringBytes } from "../../data/src/retained-budget";
 import type { HistoryItem } from "../../data/src/protocol";
-import { answerFieldTitle, answerOptionTitle, renderableAnswerSchema, type AnswerProperty } from "../../data/src/typed-answer";
+import { answerFieldTitle, answerOptionTitle, givenAnswerFact, renderableAnswerSchema, type AnswerProperty, type GivenAnswer } from "../../data/src/typed-answer";
 import { formatDate, formatNumber } from "./format";
 import type { Lang, Translate } from "./i18n";
 
-import { givenAnswerFact, type GivenAnswer } from "../../data/src/typed-answer";
-export type { GivenAnswer } from "../../data/src/typed-answer";
-export const typedAnswerRelation = (row: HistoryItem) => {
+const typedAnswerRelation = (row: HistoryItem) => {
   const relation = row.provenance?.message;
   return row.kind === "user" && relation?.expect_reply === false && relation.reply_to && relation.reply_action ? relation : undefined;
 };
@@ -27,10 +25,8 @@ function formatField(field: AnswerProperty, value: unknown, lang: Lang, t: Trans
   if (field.type !== "string" || typeof value !== "string") return;
   const length = [...value].length;
   if (length < (field.minLength ?? 0) || length > (field.maxLength ?? Infinity)) return;
-  if (field.oneOf) {
-    const choice = field.oneOf.find(option => option.const === value);
-    return choice ? [answerOptionTitle(choice)] : undefined;
-  }
+  const choice = field.oneOf?.find(option => option.const === value);
+  if (field.oneOf) return choice ? [answerOptionTitle(choice)] : undefined;
   if (field.format === "date") {
     const day = new Date(`${value}T00:00:00Z`);
     return /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(+day) && day.toISOString().startsWith(value)
@@ -65,15 +61,14 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
   const mount = {};
   const schemaOn = (row: HistoryItem) => row.kind === "assistant" && row.provenance?.message?.expect_reply === true
     ? row.provenance.message.answer_schema : undefined;
-  const admit = (row: HistoryItem, question: string, action: "accept" | "decline", schema: unknown) => {
+  const admit = (row: HistoryItem, action: "accept" | "decline", schema: unknown) => {
     const words = composeGivenAnswer(row, action, schema, language(), translate());
-    return Object.freeze({ ...row, [givenAnswerFact]: words === undefined
-      ? { kind: "body" as const, mount, question } : { kind: "words" as const, words } });
+    return Object.freeze<HistoryItem>({ ...row, [givenAnswerFact]: words === undefined ? { kind: "body", mount } : { kind: "words", words } });
   };
   return {
     async page(rows: readonly HistoryItem[], loaded: readonly HistoryItem[], cancel: import("../../data/src").Cancel) {
-      if (!rows.some(row => typedAnswerRelation(row) || row[givenAnswerFact]?.kind === "body")) return rows;
-      const prior = new Set(loaded.map(row => row.node_id));
+      if (!rows.some(typedAnswerRelation)) return rows;
+      const prior = new Map(loaded.map(row => [row.node_id, row[givenAnswerFact]]));
       const schemas = new Map([...loaded, ...rows].flatMap(row => {
         const schema = schemaOn(row);
         return schema && row.node_id ? [[row.node_id, schema] as const] : [];
@@ -81,18 +76,18 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
       const reads = new Map<string, Promise<unknown>>();
       return Promise.all(rows.map(async row => {
         const own = row[givenAnswerFact];
-        if (prior.has(row.node_id) || own?.kind === "words" || own?.kind === "body" && own.mount === mount) return row;
+        const fact = prior.get(row.node_id);
+        if (fact) return fact === own ? row : Object.freeze({ ...row, [givenAnswerFact]: fact });
+        if (own?.kind === "words" || own?.kind === "body" && own.mount === mount) return row;
         const relation = typedAnswerRelation(row);
-        const question = own?.kind === "body" ? own.question : relation?.reply_to;
-        const action = own?.kind === "body" ? "accept" : relation?.reply_action;
-        if (!question || !action) return row;
-        let schema: unknown = schemas.get(question);
-        if (action === "accept" && schema === undefined) {
-          const read = reads.get(question) ?? readSchema(question, cancel);
-          reads.set(question, read);
+        if (!relation?.reply_action) return row;
+        let schema: unknown = schemas.get(relation.reply_to);
+        if (relation.reply_action === "accept" && schema === undefined) {
+          const read = reads.get(relation.reply_to) ?? readSchema(relation.reply_to, cancel);
+          reads.set(relation.reply_to, read);
           schema = await read;
         }
-        return admit(row, question, action, schema);
+        return admit(row, relation.reply_action, schema);
       }));
     },
     image(row: HistoryItem, loaded: readonly HistoryItem[]) {
@@ -100,15 +95,14 @@ export function givenAnswerAdmission(language: () => Lang, translate: () => Tran
       if (!relation?.reply_action) return row;
       const schema = schemaOn(loaded.find(node => node.node_id === relation.reply_to) ?? {});
       if (relation.reply_action === "accept" && schema === undefined) return;
-      return admit(row, relation.reply_to, relation.reply_action, schema);
+      return admit(row, relation.reply_action, schema);
     },
   };
 }
 
 export function givenAnswerBytes(row: HistoryItem | undefined): number {
   const fact = row?.[givenAnswerFact];
-  if (!fact) return 0;
-  if (fact.kind === "body") return 32 + retainedStringBytes(fact.question);
+  if (!fact || fact.kind === "body") return fact ? 32 : 0;
   const words = fact.words;
   return 48 + (typeof words === "string" ? retainedStringBytes(words) : words.reduce((sum, field) => sum + 64
     + retainedStringBytes(field.key) + retainedStringBytes(field.label) + field.values.reduce((n, value) => n + retainedStringBytes(value), 0), 0));

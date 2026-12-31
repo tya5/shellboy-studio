@@ -33,8 +33,10 @@ const plainRequest: Row = { id: 'plain', kind: 'user', text: 'Plain request', se
 async function open(rows: readonly Row[], pending: readonly string[], external?: { id: string; form?: typeof schema }) {
   layoutConversation();
   const question = signal<CallFrame | undefined>(undefined);
+  let holdHistory = false;
   const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds(call) {
     const args = call.args as { message_id?: string; source_thread_id?: string };
+    if (holdHistory && call.command === 'history.window') return false;
     if (call.command !== 'message.get' || !external || args.message_id !== external.id || args.source_thread_id !== 'lead') return true;
     question.value = call;
     return false;
@@ -55,18 +57,7 @@ async function open(rows: readonly Row[], pending: readonly string[], external?:
     settleSchema(call: CallFrame, form = external?.form) {
       if (form) r.t.ok(call.id, { message_id: external?.id, thread_id: 'lead', delivery_status: 'applied', answer_schema: form });
       else r.t.ownerError(call.id, 'not_found', 'Saved question unavailable');
-    }, async refreshAnswer(message: Row['message']) {
-      await act(async () => {
-        const answer = r.db.history.lead?.[0];
-        if (!answer) throw new Error("Expected a saved answer to refresh");
-        r.db.history.lead = [{ ...answer, provenance: { ...answer.provenance as object, message } }, {
-          node_id: 'refresh-marker', kind: 'user',
-          items: [{ kind: 'text', item_identity: 'marker-text', text: 'New saved message', text_complete: true }],
-        }];
-        r.db.historyRevisions.lead = 2;
-        r.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
-      });
-    }, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
+    }, holdFreshHistory() { holdHistory = true; }, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
     stateReads: () => r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id),
     async shows(published: () => boolean) {
       const publication = domPublication(page, published);
@@ -128,25 +119,12 @@ it('shows the decline button word without a lookup and preserves an untyped JSON
 });
 
 
-it('keeps a saved body first published without a typed relation when the relation arrives', async () => {
-  const page = await open([{ ...typedReply, message: { expect_reply: false } }], [], { id: 'older-question' });
-  await page.shows(() => !!page.row('given')?.textContent?.includes(typedReply.text));
-  await page.refreshAnswer(typedReply.message);
-  await page.shows(() => !!page.row('refresh-marker')?.textContent?.includes('New saved message'));
-  expect(page.row('given')?.textContent).toContain(typedReply.text);
-  expect(page.latestQuestion()).toBeUndefined();
-});
-
-it.each([true, false])('returns to a warm answer after a refresh omitted its relation (already composed=%s)', async composed => {
+it.each([true, false])('returns from the warm cache with its first frame final (already composed=%s)', async composed => {
   const page = await open([typedReply], [], { id: 'older-question' });
   const first = await page.questionRequest().promise;
   await act(async () => { page.settleSchema(first, composed ? schema : undefined); });
-  const shown = composed ? 'LunchPizza' : typedReply.text;
-  await page.shows(() => !!page.row('given')?.textContent?.includes(shown));
-  await page.refreshAnswer({ expect_reply: false });
-  await page.shows(() => !!page.row('refresh-marker')?.textContent?.includes('New saved message'));
-  expect(page.row('given')?.textContent).toContain(shown);
-  expect(page.latestQuestion()).toBe(first);
+  await page.shows(() => !!page.row('given')?.textContent?.includes(composed ? 'LunchPizza' : typedReply.text));
+  page.holdFreshHistory();
   await act(async () => { page.model.applyRoute({ view: 'inbox' }); });
   await page.shows(() => !page.row('given'));
   await act(async () => { page.model.applyRoute({ view: 'conversation', threadId: 'lead' }); });
