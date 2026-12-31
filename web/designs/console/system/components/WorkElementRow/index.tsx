@@ -73,7 +73,7 @@ export function ExecutionLine({ facts, t, clock, statusWord = true }: ExecutionL
   const leadingStatus = !statusWord && facts.status !== undefined;
   const status = facts.status === undefined ? undefined : <StatusMark shell status={facts.status} label={activityStatusLabel(t, facts.status)} word={statusWord} />;
   return <span class="execution-line" data-mark-leading={!statusWord || undefined} data-execution-line="">
-    <span class="work-element-row__icon">{leadingStatus ? status : <Icon role={facts.icon} size="small" />}</span>
+    <span class="work-element-row__icon" data-icon-role={leadingStatus ? undefined : facts.icon}>{leadingStatus ? status : <Icon role={facts.icon} size="small" />}</span>
     <span class="work-element-row__content" data-truncatable="" data-row-title="" data-icon-label="">{facts.title}</span>
     {statusWord && <StableValue kind="status" className="work-element-row__state" value={status} />}
     {facts.placement === "foreground" && <span class="execution-line__placement-label" data-section-slot="placement" role="img" aria-label={t("work.foreground")} />}
@@ -141,7 +141,7 @@ export function WorkElementRow(props: WorkElementRowProps) {
   const accessibleLabel = [display.typeAccessibleLabel, display.contentLabel, ...display.visibleContext, display.stateSourceLabel, stateLabel].filter(value => value !== null && value !== "").join(". ");
   const line = execution ? <ExecutionLine {...execution} /> : (
     <>
-      <span class="work-element-row__icon"><Icon role={display.iconRole} /></span>
+      <span class="work-element-row__icon" data-icon-role={display.iconRole}><Icon role={display.iconRole} /></span>
       <span class="work-element-row__content" data-icon-label="">{display.contentLabel}{display.visibleContext.map((value, index) => <span key={index} class="work-element-row__context"> {value}</span>)}</span>
       {display.state !== null && <span class="work-element-row__state">{display.stateSourceLabel !== null && <span>{display.stateSourceLabel}{" "}</span>}{display.executionStatus === undefined ? display.state : <StatusMark shell status={display.executionStatus} label={display.state} />}</span>}
     </>

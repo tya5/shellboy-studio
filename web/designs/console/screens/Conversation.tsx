@@ -742,23 +742,22 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged, t);
   const shell = readOnly ? undefined : binding?.shellActivity.shells.value.get(step.executionId);
-  const shellDisplay = shell ? { ...formatted, iconRole: "work.terminal" as const } : formatted;
   const execution = (title: string) => ({ t, clock: open ? model.now : undefined, facts: {
     title, command: open || title === step.command ? undefined : step.command,
-    commandExcerptTruncated: !open && title !== step.command && step.commandExcerptTruncated, icon: shellDisplay.iconRole, status: step.status ?? shellDisplay.executionStatus,
+    commandExcerptTruncated: !open && title !== step.command && step.commandExcerptTruncated, icon: formatted.iconRole, status: step.status ?? formatted.executionStatus,
     placement: shell?.foreground === undefined ? undefined : shell.foreground ? "foreground" as const : "background" as const,
     time: step.durationMs !== undefined ? { kind: "duration" as const, ms: step.durationMs }
       : step.status === "running" && step.startedAt ? { kind: "elapsed" as const, start: step.startedAt } : undefined,
   } });
   const hasDetail = !readOnly && readable;
   const elapsed = useStepDuration(model, step, open && hasDetail);
-  if(!hasDetail)return <HistoryWork execution={execution(shellDisplay.contentLabel)} display={shellDisplay} anchorKey={step.executionId} detailPolicy={readable ? "unavailable" : display.detailPolicy}/>;
+  if(!hasDetail)return <HistoryWork execution={execution(formatted.contentLabel)} display={formatted} anchorKey={step.executionId} detailPolicy={readable ? "unavailable" : display.detailPolicy}/>;
   const command = fullCommand ?? step.command;
   // The full command fills its slot in place; the excerpt and its note show only once the read has failed.
   const commandPending = needCommand && readable && !!threadContext && !settled;
   const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && (!open || candidate.trim() !== command.trim()))?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
-  return <HistoryWork toolBubble={{ commandLifetime: owner, command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...shellDisplay, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
+  return <HistoryWork toolBubble={{ commandLifetime: owner, command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...formatted, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if (binding && next !== open) binding.toolStepChoices.value = new Map(binding.toolStepChoices.peek()).set(step.executionId, next);
   }}>
     {open ? <div class="shell-step-content">

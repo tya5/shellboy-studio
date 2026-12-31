@@ -11,7 +11,6 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { FakeOwnerDb } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import { Conversation } from "../screens/Conversation";
-import { Icon } from "../system/components/Icon";
 
 const descriptor = (id: string, name?: string) => name
   ? { call_id: id, call_id_state: "available", name, name_state: "available" }
@@ -44,16 +43,14 @@ it("shows a delegated tool as one shared step with its saved output and no exit 
     db.bodies["r1"] = "web/a.ts:1: detailPolicy\nweb/b.ts:2: detailPolicy\nweb/c.ts:3: detailPolicy";
   } });
   const host = document.createElement("div"); document.body.append(host);
-  const glyph = document.createElement("div");
   try {
-    render(<Icon role="work.tool" />, glyph);
     const shell = await openRow(host, model);
     await show(host, () => shell.querySelector("pre.log.boxed") ?? undefined);
     // One row per call: the saved result joined its call instead of adding a second row.
     expect(host.querySelectorAll('[data-tool-call-id="c1"]')).toHaveLength(1);
     expect(host.querySelectorAll('[data-tool-call-id="c2"]')).toHaveLength(1);
     expect(shell.querySelector("summary")?.textContent).toContain("Find detail policy uses");
-    expect(shell.querySelector("summary .work-element-row__icon svg")?.innerHTML).toBe(glyph.querySelector("svg")?.innerHTML);
+    expect(shell.querySelector('summary [data-icon-role="work.tool"] svg')).not.toBeNull();
     expect(shell.querySelector(".shell-step-command code")?.textContent).toBe("rg -n detail web");
     // Completed in the row heading from its saved result; no shell status, exit code or duration below.
     expect(shell.querySelector('summary [data-status="completed"]')).not.toBeNull();
@@ -68,7 +65,7 @@ it("shows a delegated tool as one shared step with its saved output and no exit 
     const read = host.querySelector('[data-tool-call-id="c2"]')!;
     expect(read.querySelector("summary")?.textContent).toContain("Read");
     expect(read.textContent).not.toContain("Execution content was not provided");
-  } finally { render(null, glyph); render(null, host); host.remove(); model.dispose(); }
+  } finally { render(null, host); host.remove(); model.dispose(); }
 });
 
 // Core's row excerpt is cut at 80 characters, so the detail never offers it as the command: it reads the full

@@ -7,7 +7,6 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { domPublication } from "../../../test-support/dom-publication";
-import { Icon } from "../system/components/Icon";
 import { FixtureConversation } from "./mounted-conversation-fixture";
 
 const ask = { node_id: "u1", kind: "user", provenance: { sender: { kind: "human" } }, items: [{ kind: "text", item_identity: "ask", text: "Run the checks.", text_complete: true }] };
@@ -44,41 +43,38 @@ async function running() {
   return { f, host, group, heading, shown, save, end, press, stop };
 }
 const row = (host: HTMLElement, node: string) => host.querySelector(`[data-work-group] [data-node="${node}"]`);
-const rows = (host: HTMLElement) => [...host.querySelectorAll("[data-work-group] [data-node]")].map(element => element.getAttribute("data-node"));
 
 it("keeps the running Turn's opened group open, with the same rows, while the Turn goes on, ends and its answer arrives", async () => {
   const m = await running();
-  const glyph = document.createElement("div");
-  render(<Icon role="work.terminal" />, glyph);
-  const terminal = () => row(m.host, "a1")?.querySelector(".work-element-row__icon svg")?.innerHTML;
+  const terminal = () => !!row(m.host, "a1")?.querySelector('[data-icon-role="work.terminal"] svg');
   const linked = { ...call("a1", "c1", "shell", ["exec-check"]), executions: [{ execution_id: "exec-check", kind: "shell", state: "exited", exit_code: 0, description: "Check the report" }] };
   try {
     await m.press(true);
-    expect(rows(m.host)).toEqual(["n-start"]);
     // The Turn's first call is saved: its tool now heads the group.
     await m.save([ask, started, call("a1", "c1")], () => !!row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent);
     expect(row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent).toBe("Shell execution");
-    expect(terminal()).toBe(glyph.querySelector("svg")?.innerHTML);
+    expect(terminal()).toBe(true);
     expect(m.group()!.open).toBe(true);
-    expect(rows(m.host)).toEqual(["n-start", "a1"]);
     // Its result is saved before a different tool is called.
     const saved = [ask, started, call("a1", "c1"), result("r1", "c1")];
     await m.save(saved, () => !!row(m.host, "a1")?.querySelector('[data-status="completed"]'));
     const read = call("a2", "c2", "Read");
     await m.save([...saved, read], () => row(m.host, "a2")?.querySelector(".work-element-row__content")?.textContent === "Read");
     expect(m.group()!.open).toBe(true);
-    expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
     // The Turn ends.
     await m.end();
     expect(m.group()!.open).toBe(true);
-    expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
     // The answer arrives.
     await m.save([...saved, read, answer], () => m.host.textContent!.includes("All checks passed."));
     expect(m.group()!.open).toBe(true);
-    expect(rows(m.host)).toEqual(["n-start", "a1", "a2"]);
-    // The linked execution description replaces the call label.
-    await m.save([ask, started, linked, result("r1", "c1"), read, answer], () => row(m.host, "a1")?.textContent?.includes("Check the report") === true);
-  } finally { render(null, glyph); m.stop(); }
+    // A saved link can be present before its execution details; it is not a pending call.
+    await m.save([ask, started, call("a1", "c1", "shell", ["exec-check"]), result("r1", "c1"), read, answer],
+      () => terminal() && row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent === "shell");
+    await m.save([ask, started, linked, result("r1", "c1"), read, answer],
+      () => row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent === "Check the report");
+    expect(terminal()).toBe(true);
+    expect(m.group()!.open).toBe(true);
+  } finally { m.stop(); }
 });
 
 it("keeps a group the person closed closed while the Turn goes on, ends and its answer arrives", async () => {

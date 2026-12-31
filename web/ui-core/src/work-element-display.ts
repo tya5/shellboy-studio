@@ -69,6 +69,8 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       }
       if (facts.detailAvailability) context.push({ name: "detail_availability", value: facts.detailAvailability });
       const shells = executionId === undefined ? facts.shells : facts.shells.filter(shell => shell.execution_id === executionId);
+      const linked = facts.detailAvailability === "execution_linked" || (source.kind === "tool" && (source.executionIds?.length || source.executionId));
+      if (shells.length || (linked && name === "shell")) iconRole = "work.terminal";
       if (shells.length) {
         parts = shells.map(shell => shell.description?.trim() ? shell.description : shell.command_excerpt?.trim() ? shell.command_excerpt : name ?? word("work.executionContentMissing"));
         const first = shells[0]!;
@@ -90,7 +92,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
         }
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       } else {
-        if (name === "shell") {
+        if (name === "shell" && !linked) {
           iconRole = "work.terminal";
           parts = [word("output.shellSummary")];
         } else {
