@@ -35,8 +35,10 @@ async function followingConversation() {
   };
   const pointer = (target: EventTarget, type: string, pointerId = 1) =>
     act(() => { target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId })); });
+  /** The person's own scroll (a finger pan, the browser's autoscroll while a selection is dragged past the edge). */
+  const scroll = (top: number) => act(() => { box.scrollTop = top; box.dispatchEvent(new Event('scroll')); });
   const row = () => host.querySelector<HTMLElement>('[data-viewport-key]')!;
-  return { box, grow, pointer, row, end: () => height - 120,
+  return { box, grow, pointer, scroll, row, end: () => height - 120,
     done() { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
@@ -80,5 +82,30 @@ it('follows on while a pointer is held elsewhere, and every end of a press resum
     expect(page.box.scrollTop).toBe(page.end() - 20);
     page.pointer(window, 'pointerup', 3);
     expect(page.box.scrollTop).toBe(page.end());
+  } finally { page.done(); }
+});
+
+it('waits for the last of two touches, and never writes over the person\'s own scroll during a press', async () => {
+  const page = await followingConversation();
+  try {
+    await page.grow();
+    page.pointer(page.row(), 'pointerdown', 1);
+    page.pointer(page.row(), 'pointerdown', 2);
+    await page.grow();
+    page.pointer(window, 'pointerup', 1);
+    expect(page.box.scrollTop).toBe(page.end() - 20);
+    // A release outside the window still reaches the window (implicit capture): the last touch ends the hold.
+    page.pointer(window, 'pointerup', 2);
+    expect(page.box.scrollTop).toBe(page.end());
+    // The person's own scroll during a press (a finger pan, the autoscroll of a selection dragged past the edge) stands:
+    // nothing writes over it while the press is held.
+    page.pointer(page.row(), 'pointerdown', 3);
+    const writes = vi.spyOn(page.box, 'scrollTop', 'set');
+    page.scroll(100);
+    await page.grow();
+    await page.grow();
+    expect(writes.mock.calls).toEqual([[100]]);
+    expect(page.box.scrollTop).toBe(100);
+    page.pointer(window, 'pointercancel', 3);
   } finally { page.done(); }
 });
