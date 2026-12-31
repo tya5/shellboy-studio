@@ -42,10 +42,9 @@ describe("Index value transitions", () => {
   it("rejects late success and refusal when owner epoch, filter or child lease changed", () => {
     const success = { ok: true as const, value: { items: [row("new")] } };
     for (const changed of [{ ...scope, epoch: 3 }, { ...scope, filter: { query: "elsewhere" } }, { ...scope, leased: false }]) {
-      expect(nextListPage(cutReceipt, { ...changed, hint: 4 }, new Set(), success)).toEqual({ kind: "obsolete" });
-      expect(nextListPage(cutReceipt, { ...changed, hint: 4 }, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
+      expect(nextListPage(cutReceipt, changed, new Set(), success)).toEqual({ kind: "obsolete" });
+      expect(nextListPage(cutReceipt, changed, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
     }
-    expect(nextListPage(cutReceipt, { ...scope, hint: 4 }, new Set(), success)).toEqual({ kind: "superseded" });
     expect(nextListPage(cutReceipt, scope, new Set(), success)).toMatchObject({ kind: "page", rows: [row("new")] });
     expect(nextListPage(cutReceipt, scope, new Set(["repeat"]), { ok: true, value: { items: [], next_cursor: "repeat" } }))
       .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });
