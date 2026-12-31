@@ -1879,32 +1879,27 @@ export function Conversation({ enrolled, owners, ...props }: ConversationProps &
 
 function ConversationColumns(props: ConversationProps) {
   const { model, surface, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, panelCollapsed = false,
-    panelView: suppliedPanel, panelPlacement, rightPanel, onPanelWidth, previewPanelWidth, onRenameThread, onExpandDockedPanel } = props;
+    panelView: suppliedPanel, panelPlacement, rightPanel, inspectorReserve = 0, onPanelWidth, previewPanelWidth, onRenameThread, onExpandDockedPanel } = props;
   const t = model.t.value;
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const layout = useContext(SectionLayoutContext);
   const slot = useRef<HTMLDivElement>(null);
   const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
-  const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const directory = model.data.ownerDataDir.value;
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
-      // The docked inspector's width is reserved whether or not a Thread shows it, so showing or hiding it never refolds
-      // the panes (Studio #734).
-      const inspector = panelPlacement === "dock"
-        ? parseFloat(getComputedStyle(node).getPropertyValue(panelCollapsed ? "--size-shell-rail" : "--size-right-panel")) || 0 : 0;
-      const width = box.width - inspector;
+      const width = box.width - inspectorReserve;
       if (layout?.narrow || width > 0) model.setConversationSize({ width: layout?.narrow ? 0 : width, height: layout?.narrow ? 0 : box.height });
     };
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(node);
     return () => observer.disconnect();
-  }, [model, layout?.narrow, panelPlacement, panelCollapsed, rightPanel?.width]);
+  }, [model, layout?.narrow, inspectorReserve]);
   const { projection: projected, current, threadPane, thread } = model.conversationView(!!layout?.narrow);
   const arrangement = model.arrangement.value;
   const moved = projected && preview && reduceArrangement(arrangement, undefined,
@@ -1992,7 +1987,7 @@ function ConversationColumns(props: ConversationProps) {
       const line = next && shown.lines.findIndex(line => line.dimension === side && line.before.includes(group.selected.key));
       return line !== undefined && line >= 0 ? [host(group), separator(projected!.lines[line]!, shown.lines[line]!, group)] : [host(group)];
     }) : [host()]}
-    {inspectorPlaced && <ConversationInspectorFrame t={t} placement={panelPlacement} inspector={panelView.kind === "docked" ? setDock : undefined} panelView={panelView}
+    {inspectorPlaced && <ConversationInspectorFrame t={t} placement={panelPlacement} panelView={panelView}
       panelCollapsed={panelCollapsed} panelBounds={rightPanel} resizePanel={onPanelWidth} previewPanel={previewPanelWidth} sheetLabel={sheetLabel}
       focusSheetClose={!!(selectedBinding && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       panel={<MountedConversation.Provider value={selectedBinding}><PanelFailure.Provider value={phonePanel ? panelView.claimFailure : undefined}>
@@ -2063,6 +2058,8 @@ function EnrolledConversationBinding({ model, route, owners }: { model: AppModel
 
 type ConversationProps = { model: AppModel; surface: AppModel["surface"]["value"]; ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"];
   layoutContext?: DesignContext; onExpandDockedPanel?: () => void; panelCollapsed?: boolean; rightPanel?: WidthBounds;
+  /** What the shell's docked right panel takes beside the panes, as rendered (`rightPanelReservation`). */
+  inspectorReserve?: number;
   onPanelWidth?: (width: number) => void; previewPanelWidth?: (width: number | undefined) => void; panelView?: ConversationPanel; panelPlacement: PanelPlacement; onRenameThread?: () => void };
 
 function ConversationContent({ model, surface, ownerLabel, hostThread, group, geometry, draggedTab, panelView, revealHistory, openThreadPanel, openWorkPanel }: {
