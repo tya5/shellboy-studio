@@ -18,7 +18,7 @@ export type HomeWrite =
   | Readonly<{ kind: "keep"; directory: string; revision: string; record: HomeRecord }>
   | Readonly<{ kind: "reset"; directory: string; revision: string }>;
 export type HomeRefusal = "unauthorized" | "forbidden" | "invalid_slug" | "missing" | "too_large"
-  | "invalid_format" | "invalid_digest" | "invalid_thread" | "unavailable" | "busy" | "other_directory";
+  | "invalid_format" | "invalid_digest" | "invalid_thread" | "unavailable" | "busy" | "timed_out" | "other_directory";
 export type HomeRead<T> = { kind: "read"; value: T } | { kind: "refused"; reason: HomeRefusal };
 export type HomeWriteResult =
   | { kind: "saved"; choice: HomeChoice }

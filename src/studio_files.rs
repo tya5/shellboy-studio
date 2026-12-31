@@ -2,6 +2,7 @@
 use crate::{
     home_contract::{MAX_PROFILE_BYTES, Refusal},
     owner::Owner,
+    page_reads::PAGE_READ,
     server::{AppState, authorized},
 };
 use axum::{
@@ -13,7 +14,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::{sync::OwnedSemaphorePermit, time::Instant};
 
 mod directory;
 pub(crate) use directory::Directory;
@@ -76,7 +77,9 @@ pub(crate) fn selected(data: &Path, id: &str, kind: Kind) -> Result<Vec<u8>, Ref
     read(&dir, &format!("{id}.json"), kind.limit())
 }
 
-pub(crate) fn authorized_permit<O: Owner>(
+/// A page's own load of a Studio file (a layout or Home): signed in and well named, it waits for a
+/// shared permit as every file a page loads by itself does (Studio issue 728).
+pub(crate) async fn authorized_permit<O: Owner>(
     state: &AppState<O>,
     headers: &HeaderMap,
     id: Option<&str>,
@@ -88,10 +91,13 @@ pub(crate) fn authorized_permit<O: Owner>(
         return Err(Refusal::InvalidSlug);
     }
     state
-        .global
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| Refusal::Unavailable)
+        .page_reads
+        .permit(Instant::now() + PAGE_READ)
+        .await
+        .map_err(|status| match status {
+            StatusCode::GATEWAY_TIMEOUT => Refusal::TimedOut,
+            _ => Refusal::Unavailable,
+        })
 }
 
 pub(crate) async fn proposal<O: Owner>(
@@ -100,7 +106,7 @@ pub(crate) async fn proposal<O: Owner>(
     id: String,
     kind: Kind,
 ) -> Result<Response, Refusal> {
-    let permit = authorized_permit(state, headers, Some(&id))?;
+    let permit = authorized_permit(state, headers, Some(&id)).await?;
     let data = state.config.data_dir.clone();
     let bytes = tokio::task::spawn_blocking(move || {
         let _permit = permit;
@@ -133,5 +139,6 @@ pub(crate) fn status(reason: Refusal) -> StatusCode {
         }
         Refusal::Stale | Refusal::OtherDirectory => StatusCode::CONFLICT,
         Refusal::Busy | Refusal::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        Refusal::TimedOut => StatusCode::GATEWAY_TIMEOUT,
     }
 }

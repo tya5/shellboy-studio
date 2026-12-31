@@ -354,21 +354,22 @@ fn local(root: &Temp, team: bool) -> Router {
     local_with(OwnerFixture, root, team)
 }
 
-fn local_with(owner: impl Owner, root: &Temp, team: bool) -> Router {
-    bridge_router(
-        Shared::new(
-            Arc::new(owner),
-            Hub::new(),
-            Auth::disabled(),
-            ServerConfig {
-                listen: "127.0.0.1:8751".parse().unwrap(),
-                extra_hosts: Vec::new(),
-                debug: false,
-                data_dir: root.0.clone(),
-                config_dir: root.0.clone(),
-            },
-        ),
-        team,
+fn local_with<O: Owner>(owner: O, root: &Temp, team: bool) -> Router {
+    bridge_router(local_state(owner, root), team)
+}
+
+fn local_state<O: Owner>(owner: O, root: &Temp) -> AppState<O> {
+    Shared::new(
+        Arc::new(owner),
+        Hub::new(),
+        Auth::disabled(),
+        ServerConfig {
+            listen: "127.0.0.1:8751".parse().unwrap(),
+            extra_hosts: Vec::new(),
+            debug: false,
+            data_dir: root.0.clone(),
+            config_dir: root.0.clone(),
+        },
     )
 }
 
@@ -530,48 +531,73 @@ async fn home_http_refuses_another_directory_before_core_or_file_work() {
         assert_eq!(ask(Method::POST, path, reset.clone()).await, other);
     }
     assert!(!studio.exists());
-    // A saturated bridge still names the directory first.
-    let state = Shared::new(
-        Arc::new(UnaskedOwner),
-        Hub::new(),
-        Auth::disabled(),
-        ServerConfig {
-            listen: "127.0.0.1:8751".parse().unwrap(),
-            extra_hosts: Vec::new(),
-            debug: false,
-            data_dir: root.0.clone(),
-            config_dir: root.0.clone(),
-        },
-    );
+    // A saturated bridge still names the directory first, at once.
+    let state = local_state(UnaskedOwner, &root);
+    let _held = state
+        .global
+        .clone()
+        .try_acquire_many_owned(state.global.available_permits() as u32)
+        .unwrap();
+    let (_, answer) = local_request(
+        bridge_router(state, false),
+        Method::GET,
+        selection(&first.0),
+        "http://127.0.0.1:8751",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(answer, json!({"kind":"refused","reason":"other_directory"}));
+}
+
+/// Layout and Home files are loads a page makes by itself: with every shared permit taken they wait
+/// for one, and answer once it is free (Studio issue 728).
+#[tokio::test]
+async fn studio_files_a_page_loads_wait_for_a_permit() {
+    use futures_util::{FutureExt, future::join_all};
+    let root = Temp::new();
+    for (dir, name, body) in [
+        ("layouts", "ten.json", "{}"),
+        ("homes", "today.json", SOURCE),
+    ] {
+        fs::create_dir(root.0.join("studio").join(dir)).unwrap();
+        fs::write(root.0.join("studio").join(dir).join(name), body).unwrap();
+    }
+    let state = local_state(OwnerFixture, &root);
     let held = state
         .global
         .clone()
         .try_acquire_many_owned(state.global.available_permits() as u32)
         .unwrap();
-    let busy = bridge_router(state, false);
-    for (path, refusal) in [
-        (selection(&first.0), "other_directory"),
-        (selection(&root.0), "unavailable"),
-    ] {
-        let (_, answer) = local_request(
-            busy.clone(),
-            Method::GET,
-            path,
-            "http://127.0.0.1:8751",
-            Value::Null,
-        )
-        .await;
-        assert_eq!(answer, json!({"kind":"refused","reason":refusal}));
+    let app = bridge_router(state, false);
+    let urls = [
+        "/layout-files".to_owned(),
+        "/layout-files/ten".to_owned(),
+        "/home-files/today".to_owned(),
+        selection(&root.0),
+    ];
+    let mut loads: Vec<_> = urls
+        .iter()
+        .map(|url| {
+            Box::pin(
+                app.clone().oneshot(
+                    Request::get(url)
+                        .header(header::HOST, "127.0.0.1:8751")
+                        .body(Body::empty())
+                        .unwrap(),
+                ),
+            )
+        })
+        .collect();
+    for (load, url) in loads.iter_mut().zip(&urls) {
+        assert!(
+            load.as_mut().now_or_never().is_none(),
+            "{url} must wait, not answer"
+        );
     }
     drop(held);
-    let own = ask(Method::GET, selection(&root.0), Value::Null).await;
-    assert_eq!(
-        own,
-        (
-            StatusCode::OK,
-            json!({"kind":"standard","revision":"standard"})
-        )
-    );
+    for (response, url) in join_all(loads).await.into_iter().zip(&urls) {
+        assert_eq!(response.unwrap().status(), StatusCode::OK, "{url}");
+    }
 }
 
 #[cfg(unix)]
