@@ -512,6 +512,29 @@ it.each([
   } finally { dispose(); }
 });
 
+it.each([
+  ["en", { kind: "not_found" }, "The executable in Command was not found."],
+  ["ja", { kind: "not_found" }, "コマンドに指定した実行ファイルが見つかりません。"],
+  ["en", { kind: "not_executable" }, "not_executable"],
+  ["en", { kind: "exited", code: 17 }, "exit17"],
+  ["en", { kind: "unknown" }, "The owner could not complete this check."],
+] as const)("shows the form outcome for a typed owner refusal (%s %j)", async (lang, failure, expected) => {
+  const { t, tr, host, button, click, dispose } = await mount(lang, "agent-a");
+  try {
+    const request = t.request("connection.test", selectedCheck());
+    click(button(tr("agentConnection.check")));
+    const generic = tr("agentConnection.checkUnavailable");
+    const words = expected === "not_executable" ? tr("agentConnection.launchNotExecutable")
+      : expected === "exit17" ? tr("agentConnection.launchExitCode", { status: 17 }) : expected;
+    const outcome = domPublication(host, () => host.textContent!.includes(words) || host.textContent!.includes(generic));
+    try {
+      t.ownerError((await request).id, "io_failed", "The handler could not start", { launch_failure: failure });
+      await outcome.promise;
+      expect(host.textContent).toContain(words);
+    } finally { outcome.dispose(); }
+  } finally { dispose(); }
+});
+
 it("gives the HTTP format choices one shared unreadable-setting explanation", async () => {
   const { t, tr, host, button, click, change, dispose } = await mount();
   try {

@@ -32,7 +32,7 @@ Download Studio from the [latest published release](https://github.com/tya5/shel
 ### macOS desktop ZIP
 
 1. On Apple silicon with macOS 14 or later, download and extract the `aarch64-apple-darwin` desktop ZIP. It includes Core.
-2. Open **Shellboy Studio.app**. The app is unsigned and not notarized; use **Open Anyway** in **System Settings > Privacy & Security** only if you trust the verified download.
+2. Open **Shellboy Studio.app**. The app is not signed with an Apple Developer ID and is not notarized; use **Open Anyway** in **System Settings > Privacy & Security** only if you trust the verified download.
 3. Continue in the browser that opens. The launcher attaches to Core or starts the bundled copy.
 
 ### Linux desktop AppImage
@@ -49,7 +49,7 @@ Download Studio from the [latest published release](https://github.com/tya5/shel
 
 The macOS and Windows desktop ZIPs and the Linux desktop AppImage all include Core and the pinned Shellboy Services tools (`shellboy-acp`, `shellboy-editor`, `shellboy-mcp`) and recipes. Studio puts the tools on the PATH of Core it starts; it does not change the PATH of an already running Core. On macOS the tools and recipes are in the app’s `Contents/Resources/bin/` and `Contents/Resources/recipes/`; on Windows the tools sit next to `shellboy.exe` and the recipes are in `recipes/`. See [guide and recipe setup](docs/guides/user-guide.md#manage-instructions-and-docs-sources). Studio does not start or configure any of these services for you.
 
-On first run, choose **Connect a model service**, or **Import settings** if you have a portable TOML file. An API key, when required, is separate from a Claude or ChatGPT subscription. See [Connect a model](docs/guides/user-guide.md#connect-a-model).
+On first run, choose **Connect a model service**, or **Import settings** if you have a portable TOML file. An API key is separate from a Claude or ChatGPT subscription. Claude Code and Codex are connected under External agent. See [Connect a model](docs/guides/user-guide.md#connect-a-model).
 
 ## Upgrading and connecting
 

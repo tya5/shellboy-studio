@@ -88,10 +88,12 @@ def main():
         root = Path(tmp)
         app = stage(root, args.studio_bin, args.core_bin, version, studio, core, args.release, args.services)
         notice_payload.copy(args.notices, app / "Contents/Resources")
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True)
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(archive)], check=True)
         unpack = root / "unpack"
         subprocess.run(["ditto", "-x", "-k", str(archive), str(unpack)], check=True)
         assert [p.name for p in unpack.iterdir()] == [app.name]
+        subprocess.run(["codesign", "--verify", "--deep", "--strict", str(unpack / app.name)], check=True)
         contents = unpack / app.name / "Contents"
         notice_payload.verify(args.notices, lambda name: (contents / "Resources" / name).read_bytes())
         assert (contents / "Info.plist").read_bytes() == (app / "Contents/Info.plist").read_bytes()
@@ -104,7 +106,7 @@ def main():
                 assert os.access(target, os.X_OK)
         for source, target in [(args.studio_bin, contents / "MacOS/shellboy-studio"), (args.core_bin, contents / "Resources/bin/shellboy")]:
             assert target.is_file() and os.access(target, os.X_OK)
-            assert target.read_bytes() == source.read_bytes()
+            assert target.read_bytes() == (app / target.relative_to(unpack / app.name)).read_bytes()
             assert subprocess.check_output([target, "--version"]) == subprocess.check_output([source, "--version"])
     print(archive.name)
 

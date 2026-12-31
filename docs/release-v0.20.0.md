@@ -10,6 +10,13 @@ Changes since Studio v0.19.0.
 - Quit Studio and [confirm Core has exited](https://github.com/tya5/shellboy/blob/v0.33.0/docs/guides/user-guide.md#stop-core-and-confirm-it-exited). Back up the entire Core data directory and any configuration stored elsewhere. Replace Core, Services, and Studio together, then reload every open Studio tab. Core migrates its data to schema 108 at startup; restore the pre-upgrade Core backup before running the old version again.
 - If another Studio is enrolled, update both. Before updating, verify any unconfirmed remote answer on the Studio that owns the question rather than sending it again.
 
+### First launch
+
+- The macOS app is not signed with an Apple Developer ID and is not notarized.
+- On macOS, if Studio opens from `/`, a newly started Core starts in your home folder if it can open it.
+- The API-key form explains that a key is separate from a subscription and lists where to connect Claude Code and Codex.
+- Check connection tells you when the external agent command cannot be found or started.
+
 ### Conversation tabs and panes
 
 - At desktop width, choose “Open in a tab” from a Thread’s row menu to keep several Conversations open. Switch back to pick up where you were reading. Move tabs by dragging them or by using the open-tabs list menu.
@@ -49,6 +56,13 @@ Studio v0.19.0 からの変更点です。
 - デスクトップ版には Studio v0.20.0、Core v0.33.0、Services v0.15.0 が同梱されます。個別にインストールする場合も同じ組み合わせを使ってください。必要な Core の最小バージョンは v0.33.0（ネイティブ IPC 147、Core CLI 契約 2）です。
 - Studio を終了し、[Core が終了したことを確認](https://github.com/tya5/shellboy/blob/v0.33.0/docs/guides/user-guide.ja.md#core-を停止して終了を確認する)してから、Core のデータディレクトリ全体と、別の場所にある設定をバックアップしてください。Core、Services、Studio を一緒に入れ替え、開いている Studio のタブをすべて読み込み直してください。Core は起動時にデータをスキーマ 108 に移行します。旧版に戻すときは、起動前に更新前の Core のバックアップを復元してください。
 - ほかの Studio を登録している場合は、両方を更新してください。結果が未確認の回答は、送り直すのではなく、更新前に質問のある Studio で確認してください。
+
+### 初回起動
+
+- macOS アプリには Apple の Developer ID による署名と公証はありません。
+- macOS で `/` から Studio を開くと、新しく起動する Core は、開ける場合はホームフォルダーを使います。
+- API キーの入力欄で、キーとサブスクリプションの違いと、Claude Code と Codex の接続先を案内します。
+- 外部エージェントのコマンドが見つからない場合や起動できない場合は、接続の確認で理由を表示します。
 
 ### 会話をタブで開く・並べて開く
 

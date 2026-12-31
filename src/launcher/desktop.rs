@@ -1,6 +1,8 @@
 mod maintenance;
 mod rescue;
 mod storage;
+#[cfg(target_os = "macos")]
+mod working_directory;
 
 #[cfg(target_os = "linux")]
 use super::linux as platform;
@@ -232,10 +234,17 @@ impl Launch {
             ));
         }
         let marker_path = dir.join("running.json");
-        let bundled = platform::bundled_core(
-            &std::env::current_exe().map_err(|e| Failure::new(Cause::Settings, io(e)))?,
-        )
-        .map_err(|e| Failure::new(Cause::MissingCore, e))?;
+        let exe = std::env::current_exe().map_err(|e| Failure::new(Cause::Settings, io(e)))?;
+        let bundled =
+            platform::bundled_core(&exe).map_err(|e| Failure::new(Cause::MissingCore, e))?;
+        #[cfg(target_os = "macos")]
+        let core_cwd = working_directory::core_working_directory(
+            cwd,
+            PathEnvironment::current().home.as_deref(),
+            |path| fs::read_dir(path).is_ok(),
+        );
+        #[cfg(not(target_os = "macos"))]
+        let core_cwd = cwd.to_owned();
         if !bundled.is_file() {
             return Err(Failure::new(
                 Cause::MissingCore,
@@ -285,7 +294,7 @@ impl Launch {
         let owner = ManagedOwner {
             bundled,
             config,
-            cwd: cwd.into(),
+            cwd: core_cwd,
             log: dir.join("owner.log"),
             data: data_dir.clone(),
             env: None,
