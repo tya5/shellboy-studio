@@ -65,7 +65,7 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
 | `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}`; examines up to 4096 entries in the requested directory |
 | `shellboy.data.onChange(fn)` | Calls `fn({paths})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, a service configured to use that folder, or the page itself. Returns a function that stops it. Watches up to 4096 entries across `data/` |
-| `shellboy.thread.send(text, {thread, deliver})` | Sends a message recorded as `external_cli` with the sender label `app:<artifact ID>`, not as a message from a person. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
+| `shellboy.thread.send(text, {thread, deliver})` | Sends a message recorded as `external_cli` with the sender label `app:<App title>`, not as a message from a person. The title is that of the App version this page runs, on one line, cut to 64 characters with `…`. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
 | `shellboy.thread.get(thread?)` | A Thread details object: `thread_id`, `title`, `cwd`, `connection`, `model`, `agents_path`, `shells_count`; optional fields include `run_id`, `turn_id`, `parent_thread_id`, `effort` and `archived_at` |
 | `shellboy.thread.messages({thread, limit, cursor, since})` | `{items, limit, filters, next_cursor?}`, oldest first, as `shellboy history list` returns them |
 | `shellboy.threads.list({query, limit, cursor, archived})` | `{items, limit, filters, next_cursor?}`; each item has `thread_id`, `title`, `cwd`, `state`, `activity`, `updated_at` and `excerpt`; `parent_thread_id` and `archived_at` may be omitted |
@@ -205,9 +205,13 @@ mv lesson/data/.next lesson/data/state.json
 ```
 
 **What the Thread receives.** Before the message body, the model receives the
-sender kind `external_cli` and the self-asserted label `app:<artifact ID>`.
+sender kind `external_cli` and the self-asserted label `app:<App title>`.
 These saved sender facts are also available from `shellboy history list`
 (`provenance.sender`) and `shellboy message get --message ID` (`sender`).
+
+Find the App with `shellboy artifact list --thread "$SHELLBOY_THREAD_ID"`. The
+model reads the title, so do not put secrets in it. A rename changes later
+messages only; two Apps with the same title give the same label.
 
 When the label matches an App this Thread made, treat the message as that App's
 request for ordinary work already in scope. Do not refuse just because it came

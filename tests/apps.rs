@@ -1327,6 +1327,46 @@ async fn data_detects_concurrent_writes_and_stays_inside() {
     }
 }
 
+/// The label is the served title on one line, cut to Core's 64 characters (#731).
+#[tokio::test]
+async fn an_app_message_is_signed_with_its_title() {
+    let f = fixture().await;
+    for (name, title) in [
+        (
+            "long",
+            format!("  Release\nboard\u{2028}{}\t", "界".repeat(80)),
+        ),
+        ("blank", " \n ".to_owned()),
+    ] {
+        write_app(&f, name, "bound", &[PAGE]);
+        f.register(
+            name,
+            "bound",
+            &title,
+            format!("shellboy-app:{}", f.apps.join(name).display()),
+            None,
+        );
+        assert_eq!(
+            call(&f, name, "thread.send", json!({"text":"hi"})).await["ok"],
+            true
+        );
+    }
+    let labels: Vec<_> = f
+        .owner
+        .other_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|c| match c {
+            Command::MessageSend(s) => s.sender_label.clone(),
+            _ => None,
+        })
+        .collect();
+    let long = format!("app:Release board {}…", "界".repeat(45));
+    assert_eq!(long.chars().count(), 64);
+    assert_eq!(labels, [long, "app".to_owned()]);
+}
+
 #[tokio::test]
 async fn messages_are_recorded_as_from_the_app_not_a_person() {
     let f = fixture().await;
