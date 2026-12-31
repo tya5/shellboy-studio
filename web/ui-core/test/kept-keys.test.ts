@@ -26,7 +26,8 @@ it("allows explicit removal and narrower shadowing but refuses a same-scope chor
 
 it("distinguishes malformed, newer and oversized sources", () => {
   expect(parseKeptKeys("{")).toMatchObject({ ok: false, reason: "invalid_format" });
-  expect(parseKeptKeys('{"version":2,"bindings":[],"without":[]}')).toMatchObject({ ok: false, reason: "unsupported_version" });
+  expect(parseKeptKeys('{"version":2,"future":true}')).toMatchObject({ ok: false, reason: "unsupported_version" });
+  expect(parseKeptKeys('{"version":1.0,"bindings":[],"without":[]}').ok).toBe(true);
   expect(parseKeptKeys(" ".repeat(4097))).toMatchObject({ ok: false, reason: "too_large" });
 });
 

@@ -18,8 +18,9 @@ export function parseKeptKeys(source: string) {
   if (new TextEncoder().encode(source).length > MAX_KEYS_BYTES) return fail("too_large");
   let value: unknown;
   try { value = JSON.parse(source); } catch { return fail("invalid_format"); }
-  if (!object(value) || Object.keys(value).length !== 3 || !Array.isArray(value.bindings) || !Array.isArray(value.without) || !Number.isInteger(value.version)) return fail("invalid_format");
+  if (!object(value) || typeof value.version !== "number") return fail("invalid_format");
   if (value.version !== 1) return fail("unsupported_version");
+  if (Object.keys(value).length !== 3 || !Array.isArray(value.bindings) || !Array.isArray(value.without)) return fail("invalid_format");
   const diagnostics: Diagnostic[] = [];
   const rows: (Row & { ref: RowRef })[] = [];
   for (const [field, entries] of [["bindings", value.bindings], ["without", value.without]] as const) {

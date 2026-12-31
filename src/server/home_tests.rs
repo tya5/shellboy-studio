@@ -702,7 +702,7 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
     let studio = root.0.join("studio");
     fs::create_dir(studio.join("keys")).unwrap();
     let proposal = studio.join("keys/work.json");
-    fs::write(&proposal, r#"{"version":1,"bindings":[{"command":"future.command","scope":"everywhere","keys":["a"]}],"without":[]}"#).unwrap();
+    fs::write(&proposal, r#"{"version":1.0,"bindings":[{"command":"future.command","scope":"everywhere","keys":["a"]}],"without":[]}"#).unwrap();
     let home = studio.join("home.json");
     fs::write(&home, b"unchanged Home").unwrap();
     let app = local(&root, false);
@@ -764,10 +764,7 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
     for (bytes, reason) in [
         (b"broken JSON".to_vec(), "malformed"),
         (vec![b' '; 32769], "too_large"),
-        (
-            b"{\"version\":2,\"slug\":\"work\",\"digest\":\"\",\"source\":\"\"}".to_vec(),
-            "version",
-        ),
+        (br#"{"version":2,"future":true}"#.to_vec(), "version"),
     ] {
         fs::write(&file, &bytes).unwrap();
         let (status, broken) = request(Method::GET, Value::Null).await;
