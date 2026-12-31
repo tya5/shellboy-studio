@@ -1,11 +1,17 @@
+import { resolveShortcut } from "../src/shortcut-map";
 import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
   LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, statusOfActivity, statusOfShell,
-  translator, usageFacts, keyboardCommand,
+  translator, usageFacts,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
 import type { ThreadSummary, ThreadDetails } from "../../data/src";
+
+const keyboardCommand = (key: Parameters<typeof resolveShortcut>[2], scope: "studio" | "conversation") => {
+  const result = resolveShortcut([], scope === "studio" ? "settings" : "conversation", key);
+  return result?.kind === "command" ? result.command : undefined;
+};
 
 const s = (id: string, extra: Record<string, unknown> = {}) => summary(id, extra) as unknown as ThreadSummary;
 const d = (extra: Record<string, unknown>) => details("a", extra) as unknown as ThreadDetails;

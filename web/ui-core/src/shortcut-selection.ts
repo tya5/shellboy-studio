@@ -53,7 +53,7 @@ export class ShortcutSelection {
         return;
       }
       held.saved.value = answer;
-      if (selected || feedback?.owner === "read") held.feedback.value = undefined;
+      if (feedback?.owner === "reset" ? answer.kind === "standard" : selected || feedback?.owner === "read") held.feedback.value = undefined;
       if (selected && feedback?.lost && typeof recover === "symbol" && answer.kind === "kept" && sameRecord(answer.record, feedback.lost.record))
         this.promote(recover, feedback.lost.epoch);
     });

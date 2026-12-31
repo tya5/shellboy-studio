@@ -5,3 +5,6 @@
 .shortcut-trial { flex: 1; min-height: 0; overflow: auto; padding: var(--space-16) var(--space-24); }
 
 .shortcut-set-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.shortcuts-settings .page-header-item-title { gap: var(--space-16); }
+.shortcut-set-name.nav-link { text-decoration: none; }

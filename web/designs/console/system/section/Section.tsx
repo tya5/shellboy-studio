@@ -399,10 +399,13 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
         if (row.family === "list") return null;
         if (row.value.kind === "shortcut") return <dl key={row.id} class="section-shortcut-row" data-unavailable={row.value.unavailable || undefined}>
           <dt><Icon role={row.value.icon} size="small" /><span>{row.label}</span>
-            <span class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : row.value.custom ? "shortcuts.custom" : "shortcuts.default")}</span>
           </dt>
           <dd>{row.value.strike ? <s>{formatProperty(row.value, t, language, clock)}</s> : formatProperty(row.value, t, language, clock)}</dd>
-          {row.value.winners?.map(winner => <dd class="section-shortcut-winner" key={winner.label}><Icon role={winner.icon} size="small" />{winner.label}{winner.unavailable && ` · ${t("shortcuts.unavailable")}`}</dd>)}
+          <dd class="section-shortcut-source">{t(row.value.unavailable ? "shortcuts.unavailable" : row.value.custom ? "shortcuts.custom" : "shortcuts.default")}</dd>
+          {row.value.winners?.map(winner => <dd class="section-shortcut-winner" key={`${winner.scope}:${winner.command}`}>
+            <Icon role={winner.icon} size="small" /><span>{winner.scope && `${t(winner.scope)}: `}{t(winner.command)}</span>
+            {winner.unavailable && <span class="section-shortcut-unavailable">{t("shortcuts.unavailable")}</span>}
+          </dd>)}
         </dl>;
         const editor = row.family === "property" ? row.editor : undefined;
         const blockedBy = row.family === "property" && row.sharedBlocker?.edit ? rowBlocker(row) : undefined;

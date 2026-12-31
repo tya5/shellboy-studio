@@ -1,3 +1,5 @@
+import type { MessageKey } from "../../../../ui-core/src/i18n";
+
 import type { InlineText } from "../InlineText";
 import type { RefusalOperation } from "../../../../ui-core/src/refusal-words";
 import type { CountFact, ExactCountFact } from "../components/StableValue";
@@ -117,7 +119,7 @@ type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | C
 export const INDEX_CONTENT = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
 
 export type PropertyValue = { readonly kind: "text"; readonly text: string } | NumberValue | Path | Code | Scope | { readonly kind: "count-phrase"; readonly pattern: string; readonly facts: Readonly<Record<string, CountFact>> } | ShortValue
-  | { readonly kind: "shortcut"; readonly custom?: boolean; readonly strike?: boolean; readonly winners?: readonly { icon: IconRole; label: string; unavailable: boolean }[]; readonly key: string; readonly unavailable: boolean; readonly icon: IconRole }
+  | { readonly kind: "shortcut"; readonly custom?: boolean; readonly strike?: boolean; readonly winners?: readonly { icon: IconRole; scope?: MessageKey; command: MessageKey; unavailable: boolean }[]; readonly key: string; readonly unavailable: boolean; readonly icon: IconRole }
   | { readonly kind: "unknown-until-run" }
   | { readonly kind: "expiry"; readonly ms: number }
   | { readonly kind: "unreported-resource"; readonly reason?: string }
