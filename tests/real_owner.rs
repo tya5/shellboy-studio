@@ -3046,12 +3046,14 @@ async fn an_app_message_is_recorded_as_from_the_app() {
         },
         cancel.clone(),
     );
+    let connected = state.hub.desktop_ready();
     tokio::spawn(shellboy_studio::server::serve(
         listener,
         state.clone(),
         fast_poll(),
         cancel.clone(),
     ));
+    connected.await.unwrap();
     let created = shellboy_studio::owner::Owner::call(
         &*owner,
         shellboy::protocol::Command::ThreadCreate(

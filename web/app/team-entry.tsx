@@ -41,7 +41,7 @@ render(<main class="team-entry">
     <p>{description}</p>
     {(state === 'unreachable' || (state === 'not_ready' && gateway)) && <div class="team-entry-actions">
       {state === 'unreachable' && <Button variant="retry" onClick={() => location.reload()}>{t('teamEntry.retryConnection')}</Button>}
-      {oidc ? <SignOut onSignOut={() => signOut(new SessionCopy(() => sessionStorage))} label={copy.signOut} t={() => copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
+      {oidc ? <SignOut onSignOut={() => signOut(() => new SessionCopy(() => sessionStorage).end())} label={copy.signOut} t={() => copy.retrySignOut} pendingReason={copy.signingOut} /> : gateway && <a class="nav-link" href={gateway}>{copy.manageGateway}</a>}
     </div>}
     {state === 'signed_out' && gateway && <div><Button variant="primary" href={gateway}>{oidc ? copy.signIn : copy.gateway}</Button></div>}
   </div>

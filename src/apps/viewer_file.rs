@@ -24,7 +24,6 @@ const PAGE_BYTES: u64 = 48 * 1024;
 
 #[derive(Clone)]
 pub(super) struct Grant {
-    pub instance: String,
     pub path: String,
     target: PathBuf,
 }
@@ -158,24 +157,16 @@ impl<O: Owner> Apps<O> {
             return Err(UNAVAILABLE);
         }
         Ok(Grant {
-            instance: instance.into(),
             path: path.into(),
             target,
         })
     }
 
-    pub(crate) fn retire_viewer(&self, name: &str, session: &str, instance: &str) {
-        let mut sessions = self
-            .sessions
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+    /// Ends an App's file session on its page's behalf. An embedded session ends with its own scope.
+    pub(crate) fn retire(&self, name: &str, session: &str) {
+        let mut sessions = self.sessions();
         if let Some(index) = sessions.iter().position(|(id, opened)| {
-            id == session
-                && opened.artifact == name
-                && opened
-                    .viewer
-                    .as_ref()
-                    .is_some_and(|grant| grant.instance == instance)
+            id == session && opened.artifact == name && opened.embedded.is_none()
         }) && let Some((_, retired)) = sessions.remove(index)
         {
             retired.retire();
@@ -186,12 +177,9 @@ impl<O: Owner> Apps<O> {
         self: &Arc<Self>,
         name: &str,
         session: &str,
-        instance: &str,
         args: Value,
     ) -> Value {
-        let result = self
-            .viewer_read_inner(name, session, instance, args, read_page)
-            .await;
+        let result = self.viewer_read_inner(name, session, args, read_page).await;
         match result {
             Ok(page) => json!({ "ok": true, "result": page }),
             Err((code, message)) => {
@@ -204,13 +192,9 @@ impl<O: Owner> Apps<O> {
         &self,
         name: &str,
         session: &str,
-        instance: &str,
         args: Value,
         reader: impl for<'a> AsyncFnOnce(&'a Path, &'a str, Option<&'a str>) -> Result<Value, Refusal>,
     ) -> Result<Value, Refusal> {
-        if self.viewer_instance().as_deref() != Some(instance) {
-            return Err(UNAVAILABLE);
-        }
         if !self.owner.is_local_ipc() {
             return Err((
                 "remote_core_unavailable",
@@ -218,24 +202,11 @@ impl<O: Owner> Apps<O> {
             ));
         }
         let request: Read = serde_json::from_value(args).map_err(|_| INVALID)?;
-        let opened = {
-            let sessions = self
-                .sessions
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            sessions
-                .iter()
-                .find(|(id, opened)| {
-                    id == session
-                        && opened.artifact == name
-                        && !opened.page
-                        && opened.viewer.as_ref().is_some_and(|grant| {
-                            grant.instance == instance && grant.path == request.path
-                        })
-                })
-                .map(|(_, opened)| opened.clone())
-                .ok_or(UNAVAILABLE)?
-        };
+        let opened = (self.launched(name, session).ok())
+            .filter(|opened| {
+                (opened.viewer.as_ref()).is_some_and(|grant| grant.path == request.path)
+            })
+            .ok_or(UNAVAILABLE)?;
         let grant = opened.viewer.as_ref().ok_or(UNAVAILABLE)?;
         let _permit = tokio::select! {
             biased;
@@ -243,15 +214,12 @@ impl<O: Owner> Apps<O> {
             permit = self.page_reads.permit(Instant::now() + PAGE_READ) => permit
                 .map_err(|_| ("busy", "File readers are busy"))?,
         };
-        if self.viewer_instance().as_deref() != Some(instance) {
-            return Err(UNAVAILABLE);
-        }
         let page = tokio::select! {
             biased;
             _ = opened.retired.cancelled() => return Err(UNAVAILABLE),
             page = reader(&grant.target, session, request.cursor.as_deref()) => page?,
         };
-        if opened.retired.is_cancelled() || self.viewer_instance().as_deref() != Some(instance) {
+        if self.launched(name, session).is_err() {
             return Err(UNAVAILABLE);
         }
         Ok(page)
@@ -309,20 +277,7 @@ mod tests {
 
     fn with_owner(folder: &Path, local: bool) -> Arc<Apps<FixtureOwner>> {
         let hub = crate::hub::Hub::new();
-        hub.apply_events(
-            Some((
-                crate::hub::connected(
-                    Some("owner-a".into()),
-                    shellboy::protocol::PROTOCOL_VERSION,
-                    None,
-                ),
-                crate::envelope::OwnerEvent::Connected,
-            )),
-            [],
-            None,
-            vec![],
-            crate::hub::EventUpdate::default(),
-        );
+        hub.connect("owner-a");
         Apps::new(
             Arc::new(FixtureOwner {
                 folder: folder.into(),
@@ -353,19 +308,29 @@ mod tests {
         std::fs::write(folder.join("app.json"), manifest(false).to_string()).unwrap();
         std::fs::write(folder.join("accepted.csv"), "name\nvalue\n").unwrap();
         let apps = with_owner(&folder, true);
-        let launch = || apps.open_at("app-a", Some(&ARGS), &super::super::OpenIntent::Ordinary);
+        let scope = super::super::ConnectionScope::new();
+        let launch = || {
+            apps.open_at(
+                "app-a",
+                Some(&ARGS),
+                &super::super::OpenIntent::Ordinary,
+                &scope,
+            )
+        };
         static ARGS: std::sync::LazyLock<Value> =
             std::sync::LazyLock::new(|| json!({ "path": "accepted.csv" }));
-        assert!(
-            launch().await.unwrap_or_else(|error| panic!("{}", error.1))["viewer_session"]
-                .is_null()
+        let ordinary = launch().await.unwrap_or_else(|error| panic!("{}", error.1));
+        let session = ordinary["session"].as_str().unwrap();
+        assert_eq!(
+            apps.viewer_read("app-a", session, ARGS.clone()).await["error"]["code"],
+            UNAVAILABLE.0
         );
+        apps.retire("app-a", session);
+        assert!(apps.sessions().is_empty());
         std::fs::write(folder.join("app.json"), manifest(true).to_string()).unwrap();
         let opened = launch().await.unwrap_or_else(|error| panic!("{}", error.1));
-        let session = opened["viewer_session"].as_str().unwrap();
-        let result = apps
-            .viewer_read("app-a", session, "owner-a", ARGS.clone())
-            .await;
+        let session = opened["session"].as_str().unwrap();
+        let result = apps.viewer_read("app-a", session, ARGS.clone()).await;
         assert_eq!(
             STANDARD
                 .decode(result["result"]["base64"].as_str().unwrap())
@@ -373,7 +338,7 @@ mod tests {
             b"name\nvalue\n"
         );
         assert_eq!(
-            apps.viewer_read("app-a", session, "owner-a", json!({ "path": "other.csv" }))
+            apps.viewer_read("app-a", session, json!({ "path": "other.csv" }))
                 .await["error"]["code"],
             UNAVAILABLE.0
         );
@@ -381,34 +346,27 @@ mod tests {
         {
             use futures_util::FutureExt;
             let taken = apps.global.try_acquire().unwrap();
-            let mut waiting = Box::pin(apps.viewer_read("app-a", session, "owner-a", ARGS.clone()));
+            let mut waiting = Box::pin(apps.viewer_read("app-a", session, ARGS.clone()));
             assert!(waiting.as_mut().now_or_never().is_none());
             drop(taken);
             assert_eq!(waiting.await["ok"], true);
         }
         let (entered, held) = tokio::sync::oneshot::channel();
-        let read = apps.viewer_read_inner(
-            "app-a",
-            session,
-            "owner-a",
-            ARGS.clone(),
-            async |target, _, _| {
-                assert_eq!(target, folder.join("accepted.csv"));
-                entered.send(()).unwrap();
-                std::future::pending().await
-            },
-        );
-        let retire = async {
+        let read = apps.viewer_read_inner("app-a", session, ARGS.clone(), async |target, _, _| {
+            assert_eq!(target, folder.join("accepted.csv"));
+            entered.send(()).unwrap();
+            std::future::pending().await
+        });
+        let replace = async {
             held.await.unwrap();
-            apps.retire_viewer("app-a", session, "owner-a");
+            apps.hub.connect("owner-b");
         };
-        let (result, ()) = tokio::join!(read, retire);
+        let (result, ()) = tokio::join!(read, replace);
         assert_eq!(result, Err(UNAVAILABLE));
+        assert!(apps.sessions().is_empty());
         let remote = with_owner(&folder, false);
         assert_eq!(
-            remote
-                .viewer_read("app-a", session, "owner-a", ARGS.clone())
-                .await["error"]["code"],
+            remote.viewer_read("app-a", session, ARGS.clone()).await["error"]["code"],
             "remote_core_unavailable"
         );
     }

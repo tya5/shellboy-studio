@@ -16,7 +16,6 @@ import { AppsHost } from "../screens/Apps";
 import { SettingsView } from "../screens/SettingsView";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
-import { peekOwnerScope } from "../../../ui-core/src/owner-connection";
 
 const screens = { apps: AppsHost, settings: SettingsView, analytics: Analytics };
 type MenuView = keyof typeof screens;
@@ -104,8 +103,8 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
   const m = mount();
   const { model, host } = m;
   try {
-    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, labels: [], url: "/fixture-app.html",
-      owner: peekOwnerScope(model.data), thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
+    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, labels: [], url: "/fixture-app.html", session: "fixture",
+      thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
     const open = { view: "apps", appName: "board", appQuery: "" } as const;
     m.show("apps", true, open);
     const toolbar = host.querySelector(".apps-toolbar")!;

@@ -60,7 +60,7 @@ What an opaque origin costs, and how each is handled:
 
 | Consequence | Handling |
 |---|---|
-| No cookies are sent with the page's requests | Files are at `/a/<session>/<path>`. The session is 128 random bits in memory, minted by `apps.open` over the authenticated `/ws`, at most 256 of them, oldest dropped. A restart ends them, and reopening mints another |
+| No cookies are sent with the page's requests | Files are at `/a/<session>/<path>`. The session is 128 random bits in memory, minted by `apps.open` over the authenticated `/ws`, at most 256 of them; when full, one that is no longer valid is dropped first, else the oldest. Closing or reloading its App ends one; so does an open answered too late to show, and one whose page no browser asked for ends with the connection that opened it. A restart ends them all, and reopening the App mints another |
 | Its own files are cross-origin to it | `Access-Control-Allow-Origin: *` on those files, so module scripts and `fetch` work; the path is the capability |
 | An uncaught error in a cross-origin script reads "Script error." | The bridge adds `crossorigin` to `<script>` tags with a local `src` in served HTML. Other hosts' tags stay as written |
 | `localStorage`, IndexedDB and cookies don't work | Said in the guide, which points to `data.*` |
@@ -131,6 +131,29 @@ remounts the iframe; it does not write or remove the app's `data/` files. App
 file responses use `Cache-Control: no-cache` so cached files are revalidated.
 The page is not automatically reloaded on file changes. A session-open failure
 is shown, and the existing tab remains available.
+
+### A lost connection and a restart (#740)
+
+An open App belongs to its launch, which Studio's file session stands for. A lost
+connection does not end one: the page stays mounted with its text, its calls are
+refused meanwhile and work again after. A launch ends when another Core replaces the
+one that admitted it, when Studio restarts, or when the bound on file sessions drops
+it. Only Studio judges, by comparing: a launch in its table is valid exactly while the
+Core that admitted it is the connected one. Page files and calls ask that each time,
+every call names its session, and each confirmed connection asks once which of the
+shown sessions are valid (`apps.launches`). Without a connected Core nothing is
+launched or called, and nothing ends. The page of an ended launch
+also stays: its calls are refused with code `app_ended`, and Reload reads **Reopen**
+until the person presses it. A check that was refused leaves the launch unconfirmed:
+Reopen too, until a later connection confirms it. Nothing reopens by itself. A launch
+whose page was never served ends with the connection that asked for it. One that is
+closed while disconnected, or left by a page refresh, stays until the bound drops it.
+
+The Apps host keeps one fixed place in the view. While the sign-in prompt has the
+view (two refused reconnects), the host is hidden as it is in any other view: the
+page keeps its text but cannot be seen or focused, and its calls are refused.
+Signing out in this tab, or another data directory, ends every open App. An App in
+its own window still stops at the first loss.
 
 ### Named instances
 

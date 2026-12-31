@@ -245,7 +245,14 @@ impl Owner for MockOwner {
         let selected = instance == "inst1"
             && matches!(
                 command,
-                Command::ThreadList(_) | Command::ThreadArchive(_) | Command::ThreadSize(_)
+                Command::ThreadList(_)
+                    | Command::ThreadArchive(_)
+                    | Command::ThreadSize(_)
+                    | Command::ArtifactGet(_)
+                    | Command::ServiceEndpoint(_)
+                    | Command::MessageSend(_)
+                    | Command::HistoryList(_)
+                    | Command::ThreadGet(_)
             );
         #[cfg(feature = "next-shellboy")]
         let selected = selected

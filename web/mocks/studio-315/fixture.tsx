@@ -20,7 +20,7 @@ const m = await fixtureModel({ route:settings?'settings':'apps', section:setting
     if (call.command === 'apps.instance.create') return { ok:true,result:{changed:false} };
     if (call.command === 'apps.open') {
       const name = String((call.args as {name:string}).name);
-      return { ok:true, result:{ name, title:titles[names.indexOf(name)], url:`/app-page.html?name=${name}&lang=${lang}&ticket=${++ticket}`, thread:'lead', params:{}, labels:[] } };
+      return { ok:true, result:{ name, title:titles[names.indexOf(name)], url:`/app-page.html?name=${name}&lang=${lang}&ticket=${++ticket}`, session:`${name}-${ticket}`, thread:'lead', params:{}, labels:[] } };
     }
     return answer(call);
   };

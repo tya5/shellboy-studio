@@ -1,12 +1,10 @@
-import type { SessionCopy } from '../data/src/session-copy';
-
 // Use a same-origin request without relaxing Studio's form-action policy.
-export async function signOut(copy: SessionCopy): Promise<boolean> {
+export async function signOut(end: () => void): Promise<boolean> {
   try {
     const response = await fetch('/_team/sign-out', { method: 'POST', credentials: 'same-origin', redirect: 'error' });
     if (response.status === 204) {
-      // What the person typed does not outlive their sign-out in this tab (Studio #650).
-      copy.end();
+      // What the person typed and the Apps they had open do not outlive their sign-out in this tab (Studio #650, #740).
+      end();
       location.assign('/');
       return true;
     }

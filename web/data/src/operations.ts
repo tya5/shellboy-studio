@@ -1236,9 +1236,17 @@ export class Operations {
   appsOpen(name: string, params?: Readonly<Record<string, string>>, read?: ReadOptions, portable?: { folderKey: string; focusOnly?: boolean }): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
     return this.read("apps.open", { name, ...(params === undefined ? {} : { params }), ...(portable ? { folder_key: portable.folderKey, ...(portable.focusOnly ? { focus_only: true } : {}) } : {}) }, outcomeDecoder(decodeRecord), read, undefined);
   }
-  /** One API call from an app's page, for the app the caller named. */
-  appsCall(name: string, op: string, args: unknown, read?: ReadOptions, session?: string): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
-    return this.read("apps.call", { name, op, args, ...(session ? { session } : {}) }, outcomeDecoder(decodeRecord), read, undefined);
+  /** Of these launches, the ones Studio still serves: only it knows (Studio issue 740). */
+  appsLaunches(sessions: readonly string[], read?: ReadOptions) {
+    return this.read("apps.launches", { sessions }, outcomeDecoder(raw => {
+      const decoded = decodeRecord(raw);
+      const standing = decoded.ok ? decoded.value.standing : undefined;
+      return Array.isArray(standing) ? { ok: true as const, value: standing as readonly unknown[] } : { ok: false as const, reason: "Invalid App launches" };
+    }), read, undefined);
+  }
+  /** One API call from the page of one launch. */
+  appsCall(name: string, session: string, op: string, args: unknown, read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("apps.call", { name, op, args, session }, outcomeDecoder(decodeRecord), read, undefined);
   }
   openLayoutApp(context: ThreadContext, name: string, params: Readonly<Record<string, string>>, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     return this.read("apps.open", { name, params, embedded_thread: context.threadId }, outcomeDecoder(decodeRecord), read, context);

@@ -202,6 +202,7 @@ struct Session {
 struct Inner {
     next: u64,
     owner: OwnerState,
+    last_core: Option<String>,
     /// Validated waits published, with or without an owner transition (Studio #645).
     waits: u64,
     #[cfg(unix)]
@@ -240,6 +241,8 @@ pub struct Hub {
     )>,
     /// Losses reported by relayed calls that no Core served; changed only under `inner` (Studio #645).
     losses: tokio::sync::watch::Sender<u64>,
+    /// Told each Core that another one replaced, so it never touches what belongs to the new one.
+    pub(crate) core_replaced: std::sync::OnceLock<Box<dyn Fn(String) + Send + Sync>>,
 }
 
 /// Removes the session when dropped.
@@ -282,9 +285,11 @@ impl Hub {
             execution_demand: tokio::sync::watch::channel(None).0,
             named_demand: tokio::sync::watch::channel(()).0,
             losses: tokio::sync::watch::channel(0).0,
+            core_replaced: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
+                last_core: None,
                 waits: 0,
                 #[cfg(unix)]
                 owner_observed: false,
@@ -953,8 +958,14 @@ impl Hub {
         } else {
             Vec::new()
         };
+        let mut replaced = None;
         if let Some((state, _)) = &owner {
             inner.owner = state.clone();
+            if let OwnerState::Connected { info } = state
+                && let Some(core) = &info.instance_id
+            {
+                replaced = (inner.last_core.replace(core.clone())).filter(|old| old != core);
+            }
             #[cfg(unix)]
             {
                 inner.owner_observed = true;
@@ -1132,6 +1143,10 @@ impl Hub {
                 session.wake.notify_one();
             }
         }
+        drop(inner);
+        if let (Some(replaced), Some(clean)) = (replaced, self.core_replaced.get()) {
+            clean(replaced);
+        }
         true
     }
 
@@ -1255,6 +1270,18 @@ pub fn connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Hub {
+        pub(crate) fn connect(&self, core: &str) {
+            let state = connected(
+                Some(core.into()),
+                shellboy::protocol::PROTOCOL_VERSION,
+                None,
+            );
+            let owner = Some((state, OwnerEvent::Connected));
+            self.apply_events(owner, [], None, vec![], EventUpdate::default());
+        }
+    }
 
     fn ids(pending: Pending) -> Vec<String> {
         pending.threads.into_keys().collect()

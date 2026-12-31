@@ -2,13 +2,14 @@
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { CallFrame } from "../../../data/test/harness";
 import { translator, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
+import { signOut } from "../../../app/team-session";
 
 // The owner-wide Apps page over a loss, a restart, a refused read and a move (Studio #679): the accepted catalogue
 // and the open detail stay; nothing opens from them until the current instance has confirmed them.
@@ -20,13 +21,14 @@ const spec = { name: "board", title: "Board", params: [{ name: "note", label: "N
 
 let host: HTMLElement | undefined;
 let dispose: (() => void) | undefined;
-afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; });
+afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}) {
   const f = await fixtureModel({ route: "inbox", ownerResponds: call => !held.has(call.command) });
   dispose = () => f.model.dispose();
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
-  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true };
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true,
+    teamSession: { confirmed: signal(true), signOut: () => signOut(() => f.model.apps.end()) } };
   const el = host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={context} />, el));
   /** Settles when the page itself shows it. */
@@ -192,32 +194,197 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
   expect(p.open()!.getAttribute("aria-disabled")).toBeNull();
 });
 
-it.each([["the same instance announced again", "i1"], ["a restarted Core", "i2"]])("opens the route's App again for %s, and shows no launch sheet over it", async (_, instance) => {
+const boardAt = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, session, thread: "lead", params: { note: "Release notes" }, labels: ["Release notes"] });
+
+/** The App of the route is open; `say` posts from its page as the App does and gives the reply its page gets. */
+async function openBoard() {
   const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
-  const opened = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, thread: "lead", params: { note: "Release notes" }, labels: ["Release notes"] });
-  const frame = () => p.el.querySelector("iframe")?.getAttribute("src");
   await p.shown(() => p.t.calls("apps.open").length === 1);
-  await p.answer(p.t.calls("apps.open")[0]!, opened("first"));
-  await p.shown(() => frame() === "/a/first/index.html");
-  const again = p.ask("apps.open");
-  act(() => p.t.push({ t: "owner", event: instance === "i1" ? "connected" : "restarted", owner: connected(instance) }));
-  await p.answer(again, opened("second"));
-  await p.shown(() => frame() === "/a/second/index.html");
-  expect(p.sheet()).toBeNull();
-  // The App the route opens directly needs no spec, so no spec read can be refused over it.
-  expect(p.t.calls("apps.launch.spec")).toEqual([]);
+  await p.answer(p.t.calls("apps.open")[0]!, boardAt("first"));
+  await p.shown(() => !!p.el.querySelector("iframe"));
+  const frame = () => p.el.querySelector("iframe");
+  const first = frame()!, waiting = new Map<number, (reply: unknown) => void>();
+  // The test page loads no frames, so the App's window is this one.
+  const app = { postMessage(data: { type: string; id: number }) { if (data.type === "reply") waiting.get(data.id)?.(data); } } as unknown as Window;
+  Object.defineProperty(first, "contentWindow", { value: app });
+  const say = (id: number, op: string) => new Promise(resolve => {
+    waiting.set(id, resolve);
+    window.dispatchEvent(new MessageEvent("message", { origin: "null", source: app, data: { shellboy: true, type: "call", id, op, args: {} } }));
+  });
+  const hello = (over: { data_dir?: string; instance?: string }) => act(() => p.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1",
+    data_dir: over.data_dir ?? "/temp/owner-a", owner: connected(over.instance ?? "i1") }));
+  const button = () => p.el.querySelector<HTMLButtonElement>(".apps-toolbar button")!;
+  const action = () => button().textContent?.trim();
+  const reload = () => act(() => button().click());
+  /** What Studio says of the launch on the next connection; a refusal is no word on it. */
+  const judged = (verdict: "stands" | "ended" | "refused") => {
+    const { answer } = p.db;
+    p.db.answer = call => call.command !== "apps.launches" ? answer(call)
+      : verdict === "refused" ? { ok: false, code: "busy" } : { ok: true, result: { standing: verdict === "stands" ? ["first"] : [] } };
+  };
+  return { ...p, frame, first, say, hello, action, reload, judged };
+}
+
+it.each([["while a call waits", true], ["while none does", false]])("keeps an open App's page over a lost connection %s, and its calls work again", async (_, waits) => {
+  const p = await openBoard();
+  const asked = waits && p.ask("apps.call"), held = waits && p.say(1, "data.read");
+  if (asked) await asked;
+  act(() => p.t.drop());
+  if (held) expect(await held).toMatchObject({ id: 1, ok: false });
+  expect(p.frame()).toBe(p.first);
+  expect(await p.say(2, "data.read")).toMatchObject({ id: 2, ok: false });
+
+  act(() => p.t.open());
+  p.hello({});
+  expect(p.frame()).toBe(p.first);
+  const next = p.ask("apps.call"), reply = p.say(3, "data.read");
+  await p.answer(next, { ok: true, result: { text: "saved" } });
+  expect(await reply).toMatchObject({ id: 3, ok: true, result: { text: "saved" } });
+  expect(p.action()).toBe(tr("apps.reloadTab"));
 });
 
-it("names an open App by the words of the chosen values, and keeps the value in its address", async () => {
-  const p = await page();
-  const opening = p.ask("apps.open", call => {
-    const args = call.args as { name?: string; params?: Record<string, string> };
-    return args.name === "board" && args.params?.view === "board";
-  });
-  act(() => p.model.applyRoute({ view: "apps", appName: "board", appQuery: "view=board" }));
-  await p.answer(opening, { name: "board", title: "Key shelf", url: "/a/first/index.html", thread: "lead", params: { view: "board" }, labels: ["Whole board"] });
-  const link = () => p.el.querySelector('a[href="#/apps/board?view=board"]')?.textContent;
-  await p.shown(() => p.el.querySelector(".apps-toolbar strong")?.textContent === "Key shelf: Whole board" && !!link()?.includes("Key shelf: Whole board"));
+it("hides the page behind the sign-in screen without moving it, and shows the same page once the same Core is back", async () => {
+  const p = await openBoard();
+  const appsHost = () => p.el.querySelector(".apps-host")!;
+  act(() => { p.t.drop(); p.t.handlers!.onClose(); });
+  expect(p.el.querySelector(".auth-view input[type=password]")).not.toBeNull();
+  expect(p.frame()).toBe(p.first);
+  expect(appsHost().classList.contains("off")).toBe(true);
+  expect(await p.say(1, "data.read")).toMatchObject({ id: 1, ok: false });
+  expect(p.t.calls("apps.call")).toEqual([]);
+
+  act(() => p.t.open());
+  p.hello({});
+  expect(p.el.querySelector(".auth-view")).toBeNull();
+  expect(p.frame()).toBe(p.first);
+  expect(appsHost().classList.contains("off")).toBe(false);
+  expect(p.first.closest(".off")).toBeNull();
+  expect(p.action()).toBe(tr("apps.reloadTab"));
+});
+
+it("ends every open App when the person signs out, before the page is left", async () => {
+  const p = await openBoard();
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+  const left = new Promise<void>(resolve => { vi.spyOn(window.location, "assign").mockImplementation(() => resolve()); });
+  act(() => p.el.querySelector<HTMLButtonElement>("[data-settings-toggle]")!.click());
+  act(() => p.button(tr("team.signOut"))!.click());
+  await left;
+  await p.shown(() => p.frame() === null);
+  expect(p.model.apps.tabs.value).toEqual([]);
+});
+
+it("offers Reopen beside the kept page when Studio refused to confirm the launch, until a later connection confirms it", async () => {
+  const p = await openBoard();
+  p.judged("refused");
+  act(() => { p.t.drop(); p.t.open(); });
+  p.hello({});
+  await p.shown(() => p.action() === tr("apps.reopenTab"));
+  expect(p.frame()).toBe(p.first);
+  p.judged("stands");
+  act(() => { p.t.drop(); p.t.open(); });
+  p.hello({});
+  await p.shown(() => p.action() === tr("apps.reloadTab"));
+  expect(p.frame()).toBe(p.first);
+});
+
+it.each([["before", true], ["after", false]])("restores an unconfirmed launch from the current connection's check when the earlier one is answered %s it", async (_, earlyFirst) => {
+  const p = await openBoard();
+  p.judged("refused");
+  act(() => { p.t.drop(); p.t.open(); });
+  p.hello({});
+  await p.shown(() => p.action() === tr("apps.reopenTab"));
+  held.add("apps.launches");
+  try {
+    const back = async () => { const asked = p.ask("apps.launches"); act(() => { p.t.drop(); p.t.open(); }); p.hello({}); return (await asked).id; };
+    const early = await back(), current = await back();
+    const stale = () => act(() => p.t.ok(early, { standing: [] }));
+    if (earlyFirst) stale();
+    act(() => p.t.ok(current, { standing: ["first"] }));
+    await p.shown(() => p.action() === tr("apps.reloadTab"));
+    if (!earlyFirst) stale();
+    const asked = p.ask("apps.call"), reply = p.say(1, "data.read");
+    await p.answer(asked, { ok: true, result: {} });
+    expect(await reply).toMatchObject({ ok: true });
+    expect(p.action()).toBe(tr("apps.reloadTab"));
+    expect(p.frame()).toBe(p.first);
+  } finally { held.delete("apps.launches"); }
+});
+
+it("keeps an ended launch ended when a check asked before its end still calls it valid", async () => {
+  const p = await openBoard();
+  held.add("apps.launches");
+  try {
+    const checking = p.ask("apps.launches");
+    act(() => { p.t.drop(); p.t.open(); });
+    p.hello({});
+    const { id } = await checking, asked = p.ask("apps.call"), reply = p.say(1, "data.read");
+    await p.answer(asked, { ok: false, error: { code: "app_ended", message: "ended" } });
+    await reply;
+    act(() => p.t.ok(id, { standing: ["first"] }));
+    expect(await p.say(2, "data.read")).toMatchObject({ ok: false, error: { code: "app_ended" } });
+    expect(p.action()).toBe(tr("apps.reopenTab"));
+  } finally { held.delete("apps.launches"); }
+});
+
+it.each([["Core restarted", { instance: "i2" }], ["Studio ended the launch and the same Core returned", {}]])("keeps the page after %s, until the person reopens it", async (_, returned) => {
+  const p = await openBoard();
+  p.judged("ended");
+  act(() => { p.t.drop(); p.t.open(); });
+  p.hello(returned);
+  await p.shown(() => p.action() === tr("apps.reopenTab"));
+  expect(p.frame()).toBe(p.first);
+  expect(await p.say(1, "data.read")).toMatchObject({ ok: false, error: { code: "app_ended" } });
+
+  const refused = p.ask("apps.open");
+  p.reload();
+  const { id } = await refused;
+  act(() => p.t.ownerError(id, "owner_failed", "App unavailable"));
+  await p.shown(() => !!p.el.querySelector(".apps-section-content .notice")?.textContent?.includes("Couldn't open the app."));
+  expect(p.frame()).toBe(p.first);
+
+  const accepted = p.ask("apps.open");
+  p.reload();
+  await p.answer(accepted, boardAt("second"));
+  await p.shown(() => p.frame()?.getAttribute("src") === "/a/second/index.html");
+  expect(p.action()).toBe(tr("apps.reloadTab"));
+});
+
+it("offers Reopen when Studio refuses a call because it no longer serves the launch", async () => {
+  const p = await openBoard();
+  const asked = p.ask("apps.call"), reply = p.say(1, "data.read");
+  await p.answer(asked, { ok: false, error: { code: "app_ended", message: "ended" } });
+  expect(await reply).toMatchObject({ ok: false, error: { code: "app_ended" } });
+  await p.shown(() => p.action() === tr("apps.reopenTab"));
+  expect(p.frame()).toBe(p.first);
+});
+
+it("drops the old answer to a call that a restarted Core overtook", async () => {
+  const p = await openBoard();
+  const asked = p.ask("apps.call"), reply = p.say(1, "data.read"), { id } = await asked;
+  act(() => p.t.push({ t: "owner", event: "restarted", owner: connected("i2") }));
+  act(() => p.t.ok(id, { ok: true, result: { text: "old" } }));
+  expect(await reply).toMatchObject({ ok: false });
+  expect(p.frame()).toBe(p.first);
+});
+
+it("ends every open App with its data directory", async () => {
+  const p = await openBoard();
+  act(() => p.model.applyRoute({ view: "settings" }));
+  expect(p.frame()).toBe(p.first);
+  act(() => { p.t.drop(); p.t.open(); });
+  p.hello({ data_dir: "/temp/owner-b", instance: "i2" });
+  expect(p.frame()).toBeNull();
+});
+
+it("shows nothing for an open the person has left, and ends the session it made", async () => {
+  const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
+  await p.shown(() => p.t.calls("apps.open").length === 1);
+  const { id } = p.t.calls("apps.open")[0]!;
+  act(() => p.model.applyRoute({ view: "settings" }));
+  const ended = p.ask("apps.call");
+  act(() => p.t.ok(id, boardAt("late")));
+  expect((await ended).args).toEqual({ name: "board", op: "file.retire", args: {}, session: "late" });
+  expect(p.el.querySelector("iframe")).toBeNull();
 });
 
 it("starts the open detail over for another data directory: its draft goes before the App is asked again", async () => {
@@ -241,7 +408,7 @@ it("leaves an open App alone when the person comes back to it, though its spec c
   const p = await page({ appName: "board" });
   await p.answer(p.detail, { ...spec, params: [] });
   await p.shown(() => p.t.calls("apps.open").length === 1);
-  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Board", url: "/a/first/index.html", thread: "lead", params: {}, labels: [] });
+  await p.answer(p.t.calls("apps.open")[0]!, { name: "board", title: "Board", url: "/a/first/index.html", session: "first", thread: "lead", params: {}, labels: [] });
   await p.shown(() => !!p.el.querySelector("iframe"));
   const frame = p.el.querySelector("iframe"), route = p.model.route.value;
   // From here on, any spec read is refused.

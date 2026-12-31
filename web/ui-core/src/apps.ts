@@ -1,10 +1,10 @@
 import type { ThreadAttention } from "./threads";
-import { refusalWords } from "./refusal-words";
+import { refusalGeneral, refusalWords } from "./refusal-words";
 import type { Translate as RefusalTranslate } from "./i18n";
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
-import { computed, signal, type Signal } from "@preact/signals-core";
-import { peekOwnerScope, scopeInfo, type OwnerScope } from "./owner-connection";
+import { computed, signal, untracked, type Signal } from "@preact/signals-core";
+import { peekOwnerScope, recordInfo, scopeInfo, type OwnerScope } from "./owner-connection";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import { readFailed } from "./accepted-page";
@@ -54,6 +54,7 @@ export type AppLinkResolution =
 type LaunchRefusal = { message: string; field?: string; expiredLink?: boolean };
 export type LaunchSettlement = { kind: "accepted"; tab: OpenApp } | { kind: "refused"; refusal: LaunchRefusal } | { kind: "retired" };
 const retired: LaunchSettlement = { kind: "retired" };
+const launchEnded = { ok: false, error: { code: "app_ended", message: "This App's launch has ended. Reopen the App." } };
 const refused = (message: string, field?: string): LaunchSettlement => ({ kind: "refused", refusal: { message, field } });
 const canonicalQuery = (values: LaunchValues) => formatLaunchQuery(Object.keys(values).sort(), values);
 
@@ -78,7 +79,8 @@ export interface OpenApp {
   id: number;
   reloading?: boolean;
   launchRefusal?: LaunchRefusal;
-  owner: OwnerFact;
+  /** Studio's last word on the launch, when it is not that it stands: the page stays, and the person's Reopen asks for a new one. */
+  launch?: "ended" | "unconfirmed";
   name: string;
   query?: string;
   title: string;
@@ -86,7 +88,8 @@ export interface OpenApp {
   /** The launch values in the words of the form, from the declaration that accepted them. */
   labels: readonly string[];
   url: string;
-  viewerSession?: string;
+  /** The launch's file session, which Studio serves until it is retired. */
+  session: string;
   thread: string | undefined;
   threadTitle: string | undefined;
   /** The bound Thread: the app stays readable either way. */
@@ -187,10 +190,40 @@ export class AppsModel {
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
-
   constructor(private readonly ops: Operations, private readonly data: ShellboyData, private readonly translate: () => RefusalTranslate) {
     this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance",
       undefined, pages => pages.every(page => page.apps.length === 0));
+    data.observePageTransport(event => {
+      if (event === "owner-replaced") this.cancelAllCalls();
+      // Another data directory is another Studio process, so no old session is left to end.
+      if (event === "owner-moved") this.end();
+    });
+    data.ownerConnection.subscribe(connection => { if (connection) void this.confirmLaunches(connection.serial); });
+  }
+
+  /** Another data directory, or the person signed out: no page of the earlier session stays. */
+  end(): void {
+    this.cancelAllCalls();
+    this.tabs.value = [];
+  }
+
+  /**
+   * Only Studio knows which launches still stand, so each confirmed connection asks it once, for the pages kept over
+   * the gap. Only the current connection's check counts; one that fails leaves its launches unconfirmed.
+   */
+  private async confirmLaunches(serial: number): Promise<void> {
+    const shown = this.tabs.peek().filter(tab => tab.launch !== "ended").map(tab => tab.session);
+    if (!shown.length) return;
+    let standing: readonly unknown[] | undefined;
+    // A resync retires the read, not its answer.
+    await this.ops.appsLaunches(shown, { onFreshValue: value => { standing = value as readonly unknown[]; } });
+    if (this.data.ownerConnection.peek()?.serial !== serial || this.data.availability.peek() !== "connected") return;
+    this.settleLaunches(shown, session => !standing ? "unconfirmed" : standing.includes(session) ? undefined : "ended");
+  }
+
+  /** An ended launch stays ended, whichever answer comes last: only Reopen makes another. */
+  private settleLaunches(asked: readonly string[], launch: (session: string) => OpenApp["launch"]): void {
+    this.tabs.value = this.tabs.peek().map(tab => asked.includes(tab.session) && tab.launch !== "ended" ? { ...tab, launch: launch(tab.session) } : tab);
   }
 
   leaveCatalogue(): void {
@@ -401,21 +434,21 @@ export class AppsModel {
   }
 
   async reload(id: number): Promise<LaunchSettlement> {
-    const owner = peekOwnerScope(this.data);
-    const tab = this.tabs.peek().find(candidate => candidate.id === id && candidate.owner === owner);
+    const tab = this.tabs.peek().find(candidate => candidate.id === id);
     if (!tab || tab.reloading) return retired;
     this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? { ...candidate, reloading: true } : candidate);
-    const settled = await this.mint(owner, tab.name, tab.params, undefined, id);
-    if (owner !== peekOwnerScope(this.data) || !this.tabs.peek().some(candidate => candidate.id === id)) {
-      if (settled.kind === "accepted") this.retireViewer(settled.tab);
-      return retired;
-    }
-    if (settled.kind === "accepted") {
+    const minted = await this.mint(peekOwnerScope(this.data), tab.name, tab.params, undefined, id, made => {
+      if (!this.tabs.peek().some(candidate => candidate.id === id)) return retired;
       this.cancelCalls(appTabKey(tab.name, tab.query));
-      this.retireViewer(tab);
-    }
-    this.tabs.value = this.tabs.peek().map(candidate => candidate.id !== id ? candidate : settled.kind === "accepted"
-      ? settled.tab : { ...candidate, reloading: false, launchRefusal: settled.kind === "refused" ? settled.refusal : undefined });
+      this.retire(tab);
+      this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? made : candidate);
+      return { kind: "accepted", tab: made };
+    });
+    if (minted.kind === "accepted" || !this.tabs.peek().some(candidate => candidate.id === id)) return minted;
+    // The connection it asked on is gone: the page stays, and the person hears why it did not change.
+    const settled = minted.kind === "retired" ? refused(refusalGeneral(this.translate(), "app.open")) : minted;
+    this.tabs.value = this.tabs.peek().map(candidate => candidate.id !== id ? candidate
+      : { ...candidate, reloading: false, launchRefusal: settled.kind === "refused" ? settled.refusal : undefined });
     return settled;
   }
 
@@ -425,7 +458,7 @@ export class AppsModel {
     try { query = canonicalQuery(values); }
     catch { return refused("Invalid launch values"); }
     if (query.length > 4096) return refused("Launch values are too large for a bookmark");
-    const find = (query: string) => this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
+    const find = (query: string) => this.tabs.peek().find(tab => tab.name === name && tab.query === query);
     const tab = find(query);
     if (tab && !portable) return { kind: "accepted", tab };
     const key = appTabKey(name, query);
@@ -442,13 +475,11 @@ export class AppsModel {
         const existing = find(query);
         return existing?.id === tab.id ? { kind: "accepted", tab: existing } : retired;
       }
-      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId, portable);
-      if (owner !== peekOwnerScope(this.data) || cancel?.cancelled) return retired;
-      if (settled.kind !== "accepted") return settled;
-      const existing = find(settled.tab.query ?? "");
-      if (existing) return { kind: "accepted", tab: existing };
-      this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
-      return settled;
+      return await this.mint(owner, name, values, cancel, ++this.nextTabId, made => {
+        const existing = find(made.query ?? "");
+        if (!existing) this.tabs.value = [...this.tabs.peek(), made];
+        return { kind: "accepted", tab: existing ?? made };
+      }, portable);
     } finally {
       if (this.opening.get(key) === admission) this.opening.delete(key);
     }
@@ -461,13 +492,22 @@ export class AppsModel {
     return refused(refusalWords(this.translate(), "app.open", error), field);
   }
 
-  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
-    const out = await (portable ? this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, portable)
-      : this.ops.appsOpen(name, values, { cancel }));
-    if (cancel?.cancelled || owner !== peekOwnerScope(this.data)) return retired;
+  /** Asks for a page and has `place` put it in a tab. Whatever its answer, however late: its session is in a tab, or is ended here. */
+  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, place: (made: OpenApp) => LaunchSettlement, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
+    let session: string | undefined;
+    // The request is not cancelled with its launch: only its answer names the session to end.
+    const made = await this.accept(await this.ops.appsOpen(name, values, { selectedInstance: portable?.instance,
+      onFreshValue: value => { session = str((value as Record<string, unknown>).session); } }, portable), owner, name, cancel, id);
+    const settled = made.kind !== "accepted" ? made : cancel?.cancelled || owner !== peekOwnerScope(this.data) ? retired : place(made.tab);
+    if (!this.tabs.peek().some(tab => tab.session === session)) this.retire({ name, session });
+    return settled;
+  }
+
+  private async accept(out: Awaited<ReturnType<Operations["appsOpen"]>>, owner: OwnerFact, name: string, cancel: Cancel | undefined, id: number): Promise<LaunchSettlement> {
     if (!out.ok) return this.launchFailure(out.error);
-    const url = str(out.value.url);
-    if (!url) return refused("Studio returned no address");
+    if (cancel?.cancelled || owner !== peekOwnerScope(this.data)) return retired;
+    const url = str(out.value.url), session = str(out.value.session);
+    if (!url || !session) return refused("Studio returned no address");
     const raw = out.value.params;
     if (out.value.name !== name || !raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) || typeof value !== "string")) return refused("Studio returned invalid launch values");
     const labels: unknown = out.value.labels;
@@ -475,7 +515,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, labels, url, viewerSession: str(out.value.viewer_session), thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, name, title: str(out.value.title) ?? name, query, params: accepted, labels, url, session, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.data.operations.threadGet(this.data.threadContext(thread));
       if (got.ok) {
@@ -483,7 +523,7 @@ export class AppsModel {
         if (got.value.archived_at) made.threadState = "archived";
       } else if (got.error.kind === "owner") made.threadState = "missing";
     }
-    return !cancel?.cancelled && owner === peekOwnerScope(this.data) ? { kind: "accepted", tab: made } : retired;
+    return { kind: "accepted", tab: made };
   }
 
   /**
@@ -493,34 +533,38 @@ export class AppsModel {
   async call(name: string, op: string, args: unknown, query?: string): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
     if (op === "file.retire") return { ok: false, error: { code: "unknown_call", message: "Unknown app call" } };
     const key = appTabKey(name, query);
+    const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === key);
+    if (!tab || tab.launch === "ended") return launchEnded;
     let state = this.calls.get(key);
     if (!state) {
       state = { cancel: new Cancel(), count: 0 };
       this.calls.set(key, state);
     }
     if (state.count >= MAX_APP_CALLS) return { ok: false, error: { code: "busy", message: "Too many calls are waiting" } };
-    let session: string | undefined;
-    let selectedInstance: string | undefined;
-    if (op === "file.read") {
-      const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === key);
-      const owner = peekOwnerScope(this.data);
-      selectedInstance = tab?.owner === owner ? scopeInfo(owner)?.instance_id ?? undefined : undefined;
-      session = tab?.viewerSession;
-      if (!session || !selectedInstance) return { ok: false, error: { code: "file_unavailable", message: "Viewer launch is no longer current" } };
-    }
+    const selectedInstance = op === "file.read" ? this.instance() : undefined;
     state.count++;
-    const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance }, session);
+    const out = await this.ops.appsCall(name, tab.session, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance });
     state.count--;
-    if (out.ok) return out.value as { ok: boolean };
+    if (out.ok) {
+      const reply = out.value as { ok: boolean; error?: { code?: unknown } };
+      if (!reply.ok && reply.error?.code === launchEnded.error.code) this.settleLaunches([tab.session], () => "ended");
+      return reply;
+    }
     return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: refusalWords(this.translate(), "app.call", out.error) } };
   }
 
-  private retireViewer(tab: OpenApp): void {
-    const owner = peekOwnerScope(this.data);
-    const instance = scopeInfo(owner)?.instance_id;
-    if (tab?.viewerSession && tab.owner === owner && instance) {
-      void this.ops.appsCall(tab.name, "file.retire", {}, { selectedInstance: instance }, tab.viewerSession);
-    }
+  /** Ends a session no page shows. Sent once: when the connection loses it, Studio's bound on sessions is the limit. */
+  private retire({ name, session }: { name: string; session: string | undefined }): void {
+    const selectedInstance = this.instance();
+    if (session && selectedInstance) void this.ops.appsCall(name, session, "file.retire", {}, { selectedInstance });
+  }
+
+  private instance(): string | undefined {
+    return untracked(() => recordInfo(this.data)?.instance_id ?? undefined);
+  }
+
+  private cancelAllCalls(): void {
+    for (const key of [...this.calls.keys()]) this.cancelCalls(key);
   }
 
   private cancelCalls(name: string): void {
@@ -532,7 +576,7 @@ export class AppsModel {
     const key = appTabKey(name, query);
     this.cancelCalls(key);
     const tab = this.tabs.peek().find(candidate => appTabKey(candidate.name, candidate.query) === key);
-    if (tab) this.retireViewer(tab);
+    if (tab) this.retire(tab);
     this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.query !== (query ?? ""));
   }
 

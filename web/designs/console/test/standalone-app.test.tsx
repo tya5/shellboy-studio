@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { render } from "../../../test/mounted-render";
@@ -27,9 +27,10 @@ it("opens a sandboxed app from accepted launch values, and does not open it agai
     const call = await request;
     expect(host.querySelector("iframe")).toBeNull();
     await act(async () => {
-      t.ok(call.id, { name: "board", title: "Board", url: "/a/fresh/index.html", params, labels: Object.values(params) });
+      t.ok(call.id, { name: "board", title: "Board", url: "/a/fresh/index.html", session: "fresh", params, labels: Object.values(params) });
       await arrival.promise;
     });
+    await vi.waitFor(() => expect(host.querySelector("iframe")).not.toBeNull());
     const frame = host.querySelector("iframe")!;
     expect(frame.title).toBe("Board");
     expect(frame.getAttribute("src")).toBe("/a/fresh/index.html");
@@ -56,7 +57,7 @@ it("links to the accepted app identity in a separate ordinary browser tab", asyn
   try {
     const request = t.request("apps.open", packet => (packet.args as { name?: string }).name === "board");
     const opening = model.apps.open("board", "project=North%20Hall");
-    t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", params: { project: "North Hall" }, labels: ["North Hall"] });
+    t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", session: "private", params: { project: "North Hall" }, labels: ["North Hall"] });
     const opened = await opening;
     if (opened.kind !== "accepted") throw new Error("Expected accepted app");
     act(() => render(<AppTabToolbar model={model} tab={opened.tab} />, host));

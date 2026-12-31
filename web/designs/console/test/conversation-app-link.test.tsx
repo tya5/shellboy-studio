@@ -105,8 +105,8 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       expect(!!candidate()).toBe(mode !== "expired");
       expect(route.value.view).toBe("conversation");
     } else {
-      act(() => settle({ kind: "accepted", tab: { id: 1, owner, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
-        url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
+      act(() => settle({ kind: "accepted", tab: { id: 1, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
+        url: "/a/accepted/index.html", session: "accepted", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
       expect(route.value).toEqual({ view: "apps", appName: chosen.name, appQuery: "view=checks" });
     }
     expect(selected).toMatchObject(chosen);
@@ -143,8 +143,8 @@ it("keeps a streaming reply's app button, focus, selection and pending open whil
     expect(opener.getAttribute("aria-disabled")).toBe("true");
     act(() => resolve!({ kind: "unique", owner, target: { name: "board", folderKey: "folder" } }));
     frame(`${reply} eleven items.\n\nThe release is on time.`);
-    act(() => settle!({ kind: "accepted", tab: { id: 1, owner, name: "board", title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
-      url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
+    act(() => settle!({ kind: "accepted", tab: { id: 1, name: "board", title: "Board", query: "view=checks", params: { view: "checks" }, labels: ["Checks"],
+      url: "/a/accepted/index.html", session: "accepted", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
     expect(route.value).toEqual({ view: "apps", appName: "board", appQuery: "view=checks" });
   } finally { act(() => render(null, host)); host.remove(); }
 });

@@ -350,6 +350,7 @@ async fn fixture_with_transport(local_ipc: bool) -> Fixture {
         cancel.clone(),
     );
     std::mem::forget(_events);
+    connect_core(&state.hub, "inst1");
     tokio::spawn(serve(listener, state.clone(), fast_poll(), cancel.clone()));
     Fixture {
         root,
@@ -362,6 +363,15 @@ async fn fixture_with_transport(local_ipc: bool) -> Fixture {
         owner,
         cancel,
     }
+}
+
+fn connect_core(hub: &Hub, core: &str) {
+    use shellboy_studio::{envelope::OwnerEvent, hub};
+    let owner = (
+        hub::connected(Some(core.into()), 5, None),
+        OwnerEvent::Connected,
+    );
+    hub.apply_events(Some(owner), [], None, vec![], hub::EventUpdate::default());
 }
 
 /// An opened app's file URL, as a path.
@@ -1151,16 +1161,13 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(2, "apps.open", json!({"name":"one"})))
         .await
         .unwrap();
-    assert!(
-        response(&mut ws, 2).await["result"]["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("/a/")
-    );
+    let opened = response(&mut ws, 2).await;
+    let session = opened["result"]["session"].as_str().unwrap();
+    assert_eq!(opened["result"]["url"], format!("/a/{session}/index.html"));
     ws.send(send(
         3,
         "apps.call",
-        json!({"name":"one","op":"app.info","args":{}}),
+        json!({"name":"one","session":session,"op":"app.info","args":{}}),
     ))
     .await
     .unwrap();
@@ -1173,7 +1180,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
     ws.send(send(
         4,
         "apps.call",
-        json!({"name":"one","op":"data.write","args":{"path":"big.txt","text":large}}),
+        json!({"name":"one","session":session,"op":"data.write","args":{"path":"big.txt","text":large}}),
     ))
     .await
     .unwrap();
@@ -1189,7 +1196,7 @@ async fn the_api_runs_over_the_web_uis_socket() {
         ws.send(send(
             id,
             "apps.call",
-            json!({"name":"one","op":"data.wait","args":{"version":0}}),
+            json!({"name":"one","session":session,"op":"data.wait","args":{"version":0}}),
         ))
         .await
         .unwrap();
@@ -1616,24 +1623,40 @@ async fn fake_backend(token: &str) -> (u16, Arc<Mutex<Vec<String>>>) {
     (port, seen)
 }
 
-/// One call as the Web UI's socket carries it: `apps.call` over `/ws`.
-async fn ws_app_call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
+/// A signed-in page's socket.
+async fn app_socket(
+    f: &Fixture,
+) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
     let cookie = login(f.addr, &f.state).await;
     let mut request = format!("ws://{}/ws", f.addr).into_client_request().unwrap();
-    request
-        .headers_mut()
-        .insert("origin", format!("http://{}", f.addr).parse().unwrap());
-    request
-        .headers_mut()
-        .insert("cookie", cookie.parse().unwrap());
-    let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-    ws.send(Message::Text(
-        json!({"t":"call","id":1,"command":"apps.call","args":{"name":name,"op":op,"args":args}})
-            .to_string()
-            .into(),
-    ))
+    let headers = request.headers_mut();
+    headers.insert("origin", format!("http://{}", f.addr).parse().unwrap());
+    headers.insert("cookie", cookie.parse().unwrap());
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// One call as the Web UI's socket carries it: `apps.call` over `/ws`, for the launch it opened.
+async fn ws_app_call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
+    let mut ws = app_socket(f).await;
+    let open = json!({"t": "call", "id": 1, "command": "apps.open", "args": {"name": name}});
+    let session = socket_call(&mut ws, open).await["session"].take();
+    let args = json!({"name": name, "session": session, "op": op, "args": args});
+    socket_call(
+        &mut ws,
+        json!({"t": "call", "id": 2, "command": "apps.call", "args": args}),
+    )
     .await
-    .unwrap();
+}
+
+async fn socket_call(
+    ws: &mut tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    call: Value,
+) -> Value {
+    ws.send(Message::Text(call.to_string().into()))
+        .await
+        .unwrap();
     loop {
         let message = crate::common::hang::guard("the next app frame", ws.next())
             .await
@@ -1641,11 +1664,98 @@ async fn ws_app_call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
             .unwrap();
         if let Message::Text(text) = message {
             let v: Value = serde_json::from_str(text.as_str()).unwrap();
-            if v["t"] == "result" && v["id"] == 1 {
+            if v["t"] == "result" && v["id"] == call["id"] {
                 return v["response"]["result"].clone();
             }
         }
     }
+}
+
+#[tokio::test]
+async fn a_launch_no_page_asked_for_ends_with_its_connection_and_a_shown_one_stays() {
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let mut ws = app_socket(&f).await;
+    let mut opened = Vec::new();
+    for id in 1..=3 {
+        let call = json!({"t": "call", "id": id, "command": "apps.open", "args": {"name": "one"}});
+        let launch = socket_call(&mut ws, call).await;
+        let text = |key: &str| launch[key].as_str().unwrap().to_owned();
+        opened.push((text("url"), text("session")));
+    }
+    let [shown, late, lost] = opened.try_into().unwrap();
+    let web = f.addr.to_string();
+    let status = async |url: &str| http(&web, "GET", url, &[], "").await.status;
+    assert_eq!(status(&shown.0).await, 200);
+
+    // The page answers a launch it no longer wants; the bridge ends the one the page never heard of.
+    let args = json!({"name": "one", "op": "file.retire", "args": {}, "session": late.1});
+    let retired = json!({"t": "call", "id": 4, "command": "apps.call", "args": args, "selected_instance": "core-a"});
+    assert_eq!(socket_call(&mut ws, retired).await["ok"], true);
+    assert_eq!(status(&late.0).await, 404);
+    // Studio alone knows which launches stand: it tells a page that asks, and refuses a call from an ended one.
+    let shown_by_page = json!({"sessions": [shown.1, late.1]});
+    let ask = json!({"t": "call", "id": 5, "command": "apps.launches", "args": shown_by_page});
+    assert_eq!(
+        socket_call(&mut ws, ask).await,
+        json!({"standing": [shown.1]})
+    );
+    for (id, session, code) in [(6, &shown.1, Value::Null), (7, &late.1, json!("app_ended"))] {
+        let args = json!({"name": "one", "op": "app.info", "args": {}, "session": session});
+        let call = json!({"t": "call", "id": id, "command": "apps.call", "args": args});
+        assert_eq!(socket_call(&mut ws, call).await["error"]["code"], code);
+    }
+    // Requests that do not serve the launch page show nothing, so they keep nothing.
+    let missing = lost.0.replace("index.html", "missing.js");
+    assert_eq!(status(&missing).await, 404);
+    assert_eq!(http(&web, "POST", &lost.0, &[], "").await.status, 405);
+    assert_eq!(http(&web, "HEAD", &lost.0, &[], "").await.status, 200);
+    ws.close(None).await.unwrap();
+    // The bridge drops the stream last, after it has ended the connection's launches.
+    let ended = async { while let Some(Ok(_)) = ws.next().await {} };
+    crate::common::hang::guard("the end of the page's connection", ended).await;
+    assert_eq!(status(&lost.0).await, 404);
+    assert_eq!(status(&shown.0).await, 200);
+}
+
+#[tokio::test]
+async fn another_core_ends_a_shown_launch_and_the_same_core_out_of_reach_does_not() {
+    use shellboy_studio::{envelope::OwnerEvent, envelope::OwnerState, hub};
+
+    let f = fixture().await;
+    write_app(&f, "one", "t1", &[PAGE]);
+    let mut ws = app_socket(&f).await;
+    let open = json!({"t": "call", "id": 1, "command": "apps.open", "args": {"name": "one"}});
+    let launch = socket_call(&mut ws, open).await;
+    let web = f.addr.to_string();
+    let mut answers = async |id: u64| {
+        let url = launch["url"].as_str().unwrap();
+        let args =
+            json!({"name": "one", "op": "app.info", "args": {}, "session": launch["session"]});
+        let call = json!({"t": "call", "id": id, "command": "apps.call", "args": args});
+        let args = json!({"sessions": [launch["session"]]});
+        let ask = json!({"t": "call", "id": id + 1, "command": "apps.launches", "args": args});
+        (
+            http(&web, "GET", url, &[], "").await.status,
+            socket_call(&mut ws, call).await["error"]["code"].take(),
+            socket_call(&mut ws, ask).await["standing"].take(),
+        )
+    };
+    let stands = (200, Value::Null, json!([launch["session"]]));
+    assert_eq!(answers(2).await, stands);
+    // Without a Core nothing starts and nothing is answered, and no launch is said to have ended.
+    let lost = Some((OwnerState::Unreachable, OwnerEvent::Unreachable));
+    (f.state.hub).apply_events(lost, [], None, vec![], hub::EventUpdate::default());
+    let not_running = (404, json!("app_not_running"), Value::Null);
+    assert_eq!(answers(4).await, not_running);
+    assert_eq!(
+        f.state.apps.open("one").await.unwrap_err().0,
+        "app_not_running"
+    );
+    connect_core(&f.state.hub, "inst1");
+    assert_eq!(answers(6).await, stands);
+    connect_core(&f.state.hub, "inst2");
+    assert_eq!(answers(8).await, (404, json!("app_ended"), json!([])));
 }
 
 #[tokio::test]

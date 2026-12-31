@@ -19,7 +19,7 @@ import { Field } from "../system/components/Field";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
-import { ownerScope, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
+import { pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 import { panelPageState } from "../../../ui-core/src/accepted-page";
 
 function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
@@ -142,20 +142,21 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
 
 /**
  * Stays mounted once anything is open, so apps keep running in any view. Only messages from an app's own
- * frame count; their text is shown as text. This is also the relay for the app API.
+ * frame count; their text is shown as text. This is also the relay for the app API. `covered`: the sign-in screen
+ * has the view, so the Apps are hidden as they are in any other view.
  */
-export function AppsHost({ context }: { context: DesignContext }) {
+export function AppsHost({ context, covered }: { context: DesignContext; covered?: boolean }) {
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
   const route = model.route.value;
-  const tabs = apps.tabs.value.filter(tab => tab.owner === ownerScope(model.data));
+  const tabs = apps.tabs.value;
   const builtin = context.prefs.value.theme;
   const fallback = useMemo(() => ({theme: builtin}), [builtin]);
   const theme = context.customThemes?.frameTheme?.value ?? fallback;
   const opener = useRef<HTMLAnchorElement>(null);
   const library = useRef<HTMLDivElement>(null);
-  const showing = route.view === "apps";
+  const showing = !covered && route.view === "apps";
   const current = showing ? route.appName : undefined;
   const query = showing ? route.appQuery : undefined;
 
