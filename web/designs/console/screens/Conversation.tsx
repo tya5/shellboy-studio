@@ -76,7 +76,7 @@ import { HistoryWork, formatWorkElementDisplay } from "../system/history-work";
 import { Disclosure } from "../system/components/Disclosure";
 import type { HandoffRecord } from "../../../data/src/handoff";
 import { speakerOf, type Speaker } from "../../../ui-core/src/conversation";
-import { CANONICAL_CASES, projectHistoryExcerpts, type CanonicalCase, withPresentationContainers, workDisplayMetadata } from "../../../ui-core/src/conversation-items";
+import { CANONICAL_CASES, projectHistoryExcerpts, pressWorkGroup, type CanonicalCase, withPresentationContainers, workDisplayMetadata, workGroupChoice } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
@@ -222,20 +222,10 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const liveRows = readOnly ? undefined : binding?.rows.value;
   const liveSteps = useMemo(() => (liveRows ?? []).flatMap(row => row.type === "steps" ? row.steps : []).filter(step => !savedExecutionIds.has(step.executionId)), [liveRows, savedExecutionIds]);
   const allSteps = useMemo(() => [...savedSteps, ...liveSteps], [savedSteps, liveSteps]);
-  const [openRecords, setOpenRecords] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const [openMemberships, setOpenMemberships] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const memberships = useMemo(() => new Set(workGroups.map(group => group.key)), [workGroups]);
-  useLayoutEffect(() => {
-    const records = new Set(planItems.filter(item => item.source.kind === "record").map(item => item.key));
-    setOpenRecords(previous => {
-      const kept = new Map([...previous].filter(([key]) => records.has(key)));
-      return kept.size === previous.size ? previous : kept;
-    });
-    setOpenMemberships(previous => {
-      const kept = new Map([...previous].filter(([key]) => memberships.has(key)));
-      return kept.size === previous.size ? previous : kept;
-    });
-  }, [planItems, memberships]);
+  // A saved-only view (Compare) has no binding: its choices live with this view.
+  const viewChoices = useMemo(() => signal<ReadonlyMap<string, boolean>>(new Map()), []);
+  const choices = binding?.workGroupChoices ?? viewChoices;
+  const chosen = choices.value;
   const groupProjection = useMemo(() => {
     const groupForItem = new Map<string, (typeof workGroups)[number]>();
     const itemsByGroup = new Map<string, ConversationItem[]>();
@@ -251,9 +241,9 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const stepsByExecution = new Map(allSteps.map(step => [step.executionId, step]));
     return new Map(workGroups.map(group => [group.key, group.executionIds.map(id => stepsByExecution.get(id)).filter((step): step is Step => step !== undefined)]));
   }, [workGroups, allSteps]);
-  const groupOpen = useMemo(() => new Map(workGroups.map(group => [group.key,
-    openMemberships.get(group.key) ?? (groupProjection.itemsByGroup.get(group.key) ?? []).some(item => item.classification?.openPolicy !== "closed"),
-  ])), [workGroups, groupProjection, openMemberships]);
+  const groupOpen = useMemo(() => new Map(workGroups.map(group => {
+    return [group.key, workGroupChoice(chosen, group) ?? (groupProjection.itemsByGroup.get(group.key) ?? []).some(item => item.classification?.openPolicy !== "closed")];
+  })), [workGroups, groupProjection, chosen]);
   const hidden = (item: ConversationItem) => {
     const group = groupProjection.groupForItem.get(item.key);
     return group !== undefined && groupOpen.get(group.key) === false;
@@ -279,11 +269,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const headingAnchor = window && !open ? first : undefined;
     return <Disclosure class="step step-group" open={open} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
-      setOpenMemberships(previous => {
-        const next = new Map([...previous].filter(([key]) => memberships.has(key)));
-        next.set(group.key, open);
-        return next;
-      });
+      if (open === groupOpen.get(group.key)) return;
+      choices.value = pressWorkGroup(choices.peek(), group, open);
     }}><WorkGroupHeading headingRef={window?.headingRef} data-viewport-key={window ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} counts={counts} t={t} locale={model.lang.value} status={stateLabel ? { running: active, label: stateLabel } : undefined} /><div class="step-group-list" ref={window?.membersRef}>{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {

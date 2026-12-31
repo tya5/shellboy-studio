@@ -97,7 +97,7 @@ it("renders one stable host for nonadjacent children while preserving intervenin
     render(h(ConversationItems, {
       items: projection.items,
       sequence: [{ kind: "conversation", itemKey: base.items[0]!.key }, { kind: "work", groupKey: "work-1" }, { kind: "conversation", itemKey: base.items[1]!.key }],
-      workGroups: [{ key: "work-1", firstMemberKey: "work-1", memberKeys: [], executionIds: [], toolItemKeys: [], anchorKey: "work-1", unknownToolCount: 0, heading: { tools: 0, reasoning: 0, notifications: 0, interrupted: 0, notShown: 0 } }],
+      workGroups: [{ key: "work-1", firstMemberKey: "work-1", identityKeys: [], choiceKeys: [], memberKeys: [], executionIds: [], toolItemKeys: [], anchorKey: "work-1", unknownToolCount: 0, heading: { tools: 0, reasoning: 0, notifications: 0, interrupted: 0, notShown: 0 } }],
       renderItem: item => h("span", {}, item.source.kind === "text" ? item.source.text : ""), renderWorkGroup: (_group, children) => h("div", { class: "intervening-work", "data-work-marker": "other-attempt-work" }, [h("span", {}, "other-attempt-work"), children]),
     }), host);
     expect(host.querySelectorAll("[data-answer-container]")).toHaveLength(1);

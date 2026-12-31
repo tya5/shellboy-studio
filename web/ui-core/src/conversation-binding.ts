@@ -46,7 +46,8 @@ type Ports = {
 
 /** The paused handle survives a route departure; its mounted reads do not. */
 export class ConversationBinding {
-  readonly openToolGroups: Signal<ReadonlySet<string>> = signal(new Set());
+  /** The person's presses on Work groups, in the order made; they live as long as this binding (Studio #747). */
+  readonly workGroupChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   readonly longReader = signal<ConversationWindow>();
@@ -259,7 +260,7 @@ export class ConversationBinding {
     const previous = this.shellScan;
     if (previous?.reader === w && previous.rows === rows) return;
     this.shellScan = { reader: w, rows };
-    if (!this.toolStepChoices.peek().size && !this.openToolGroups.peek().size) return;
+    if (!this.toolStepChoices.peek().size) return;
     const held = w.heldItems();
     const steps = new Set(held.flatMap(item => (item.executions ?? []).map(step => step.execution_id)));
     if (this.toolStepChoices.peek().size) {
@@ -279,10 +280,6 @@ export class ConversationBinding {
     const choices = this.toolStepChoices.peek();
     const keptChoices = new Map([...choices].filter(([id]) => steps.has(id)));
     if (keptChoices.size !== choices.size) this.toolStepChoices.value = keptChoices;
-    const allowed = new Set(groups.flatMap((row) => [row.id, ...row.steps.map((step) => `step:${step.executionId}`)]));
-    const opened = this.openToolGroups.peek();
-    const kept = new Set([...opened].filter((id) => allowed.has(id)));
-    if (kept.size !== opened.size) this.openToolGroups.value = kept;
   }
 
   bodyState(nodeId: string, identity?: string): BodyState | undefined {
