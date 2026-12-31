@@ -1,8 +1,9 @@
-import { arrangementIds, oneColumn, type Arrangement, type Column, type Pane } from "./arrangement";
+import { arrangementIds, isThreadDocument, oneColumn, threadArrangement, type Arrangement, type Column, type Pane } from "./arrangement";
 
 // The confirmed directory identifies the store across Core process restarts.
 const recordKey = "shellboy.conversation-tabs";
-const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && !/[\uD800-\uDFFF]/u.test(value);
+// The record holds Thread documents only (Studio #734).
+const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && !/[\uD800-\uDFFF]/u.test(value) && isThreadDocument(value);
 const key = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 const share = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -49,7 +50,8 @@ export class ArrangementRecord {
     } catch { /* The address stands on its own if this browser cannot read the record. */ }
   }
 
-  write(directory: string, state: Arrangement | undefined): void {
+  write(directory: string, arrangement: Arrangement | undefined): void {
+    const state = arrangement && threadArrangement(arrangement);
     try {
       if (!state || !state.split && arrangementIds(state).length < 2) this.storage().removeItem(recordKey);
       else this.storage().setItem(recordKey, JSON.stringify({ version: 3, directory, ...state }));

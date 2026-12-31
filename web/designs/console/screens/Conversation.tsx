@@ -1893,21 +1893,23 @@ function ConversationColumns(props: ConversationProps) {
     if (!node) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
-      const width = box.width - (dock?.getBoundingClientRect().width ?? 0);
+      // The docked inspector's width is reserved whether or not a Thread shows it, so showing or hiding it never refolds
+      // the panes (Studio #734).
+      const inspector = panelPlacement === "dock"
+        ? parseFloat(getComputedStyle(node).getPropertyValue(panelCollapsed ? "--size-shell-rail" : "--size-right-panel")) || 0 : 0;
+      const width = box.width - inspector;
       if (layout?.narrow || width > 0) model.setConversationSize({ width: layout?.narrow ? 0 : width, height: layout?.narrow ? 0 : box.height });
     };
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(node);
-    if (dock) observer.observe(dock);
     return () => observer.disconnect();
-  }, [model, layout?.narrow, dock]);
-  const { projection: projected, current, thread: singleThread } = model.conversationView(!!layout?.narrow);
+  }, [model, layout?.narrow, panelPlacement, panelCollapsed, rightPanel?.width]);
+  const { projection: projected, current, threadPane, thread } = model.conversationView(!!layout?.narrow);
   const arrangement = model.arrangement.value;
   const moved = projected && preview && reduceArrangement(arrangement, undefined,
     { kind: "resize", size: projected.size, ...preview });
   const shown = projected && moved && moved !== arrangement ? project(moved, projected.size) : projected;
-  const thread = current?.selected ?? singleThread;
   const selectedSurface = shown || (surface.kind === "admitted" && surface.binding.threadId !== thread) ? model.conversationSurface(thread) : surface;
   const selectedBinding = selectedSurface.kind === "admitted" ? selectedSurface.binding : undefined;
   const panelView: ConversationPanel = suppliedPanel ?? { kind: selectedBinding ? "docked" : "absent" };
@@ -1959,13 +1961,13 @@ function ConversationColumns(props: ConversationProps) {
   const position = ({ x, y, width, height }: ProjectedPane | ArrangementLine): JSX.CSSProperties =>
     ({ position: "absolute", left: x, top: y, width, height });
   const host = (group?: ProjectedPane) => {
-    const thread = group?.selected.selected ?? singleThread;
-    const active = !group || group.selected.key === current?.key;
-    const paneSurface = active ? selectedSurface : model.conversationSurface(thread);
+    const shownThread = group?.selected.selected ?? thread;
+    const active = !group || group.selected.key === threadPane?.key;
+    const paneSurface = active ? selectedSurface : model.conversationSurface(shownThread);
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
-    return <ConversationHost key={!arrangement?.split || thread === singleHost.current ? "single" : JSON.stringify([directory, thread])} model={model} binding={binding} registerViewer={registerViewer}>
-      <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={thread} group={group}
+    return <ConversationHost key={!arrangement?.split || shownThread === singleHost.current ? "single" : JSON.stringify([directory, shownThread])} model={model} binding={binding} registerViewer={registerViewer}>
+      <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={shownThread} group={group}
         geometry={group && positioned ? position(group) : undefined} revealHistory={active ? revealHistory : undefined}
         openThreadPanel={openThreadPanel} openWorkPanel={openWorkPanel} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
     </ConversationHost>;

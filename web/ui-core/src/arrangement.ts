@@ -37,6 +37,14 @@ export const paneFor = (state: Arrangement | undefined, key: number) => state &&
 export const currentPane = (state: Arrangement) => paneFor(state, state.current)!;
 export const hasMultiplePanes = (state: Arrangement | undefined) => !!state && (state.columns.length > 1 || (state.columns[0]?.panes.length ?? 0) > 1);
 export const arrangementIds = (state: Arrangement | undefined) => state ? panesOf(state).flatMap(pane => pane.tabs) : [];
+/**
+ * A document of the conversation area is a Thread id or an open App (Studio #734). An App's key carries a prefix no Thread
+ * id has, so the reducer keeps treating keys as opaque.
+ */
+const APP_DOCUMENT = "app:";
+export const appDocument = (app: string): string => `${APP_DOCUMENT}${app}`;
+export const isThreadDocument = (key: string): boolean => !key.startsWith(APP_DOCUMENT);
+export const arrangementThreads = (state: Arrangement | undefined) => arrangementIds(state).filter(isThreadDocument);
 const totalShare = (items: readonly { share: number }[]) => items.reduce((sum, item) => sum + item.share, 0);
 const insertAfter = <T>(items: readonly T[], anchor: T, value: T) => {
   const i = items.indexOf(anchor) + 1;
@@ -223,6 +231,33 @@ export function offersSplit(before: Arrangement, after: Arrangement, anchor: num
   const a = next.find(rect => rect.selected.key === anchor), b = next.find(rect => rect.selected.key === after.current);
   return !!a && !!b && (direction === "right" ? b.column > a.column : b.column === a.column && b.y > a.y) &&
     separate(before).every(rect => !paneFor(after, rect.selected.key) || next.some(item => item.selected.key === rect.selected.key));
+}
+
+/**
+ * The pane of the current Thread: the most recently current pane whose shown document is a Thread. Only it has the
+ * composer, status, inspector and Thread commands; with no Thread shown there is none.
+ */
+export function currentThreadPane(state: Arrangement, panes: readonly ProjectedPane[]): Pane | undefined {
+  for (const key of state.activation) {
+    const shown = panes.find(rect => rect.selected.key === key)?.selected;
+    if (shown && isThreadDocument(shown.selected)) return shown;
+  }
+}
+
+/** What is saved of an arrangement: its Thread documents. App tabs and panes that held only Apps are left out. */
+export function threadArrangement(state: Arrangement): Arrangement | undefined {
+  if (arrangementThreads(state).length === arrangementIds(state).length) return state;
+  const columns = state.columns.map(column => ({ ...column, panes: column.panes.flatMap(pane => {
+    const tabs = pane.tabs.filter(isThreadDocument);
+    if (!tabs.length) return [];
+    const at = pane.tabs.indexOf(pane.selected);
+    const selected = isThreadDocument(pane.selected) ? pane.selected
+      : pane.tabs.slice(at + 1).find(isThreadDocument) ?? pane.tabs.slice(0, at).reverse().find(isThreadDocument)!;
+    return [{ ...pane, tabs, selected }];
+  }) })).filter(column => column.panes.length);
+  const kept = new Set(columns.flatMap(column => column.panes.map(pane => pane.key)));
+  const activation = state.activation.filter(key => kept.has(key));
+  return activation.length ? { ...state, columns, current: activation[0]!, activation } : undefined;
 }
 
 /** A bare Conversation keeps its current pane; other views leave the arrangement parked. */
