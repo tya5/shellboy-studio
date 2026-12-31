@@ -358,12 +358,12 @@ export class AppModel {
   }
 
   /**
-   * An inspector action from inside a pane (Studio #734): while that pane still shows `thread`, it becomes the current
-   * pane. True only if `thread` is then the current Thread, so the action may open the inspector for it; otherwise
-   * nothing changes.
+   * An inspector action from inside a pane (Studio #734): while the Conversation view is shown and that pane still shows
+   * `thread`, it becomes the current pane. True only if `thread` is then the current Thread, so the action may open the
+   * inspector for it; otherwise nothing changes.
    */
   currentFromPane(pane: number | undefined, thread: string | undefined): boolean {
-    if (!thread) return false;
+    if (this.route.peek().view !== "conversation" || !thread) return false;
     if (pane === undefined) return this.selectedId.peek() === thread;
     const shown = this.conversationProjection.peek()?.panes.find(rect => rect.selected.key === pane)?.selected;
     if (shown?.selected !== thread) return false;
