@@ -1,3 +1,4 @@
+import { givenAnswerFact } from "../../../data/src/typed-answer";
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { QuestionBody, useChoicePictures, useQuestionBody, type SampleHost } from "./question-body";
 import { ConversationHomeTrial } from "./ConversationHomeTrial";
@@ -877,6 +878,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const body = useDisplayedBody(!readOnly, row.id, row.itemIdentity);
   if (readOnly) return <SavedMessageView reserveActionLane={reserveActionLane} t={t} threadId={undefined} nodeId={row.id} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={authorizedText} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />;
   const renderedText = body?.text ?? authorizedText;
+  const answer = node[givenAnswerFact];
   const hasCompleteRead = completeBody(body);
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
@@ -885,7 +887,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
     <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
 
   return (
-    <ConversationFileLinks model={model} node={node}><SavedMessageView t={t} threadId={threadId} nodeId={row.id} mark={mark} offerAction={offerAction} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
+    <ConversationFileLinks model={model} node={node}><SavedMessageView answer={answer?.kind === "words" ? answer.words : undefined} t={t} threadId={threadId} nodeId={row.id} mark={mark} offerAction={offerAction} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
       <MessageRelation model={model} id={row.id} provenance={provenance} />
       {row.speaker.kind === "model" ? <div class="caption sender-fact">
         {senderDisplay.claim ? <div>{senderDisplay.claim}</div> : null}

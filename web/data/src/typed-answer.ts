@@ -12,6 +12,9 @@ export type AnswerProperty = {
   | { type: "boolean" }
   | { type: "array"; items: { anyOf: Choice[] }; minItems?: number; maxItems?: number }
 );
+export const answerFieldTitle = (key: string, field: AnswerProperty) => field.title ?? key;
+export const answerOptionTitle = (choice: Choice) => choice.title;
+
 export interface AnswerSchema {
   type: "object";
   title?: string;
@@ -50,3 +53,8 @@ export function renderableAnswerSchema(v: unknown): v is AnswerSchema {
     }
   });
 }
+
+export type GivenAnswer = string | readonly { key: string; label: string; values: readonly string[] }[];
+/** Client-owned display decision; a wire object cannot supply this key. */
+export const givenAnswerFact = Symbol("givenAnswer");
+export type GivenAnswerFact = { kind: "words"; words: GivenAnswer } | { kind: "body" };

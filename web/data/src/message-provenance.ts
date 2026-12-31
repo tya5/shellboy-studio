@@ -17,7 +17,7 @@ export function validHistoryProvenance(value:unknown, kind:unknown):boolean{
  }
  return !Object.hasOwn(value,'client_operation_id') || (kind==='user' && typeof value.client_operation_id==='string' && value.client_operation_id.length>0);
 }
-const RELATION_KEYS=['expect_reply','reply_to','reply_state','reply_node_id','answer_schema'];
+const RELATION_KEYS=['expect_reply','reply_to','reply_action','reply_state','reply_node_id','answer_schema'];
 /**
  * Optional metadata rejection cannot reject independent sender or body facts. A key Studio does not know is left out; it does
  * not discard the known ones. Every base field is bounded by its own check; Core bounds the answer schema on the wire
@@ -31,7 +31,8 @@ export function admitMessageProvenance(input:unknown,nodeId:unknown):MessageProv
  if(value.expect_reply===false){
   if(!absent('reply_state')||!absent('reply_node_id')||!absent('answer_schema'))return;
   if(absent('reply_to'))return {expect_reply:false};
-  if(id(value.reply_to))return {expect_reply:false,reply_to:value.reply_to as string};
+  if(id(value.reply_to))return {expect_reply:false,reply_to:value.reply_to as string,
+   ...(value.reply_action==='accept'||value.reply_action==='decline'?{reply_action:value.reply_action}:{})};
  }else if(value.expect_reply===true&&absent('reply_to')){
   if(!absent('answer_schema')&&!object(value.answer_schema))return;
   const asked={expect_reply:true as const,...(object(value.answer_schema)?{answer_schema:value.answer_schema}:{})};

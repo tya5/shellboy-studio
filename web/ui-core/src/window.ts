@@ -1,3 +1,4 @@
+import { givenAnswerBytes } from "./given-answer";
 import type { HistoryOffer } from "../../data/src/history-image";
 import { mayFollowEdge } from "./scroll-intent";
 import { coversSelectedTail, planReplyRows, replyCommitted, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
@@ -29,6 +30,7 @@ export interface WindowReader {
   read(args: WindowReadArgs, cancel: Cancel): Promise<Outcome<HistoryWindowInput>>;
 }
 export interface WindowOptions {
+  answerAdmission?: ReturnType<typeof import("./given-answer").givenAnswerAdmission>;
   historyImages?: () => boolean;
   bodyStore?: RetainedBodies;
   budget: RetainedBudget;
@@ -212,9 +214,11 @@ export class ConversationWindow {
   readonly pathChanged = signal(false);
   total = 0;
 
+  private readonly answerAdmission: WindowOptions["answerAdmission"];
   private readonly historyImages?: () => boolean;
 
   constructor(reader: WindowReader, options: WindowOptions) {
+    this.answerAdmission = options.answerAdmission;
     this.historyImages = options.historyImages;
     this.ownerPlacement = options.ownerPlacement;
     this.budget = options.budget;
@@ -227,7 +231,9 @@ export class ConversationWindow {
         const ref = this.acceptedView.peek(), reason = out.error.reason;
         this.diagnostic.value = Object.freeze({ reason: reason === "input-bound" || reason === "cyclic-input" ? reason : "invalid-input", generation: ref.generation, revision: ref.revision, ownerEpoch: this.epoch, at: Date.now() });
       }
-      return out;
+      if (!out.ok || cancel.cancelled || !this.answerAdmission) return out;
+      const items = await this.answerAdmission.page(out.value.items, this.acceptedView.peek().rows, cancel);
+      return { ...out, value: out.value.withItems(items) };
     } };
     this.setTimer = options.setTimer;
     if (!options.deferInitialRead) void this.readTail();
@@ -429,7 +435,9 @@ export class ConversationWindow {
     const end = offer.end;
     if (end ? end.outcome !== "adopted" || end.reply_id !== nodeId : prior.outstandingReplyId === nodeId) return false;
     if (prior.total - (prior.range?.first ?? 0) !== prior.rows.length) return false;
-    const rows = Object.freeze([...prior.rows, offer.row].slice(-MAX_HISTORY_ROWS));
+    const row = this.answerAdmission ? this.answerAdmission.image(offer.row, prior.rows) : offer.row;
+    if (!row) return false;
+    const rows = Object.freeze([...prior.rows, row].slice(-MAX_HISTORY_ROWS));
     const first = prior.total + 1 - rows.length;
     const range = { first, last: offer.total - 1 };
     const draft = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch,
@@ -1046,8 +1054,16 @@ export class ConversationWindow {
     if (!request) {
       const ref = this.cache.find<Bucket>(this.scope, this.bucketKey(b));
       if (ref && (ref.peek()?.filled ?? 0) >= Math.min(WINDOW_NODES, this.total - b * WINDOW_NODES)) {
+        const bucket = ref.peek()!;
+        const page = this.answerAdmission && await this.answerAdmission.page(bucket.items.filter(row => row !== undefined), this.acceptedView.peek().rows, cancel);
+        if (this.disposed || cancel.cancelled || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.inflight.get(b)?.cancel !== cancel) return;
         this.inflight.delete(b);
-        this.attachBucket(b, ref);
+        if (page?.some(row => row !== bucket.items[ordinalOf(row)! % WINDOW_NODES])) {
+          const updated = new Bucket();
+          for (const row of page) updated.items[ordinalOf(row)! % WINDOW_NODES] = row;
+          updated.filled = page.length;
+          this.storeBucket(b, updated);
+        } else this.attachBucket(b, ref);
         this.updateBucketPins();
         this.bump(capability);
         return;
@@ -1149,10 +1165,12 @@ export class ConversationWindow {
     // The binding must be in place before a warm selection can publish.
     if (this.revision === undefined) await Promise.resolve();
     if (cancel.cancelled || this.disposed) return;
-    const saved = this.revision === undefined ? this.cachedSelection(viewport) : undefined;
+    const saved = this.revision === undefined ? this.cachedSelection(viewport)?.window : undefined;
     const adopted = this.adoptedBeforeTailRead();
 
-    const out = saved ? { ok: true as const, value: saved.window } : await this.reader.read(args, cancel);
+    const out = saved ? { ok: true as const, value: this.answerAdmission
+      ? { ...saved, items: [...await this.answerAdmission.page(saved.items, [], cancel)] } : saved }
+      : await this.reader.read(args, cancel);
     if (this.disposed || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.tailCancel !== cancel) return;
     this.tailCancel = undefined;
     if (!out.ok) {
@@ -1287,7 +1305,7 @@ export class ConversationWindow {
   }
 
   private storeBucket(index: number, bucket: Bucket): void {
-    const held = this.cache.store(this.scope, this.bucketKey(index), bucket, WINDOW_NODES * 384);
+    const held = this.cache.store(this.scope, this.bucketKey(index), bucket, WINDOW_NODES * 384 + bucket.items.reduce((sum, row) => sum + givenAnswerBytes(row), 0));
     this.attachBucket(index, held.ref, held.release);
   }
 

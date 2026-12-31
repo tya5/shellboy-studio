@@ -28,9 +28,9 @@ const asker = { kind: 'model', thread_id: 'child' };
 type Row = { id: string; kind: string; text: string; sender: Record<string, unknown>; message: Record<string, unknown> };
 const plainRequest: Row = { id: 'plain', kind: 'user', text: 'Plain request', sender: asker, message: { expect_reply: true } };
 
-async function open(rows: readonly Row[], pending: readonly string[]) {
+async function open(rows: readonly Row[], pending: readonly string[], external?: { id: string; form?: typeof schema }) {
   layoutConversation();
-  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: () => true, configure(db) {
+  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: call => call.command !== 'message.get' || (call.args as { message_id?: string }).message_id !== external?.id, configure(db) {
     db.history.lead = rows.map(row => ({ node_id: row.id, kind: row.kind, excerpt: row.text, items: [{ kind: 'text', item_identity: `${row.id}-text`, text: row.text, text_complete: true }], provenance: { sender: row.sender, message: row.message } }));
     for (const id of pending) db.messages[id] = { message_id: id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' } };
   } });
@@ -41,7 +41,11 @@ async function open(rows: readonly Row[], pending: readonly string[]) {
   const row = (id: string) => page.querySelector(`[data-node="${id}"]`);
   const caption = (id: string) => row(id)?.querySelector('[data-message-relation]')?.textContent;
   const t = r.model.t.value;
-  return { row, caption, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
+  return { row, caption, model: r.model, transport: r.t, settleSchema(form = external?.form) {
+    const call = r.t.calls('message.get').filter(call => (call.args as { message_id?: string }).message_id === external?.id).at(-1)!;
+    if (form) r.t.ok(call.id, { message_id: external?.id, thread_id: 'lead', delivery_status: 'applied', answer_schema: form });
+    else r.t.ownerError(call.id, 'not_found', 'Saved question unavailable');
+  }, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
     stateReads: () => r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id),
     async shows(published: () => boolean) {
       const publication = domPublication(page, published);
@@ -64,8 +68,8 @@ it('states no relation for a question to a person or its answer, and reads no st
     { id: 'plain-answer', kind: 'user', text: 'The hall', sender: { kind: 'human' }, message: { expect_reply: false, reply_to: 'plain-question' } },
     plainRequest,
   ], ['typed-question', 'plain-question', 'plain']);
-  await page.shows(() => page.caption('plain') === page.awaiting);
-  for (const [id, text] of [['typed-question', 'Which lunch?'], ['typed-answer', '{"food":"pizza"}'], ['plain-question', 'Which room?'], ['plain-answer', 'The hall']] as const) {
+  await page.shows(() => page.caption('plain') === page.awaiting && page.row('typed-answer')?.textContent?.includes('LunchPizza') === true);
+  for (const [id, text] of [['typed-question', 'Which lunch?'], ['typed-answer', 'LunchPizza'], ['plain-question', 'Which room?'], ['plain-answer', 'The hall']] as const) {
     expect(page.row(id)?.textContent).toContain(text);
     expect(page.caption(id)).toBeUndefined();
     expect(page.stateReads()).not.toContain(id);
@@ -78,4 +82,47 @@ it('keeps the reply caption of a Thread that answered a request', async () => {
     { id: 'reply', kind: 'user', text: 'Checked', sender: { kind: 'model', thread_id: 'lead' }, message: { expect_reply: false, reply_to: 'request' } },
   ], []);
   await page.shows(() => !!page.caption('reply')?.includes('request'));
+});
+
+const typedReply: Row = { id: 'given', kind: 'user', text: '{"food":"pizza"}', sender: { kind: 'human' }, message: { expect_reply: false, reply_to: 'older-question', reply_action: 'accept' } };
+
+it.each([true, false])('admits the answer only after the off-page question read settles (available=%s)', async available => {
+  const page = await open([typedReply], [], { id: 'older-question', ...(available ? { form: schema } : {}) });
+  await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question']));
+  expect(page.row('given')).toBeNull();
+  await act(async () => { page.settleSchema(); });
+  await page.shows(() => page.row('given')?.textContent?.includes(available ? 'LunchPizza' : typedReply.text) === true);
+  expect(page.caption('given')).toBeUndefined();
+  expect(page.stateReads()).toEqual(['older-question']);
+});
+
+it('shows the decline button word without a lookup and preserves an untyped JSON-looking answer', async () => {
+  const page = await open([
+    { ...typedReply, id: 'declined', text: 'Typed request declined.', message: { ...typedReply.message, reply_action: 'decline' } },
+    { ...typedReply, id: 'plain-json', message: { expect_reply: false, reply_to: 'old' } },
+  ], []);
+  await page.shows(() => page.row('declined')?.textContent?.includes('Decline') === true);
+  expect(page.row('declined')?.textContent).not.toContain('Typed request declined.');
+  expect(page.row('plain-json')?.textContent).toContain(typedReply.text);
+  expect(page.stateReads()).toEqual([]);
+});
+
+
+it.each([true, false])('returns to a warm answer with its first frame final (already composed=%s)', async composed => {
+  const page = await open([typedReply], [], { id: 'older-question' });
+  await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question']));
+  await act(async () => { page.settleSchema(composed ? schema : undefined); });
+  await page.shows(() => !!page.row('given')?.textContent?.includes(composed ? 'LunchPizza' : typedReply.text));
+  await act(async () => { page.model.applyRoute({ view: 'inbox' }); });
+  await page.shows(() => !page.row('given'));
+  const before = page.transport.calls('history.window').length;
+  await act(async () => { page.model.applyRoute({ view: 'conversation', threadId: 'lead' }); });
+  if (!composed) {
+    await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question', 'older-question']));
+    expect(page.row('given')).toBeNull();
+    await act(async () => { page.settleSchema(schema); });
+  }
+  await page.shows(() => !!page.row('given')?.textContent?.includes('LunchPizza'));
+  expect(page.stateReads()).toEqual(composed ? ['older-question'] : ['older-question', 'older-question']);
+  expect(page.transport.calls('history.window')).toHaveLength(before);
 });
