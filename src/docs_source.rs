@@ -4,6 +4,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The Docs source name of the bundled guides: what Studio registers and what its pointer names.
+pub const GUIDE_SOURCE: &str = "studio-guide";
+
 pub(crate) fn generated_directory(data: &Path) -> PathBuf {
     data.join("studio").join("docs")
 }
@@ -104,14 +107,14 @@ pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
     windows,
     all(target_os = "linux", feature = "linux-desktop")
 ))]
-pub(crate) fn guide_args(data: &Path, recipes: Option<&Path>) -> Vec<std::ffi::OsString> {
+pub fn guide_args(data: &Path, recipes: Option<&Path>) -> Vec<std::ffi::OsString> {
     let mut args = Vec::new();
     let pointer = data.join("studio").join("agent-pointer.md");
     if pointer.is_file() {
         args.extend(["--instructions".into(), pointer.into_os_string()]);
     }
     for (name, path) in [
-        ("studio-guide", Some(generated_directory(data))),
+        (GUIDE_SOURCE, Some(generated_directory(data))),
         ("studio-recipes", recipes.map(Path::to_owned)),
     ] {
         if let Some(path) = path.filter(|path| path.is_dir()) {

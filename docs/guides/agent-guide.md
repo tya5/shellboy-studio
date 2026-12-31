@@ -21,7 +21,7 @@ Test app logic and the backend service locally. Ask the person to open Apps in S
 the app, and report any displayed errors. Do not claim that browser or device
 checks were performed unless they were actually performed.
 
-Studio rewrites this guide on each startup (Docs id `studio/agent-guide.md`). Edits to the installed copy are lost.
+Studio rewrites this guide on each startup (Docs id `studio-guide/agent-guide.md`). Edits to the installed copy are lost.
 
 Read the bundled user guide with `shellboy-studio guide user` for connection and
 phone pairing. Never request or copy Studio tokens, pairing codes, real
@@ -113,7 +113,7 @@ a native editor jump. Backticks and paths in prose do not create file actions.
 
 ## Show a file in a viewer app
 
-Read the Viewer starters section of `app-guide.md` (Docs id `studio/app-guide.md`). Copy a complete starter from
+Read the Viewer starters section of `app-guide.md` (Docs id `studio-guide/app-guide.md`). Copy a complete starter from
 `$SHELLBOY_DATA_DIR/studio/docs/viewers/` to a writable project folder and register it as a
 `shellboy-app:` artifact. Use its actual folder basename and percent-encode the `path` value:
 

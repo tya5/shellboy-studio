@@ -68,9 +68,12 @@ const AGENT_GUIDE: &str = include_str!("../docs/guides/agent-guide.md");
 fn install_pointer(data_dir: &std::path::Path) -> std::io::Result<()> {
     let dir = data_dir.join("studio");
     std::fs::create_dir_all(&dir)?;
+    let source = shellboy_studio::docs_source::GUIDE_SOURCE;
     std::fs::write(
         dir.join("agent-pointer.md"),
-        "Studio guides (apps, layouts, viewers, enrolled answers): shellboy docs list --parent studio\n",
+        format!(
+            "Studio guides (apps, layouts, viewers, enrolled answers): shellboy docs list --parent {source}\n"
+        ),
     )?;
     // One-off cleanup until 1.0 (#578): Studio before #573 wrote this exact file, and nothing
     // updates it now. Remove only this path; an absent file is the normal case.
@@ -595,16 +598,33 @@ mod tests {
         assert!(!root.join("studio").join("agent-guide.md").exists());
         let pointer = std::fs::read(root.join("studio").join("agent-pointer.md")).unwrap();
         assert!(pointer.len() <= 8192);
-        assert!(
-            std::str::from_utf8(&pointer)
-                .unwrap()
-                .contains("docs list --parent studio")
-        );
         let docs = shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
         let path = docs.join("agent-guide.md");
         std::fs::write(&path, "edited").unwrap();
         shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), super::AGENT_GUIDE);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(
+        target_os = "macos",
+        windows,
+        all(target_os = "linux", feature = "linux-desktop")
+    ))]
+    #[test]
+    fn pointer_names_a_docs_source_the_managed_core_is_given() {
+        let root = std::env::temp_dir().join(format!("studio-guide-{}", uuid::Uuid::new_v4()));
+        super::install_pointer(&root).unwrap();
+        shellboy_studio::docs_source::install(&root, super::USER_GUIDE).unwrap();
+        let pointer =
+            std::fs::read_to_string(root.join("studio").join("agent-pointer.md")).unwrap();
+        let named = pointer.split_once("--parent ").unwrap().1.trim();
+        let args = shellboy_studio::docs_source::guide_args(&root, None);
+        assert!(
+            args.windows(2).any(|pair| pair[0] == "--docs-source"
+                && pair[1].to_str().unwrap().split_once('=').unwrap().0 == named),
+            "{named} is not registered by {args:?}"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
