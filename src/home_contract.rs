@@ -87,12 +87,30 @@ pub enum Write<R> {
     Reset { revision: String },
 }
 
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrokenReason {
+    TooLarge,
+    Version,
+    Malformed,
+    NotAFile,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Selection<R> {
-    Standard { revision: String },
-    Kept { revision: String, record: R },
-    Broken { revision: String },
+    Standard {
+        revision: String,
+    },
+    Kept {
+        revision: String,
+        record: R,
+    },
+    Broken {
+        revision: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<BrokenReason>,
+    },
 }
 
 #[cfg(test)]

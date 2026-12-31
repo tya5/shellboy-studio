@@ -694,3 +694,106 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
         );
     }
 }
+
+#[tokio::test]
+async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
+    use axum::http::Method;
+    let root = Temp::new();
+    let studio = root.0.join("studio");
+    fs::create_dir(studio.join("keys")).unwrap();
+    let proposal = studio.join("keys/work.json");
+    fs::write(&proposal, r#"{"version":1,"bindings":[{"command":"future.command","scope":"everywhere","keys":["a"]}],"without":[]}"#).unwrap();
+    let home = studio.join("home.json");
+    fs::write(&home, b"unchanged Home").unwrap();
+    let app = local(&root, false);
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/keys-files/work")
+                .header(header::HOST, "127.0.0.1:8751")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let digest = response.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .trim_matches('"')
+        .to_owned();
+    let source = String::from_utf8(
+        axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    let path = selection(&root.0).replacen("/home-selection", "/keys-selection", 1);
+    let request =
+        |method, body| local_request(app.clone(), method, &path, "http://127.0.0.1:8751", body);
+    let (status, initial) = request(Method::GET, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let keep = json!({"kind":"keep","revision":initial["revision"],"record":{"version":1,"slug":"work","digest":digest,"source":source}});
+    let (status, saved) = request(Method::POST, keep.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["record"]["source"], source);
+    fs::write(&proposal, b"changed proposal").unwrap();
+    assert_eq!(
+        request(Method::POST, keep).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"kind":"refused","reason":"stale","current":saved})
+        )
+    );
+    assert_eq!(
+        request(Method::GET, Value::Null).await,
+        (StatusCode::OK, saved.clone())
+    );
+    let (status, standard) = request(
+        Method::POST,
+        json!({"kind":"reset","revision":saved["revision"]}),
+    )
+    .await;
+    assert_eq!(
+        (status, standard["kind"].as_str()),
+        (StatusCode::OK, Some("standard"))
+    );
+
+    let file = studio.join("keys.json");
+    for (bytes, reason) in [
+        (b"broken JSON".to_vec(), "malformed"),
+        (vec![b' '; 32769], "too_large"),
+        (
+            b"{\"version\":2,\"slug\":\"work\",\"digest\":\"\",\"source\":\"\"}".to_vec(),
+            "version",
+        ),
+    ] {
+        fs::write(&file, &bytes).unwrap();
+        let (status, broken) = request(Method::GET, Value::Null).await;
+        assert_eq!(
+            (status, broken["reason"].as_str()),
+            (StatusCode::OK, Some(reason))
+        );
+        assert_eq!(
+            request(Method::POST, json!({"kind":"reset","revision":"standard"})).await,
+            (
+                StatusCode::CONFLICT,
+                json!({"kind":"refused","reason":"stale","current":broken})
+            )
+        );
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        let (status, reset) = request(
+            Method::POST,
+            json!({"kind":"reset","revision":broken["revision"]}),
+        )
+        .await;
+        assert_eq!(
+            (status, reset["kind"].as_str()),
+            (StatusCode::OK, Some("standard"))
+        );
+        assert!(!file.exists());
+    }
+    assert_eq!(fs::read(proposal).unwrap(), b"changed proposal");
+    assert_eq!(fs::read(home).unwrap(), b"unchanged Home");
+}

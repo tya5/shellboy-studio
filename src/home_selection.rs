@@ -1,8 +1,8 @@
 //! Revision-checked Home and shortcut selections in a Studio data directory.
 use crate::{
     home_contract::{
-        MAX_SELECTION_BYTES, Profile, Record, Refusal, STANDARD_REVISION, Selection, Source,
-        UNREADABLE_REVISION, Write,
+        BrokenReason, MAX_SELECTION_BYTES, Profile, Record, Refusal, STANDARD_REVISION, Selection,
+        Source, UNREADABLE_REVISION, Write,
     },
     local_browser::{AdmissionRefusal, RequestKind, admit_checked},
     owner::Owner,
@@ -31,6 +31,10 @@ pub(crate) trait KeptRecord:
     const FILE: &'static str;
     const LIMIT: usize;
     fn validate(&self) -> Result<(), Refusal>;
+    const REPORT_BROKEN: bool = false;
+    fn broken(&self, _: Refusal) -> BrokenReason {
+        BrokenReason::Malformed
+    }
     fn schedule(&self) -> Option<&str> {
         None
     }
@@ -54,7 +58,7 @@ impl KeptRecord for Record {
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeysRecord {
-    version: u8,
+    version: u64,
     slug: String,
     digest: String,
     source: String,
@@ -64,6 +68,18 @@ impl KeptRecord for KeysRecord {
     const KIND: Kind = Kind::Keys;
     const FILE: &'static str = "keys.json";
     const LIMIT: usize = 32 * 1024;
+    const REPORT_BROKEN: bool = true;
+    fn broken(&self, refusal: Refusal) -> BrokenReason {
+        match refusal {
+            Refusal::TooLarge => BrokenReason::TooLarge,
+            Refusal::InvalidFormat
+                if self.version != 1 || source_version(&self.source).is_some_and(|v| v != 1) =>
+            {
+                BrokenReason::Version
+            }
+            _ => BrokenReason::Malformed,
+        }
+    }
     fn validate(&self) -> Result<(), Refusal> {
         if self.source.len() > Kind::Keys.limit() {
             return Err(Refusal::TooLarge);
@@ -71,10 +87,7 @@ impl KeptRecord for KeysRecord {
         if !slug(&self.slug) {
             return Err(Refusal::InvalidSlug);
         }
-        let value: serde_json::Value =
-            serde_json::from_str(&self.source).map_err(|_| Refusal::InvalidFormat)?;
-        if self.version != 1 || value.get("version").and_then(serde_json::Value::as_u64) != Some(1)
-        {
+        if self.version != 1 || source_version(&self.source) != Some(1) {
             return Err(Refusal::InvalidFormat);
         }
         if self.digest != revision(self.source.as_bytes()) {
@@ -89,6 +102,13 @@ impl KeptRecord for KeysRecord {
         Ok(())
     }
 }
+fn source_version(source: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(source)
+        .ok()?
+        .get("version")?
+        .as_u64()
+}
+
 // The compact Keep envelope is larger than Reset; the longest revision is SHA-256 hex.
 const MAX_REVISION_BYTES: usize = 64;
 const WRITE_OVERHEAD: usize =
@@ -134,14 +154,14 @@ fn standard<R>() -> Selection<R> {
 
 struct Observed {
     revision: String,
-    bytes: Option<Vec<u8>>,
+    bytes: Result<Vec<u8>, BrokenReason>,
 }
 
 impl Observed {
-    fn sentinel(revision: &str) -> Self {
+    fn sentinel(revision: &str, reason: BrokenReason) -> Self {
         Self {
             revision: revision.into(),
-            bytes: None,
+            bytes: Err(reason),
         }
     }
 
@@ -150,31 +170,58 @@ impl Observed {
         if revision == STANDARD_REVISION {
             return standard();
         }
-        match bytes.and_then(|bytes| serde_json::from_slice::<R>(&bytes).ok()) {
-            Some(record) if record.validate().is_ok() => Selection::Kept { revision, record },
-            _ => Selection::Broken { revision },
+        let record = bytes.and_then(|bytes| {
+            serde_json::from_slice::<R>(&bytes).map_err(|_| BrokenReason::Malformed)
+        });
+        match record.and_then(|record| match record.validate() {
+            Ok(()) => Ok(record),
+            Err(error) => Err(record.broken(error)),
+        }) {
+            Ok(record) => Selection::Kept { revision, record },
+            Err(reason) => Selection::Broken {
+                revision,
+                reason: R::REPORT_BROKEN.then_some(reason),
+            },
         }
     }
 }
 
 fn observe<R: KeptRecord>(data: &Path, dir: &Directory) -> Result<Observed, Refusal> {
     match fs::symlink_metadata(data.join("studio").join(R::FILE)) {
-        Ok(meta) if !meta.is_file() || meta.len() > R::LIMIT as u64 => {
-            return Ok(Observed::sentinel(UNREADABLE_REVISION));
+        Ok(meta) if !meta.is_file() => {
+            return Ok(Observed::sentinel(
+                UNREADABLE_REVISION,
+                BrokenReason::NotAFile,
+            ));
+        }
+        Ok(meta) if meta.len() > R::LIMIT as u64 => {
+            return Ok(Observed::sentinel(
+                UNREADABLE_REVISION,
+                BrokenReason::TooLarge,
+            ));
         }
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Observed::sentinel(STANDARD_REVISION));
+            return Ok(Observed::sentinel(
+                STANDARD_REVISION,
+                BrokenReason::Malformed,
+            ));
         }
         Err(_) => return Err(Refusal::Unavailable),
     }
     match studio_files::read(dir, R::FILE, R::LIMIT) {
         Ok(bytes) => Ok(Observed {
             revision: revision(&bytes),
-            bytes: Some(bytes),
+            bytes: Ok(bytes),
         }),
-        Err(Refusal::TooLarge) => Ok(Observed::sentinel(UNREADABLE_REVISION)),
-        Err(Refusal::Missing) => Ok(Observed::sentinel(STANDARD_REVISION)),
+        Err(Refusal::TooLarge) => Ok(Observed::sentinel(
+            UNREADABLE_REVISION,
+            BrokenReason::TooLarge,
+        )),
+        Err(Refusal::Missing) => Ok(Observed::sentinel(
+            STANDARD_REVISION,
+            BrokenReason::Malformed,
+        )),
         Err(_) => Err(Refusal::Unavailable),
     }
 }
@@ -320,7 +367,19 @@ fn commit<R: KeptRecord>(
         Err(fs::TryLockError::WouldBlock) => return Err(Refusal::Busy),
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
-    let current = observe::<R>(data, &dir)?;
+    let result = commit_locked::<R>(data, &dir, &studio, write, verification);
+    lock.unlock().map_err(|_| Refusal::Unavailable)?;
+    result
+}
+
+fn commit_locked<R: KeptRecord>(
+    data: &Path,
+    dir: &Directory,
+    studio: &Path,
+    write: Write<R>,
+    verification: Result<(), Refusal>,
+) -> Result<(bool, Selection<R>), Refusal> {
+    let current = observe::<R>(data, dir)?;
     let (Write::Keep { revision: seen, .. } | Write::Reset { revision: seen }) = &write;
     if seen != &current.revision {
         return Ok((false, current.describe()));
@@ -397,61 +456,4 @@ fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let _ = fs::remove_file(temp);
     }
     result
-}
-
-#[cfg(test)]
-mod keys_tests {
-    use super::*;
-
-    #[test]
-    fn kept_keys_snapshot_and_revision_are_independent_of_the_proposal() {
-        let data = std::env::temp_dir().join(format!("studio-keys-test-{}", uuid::Uuid::new_v4()));
-        let proposals = data.join("studio/keys");
-        fs::create_dir_all(&proposals).unwrap();
-        let source = r#"{"version":1,"bindings":[{"command":"unknown.future"}],"without":[]}"#;
-        let proposal = proposals.join("offered.json");
-        fs::write(&proposal, source).unwrap();
-        fs::write(data.join("studio/home.json"), b"unchanged Home").unwrap();
-        let keep = || Write::Keep {
-            revision: STANDARD_REVISION.into(),
-            record: KeysRecord {
-                version: 1,
-                slug: "offered".into(),
-                digest: revision(source.as_bytes()),
-                source: source.into(),
-            },
-        };
-        let (true, Selection::Kept { revision: kept, .. }) = commit(&data, keep(), Ok(())).unwrap()
-        else {
-            panic!("Keep must confirm");
-        };
-        let dir = Directory::studio(&data).unwrap();
-        fs::write(&proposal, r#"{"version":2}"#).unwrap();
-        let Selection::Kept { record, .. } = observe::<KeysRecord>(&data, &dir)
-            .unwrap()
-            .describe::<KeysRecord>()
-        else {
-            panic!("kept snapshot missing");
-        };
-        assert_eq!(record.source, source);
-        assert!(matches!(
-            commit(&data, keep(), Ok(())).unwrap(),
-            (false, Selection::Kept { .. })
-        ));
-        assert!(matches!(
-            commit::<KeysRecord>(&data, Write::Reset { revision: kept }, Ok(())).unwrap(),
-            (true, Selection::Standard { .. })
-        ));
-        assert!(matches!(
-            commit(&data, keep(), Ok(())),
-            Err(Refusal::InvalidDigest)
-        ));
-        assert_eq!(fs::read_to_string(proposal).unwrap(), r#"{"version":2}"#);
-        assert_eq!(
-            fs::read(data.join("studio/home.json")).unwrap(),
-            b"unchanged Home"
-        );
-        drop(dir);
-        fs::remove_dir_all(data).unwrap();
-    }
 }

@@ -6,16 +6,12 @@ const invalid = JSON.stringify({ version: 1, bindings: [{ command: "other.versio
 const digest = "a".repeat(64);
 const record = (source: string) => ({ version: 1 as const, slug: "work", digest, source });
 
-it("validates both an offered source and a kept snapshot against the page catalogue", async () => {
-  const fetcher = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(new Response(valid, { headers: { etag: `"${digest}"` } }))
-    .mockResolvedValueOnce(Response.json({ kind: "kept", revision: digest, record: record(invalid) }));
+it("reads the current proposal digest unless a specific offer was requested", async () => {
+  const changed = "b".repeat(64);
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(valid, { headers: { etag: `"${changed}"` } }));
   const client = createKeysClient(fetcher);
-  expect(await client.proposal("work", digest)).toMatchObject({ kind: "proposal", record: record(valid) });
-  expect(await client.read("/fixture/studio owner")).toMatchObject({ kind: "broken", revision: digest, validation: {
-    diagnostics: [{ reason: "unknown_command", field: "bindings", index: 0 }],
-  } });
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/keys-files/work", "/keys-selection?directory=%2Ffixture%2Fstudio+owner"]);
+  expect(await client.proposal("work", digest)).toEqual({ kind: "refused", reason: "invalid_digest" });
+  expect(await client.proposal("work")).toMatchObject({ kind: "proposal", record: { source: valid, digest: changed } });
 });
 
 it("does not send an invalid Keep or resend one with an unconfirmed result", async () => {
