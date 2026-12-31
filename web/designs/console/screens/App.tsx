@@ -333,7 +333,9 @@ function AppSurface({ context }: { context: DesignContext }) {
   const conn = model.connection.value;
   const desktop = model.data.desktop.value;
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
-  const title = route.view === "conversation" ? model.selectedTitle.value : route.view === "enrolled" ? context.owners?.conversationHeading(route, t).title ?? t("view.conversation") : t(`view.${route.view}`);
+  // An App drawn without a Thread beside it brings its own heading: the header names the view only.
+  const appAlone = route.view === "conversation" && route.appName !== undefined && !model.conversationView(narrow).thread;
+  const title = appAlone ? t("view.conversation") : route.view === "conversation" ? model.selectedTitle.value : route.view === "enrolled" ? context.owners?.conversationHeading(route, t).title ?? t("view.conversation") : t(`view.${route.view}`);
 
   // The App connection owner, including the one Quit state both Quit buttons share (#528).
   const connection = useSignal<AppConnectionState>({ wasConnected: false });
@@ -371,7 +373,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     setFold, actions, editThreadTags, moveThread, instance };
   const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags,
-    moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
+    moveThread, title, appAlone, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
     deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel };
 
   return <div class="app" ref={appRef}>
@@ -456,7 +458,7 @@ type AppShellFacts = {
   renameThread: RefObject<(admit: () => ReturnType<NonNullable<AppModel["binding"]["value"]>["handle"]["captureSavedSettings"]>) => void>; selected?: string; fallback(): HTMLElement | null; actions: AppModel["threadActions"]["value"];
   settings: boolean; panelView: ReturnType<typeof useConversationPanel>; panelPlacement: ReturnType<typeof projectFrame>["panelPlacement"]; requestSheet(): void; frameIntent: (intent: Parameters<typeof transitionFrame>[1]) => void;
   drawerOpener: RefObject<HTMLButtonElement>; setDrawer(open: boolean): void; editThreadTags: AppSidebarFacts["editThreadTags"]; moveThread: AppSidebarFacts["moveThread"];
-  title?: string; conn: AppModel["connection"]["value"]; launcher: AppModel["data"]["launcher"]["value"]; desktopDiagnostic: AppModel["data"]["desktopDiagnostic"]["value"];
+  title?: string; appAlone: boolean; conn: AppModel["connection"]["value"]; launcher: AppModel["data"]["launcher"]["value"]; desktopDiagnostic: AppModel["data"]["desktopDiagnostic"]["value"];
   tagDraft: AppModel["threadActions"]["value"]["tagDraft"]["value"]; tagOpener: AppModel["threadActions"]["value"]["tagOpener"];
   moveOpener: AppModel["threadActions"]["value"]["moveOpener"]; visibleSidebarTarget(target: HTMLElement | null | undefined): HTMLElement | null;
   move: AppModel["threadActions"]["value"]["move"]["value"];
@@ -467,7 +469,7 @@ type AppShellFacts = {
 
 function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems, threadSelection, layout,
-    route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
+    route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, appAlone, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
     shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel } = shell;
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
@@ -497,7 +499,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         <ConsoleRegion name="leftSidebar" layout={layout} selection={<SidebarSelectionStart selection={threadSelection} />} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <main class="main">
-        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader route={remote} owners={context.owners} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} listFailure={listFailure} /> : route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} listFailure={listFailure} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+        <ConsoleRegion name="header" layout={layout} context={context}>{remote ? <EnrolledConversationHeader route={remote} owners={context.owners} t={t} phone={narrow} settings={settings} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} onList={() => setDrawer(true)} listButtonRef={drawerOpener} listFailure={listFailure} /> : route.view === "conversation" && !appAlone ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} listFailure={listFailure} onList={() => setDrawer(true)} onDelete={(threadId, title, opener) => { actions.deletion.value = { threadId, title, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
           <ThreadListOpener t={t} failure={listFailure} buttonRef={drawerOpener} onClick={() => setDrawer(true)} />
           <h1 class="crumb"><b>{title ?? ""}</b></h1>
           <div class="right"><Button variant="ghost" icon label={t("view.settings")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
