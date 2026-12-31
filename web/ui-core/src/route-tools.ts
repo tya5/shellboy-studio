@@ -57,10 +57,11 @@ export function bindRouteTools(ports: Ports) {
       const route = ports.route.value;
       ports.connection.value; ports.data.owner.value;
       untracked(() => {
-        const moved = route !== asked;
+        const left = route !== asked ? asked : undefined;
         asked = route;
-        // An asked address and a card's launch stay over the Conversation; where the answer goes is theirs to settle.
-        if (!route.appName) { if (moved && route.view !== "conversation") ports.apps.leaveLaunch(); return; }
+        // An address that is left stops asking. A card's launch stays over the Conversation; where its answer goes is its own to settle.
+        if (left?.appName) ports.apps.leaveLaunch(left.appName, left.appQuery);
+        if (!route.appName) { if (left && route.view !== "conversation") ports.apps.leaveLaunch(); return; }
         ports.apps.showLaunch(route.appName, route.appQuery, !!route.appRouteInvalid, tab => ports.answerAddress(route, tab));
       });
     }),

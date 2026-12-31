@@ -9,6 +9,8 @@ import type { ComponentChildren, Ref, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
+import { arrangementIds } from "../../../ui-core/src/arrangement";
+import { openDocuments } from "./ConversationTabStrip";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Field } from "../system/components/Field";
 import { Icon } from "../system/components/Icon";
@@ -68,6 +70,8 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   useImperativeHandle(renameRef ?? null, () => admit => open("title", undefined, admit));
   const settingsEntry = useThreadSettingsEntry(t, id);
   const merge = !phone && trimModel ? conversationMergeEntry(trimModel) : undefined;
+  // The phone has no tabs above the page: the other open documents are listed from here.
+  const documents = phone && trimModel && arrangementIds(trimModel.arrangement.value).length > 1 ? openDocuments(trimModel, id ?? "", "push") : undefined;
   const entries: MenuEntry[] = [...(merge ? [merge] : []), ...(id ? [
     ...(settingsEntry ? [settingsEntry] : []),
     ...(row && trimInstance ? [{ key: "trim", modalHandoff: true, icon: "analytics.compaction" as const, label: t("thread.trim"),
@@ -75,7 +79,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, displayThreadTitle(t, target) ?? target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [])];
   return <>
-    <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries} phone={phone}
+    <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} documents={documents} entries={entries} phone={phone}
       title={<b>{display?.title ?? ""}</b>}
       status={status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}

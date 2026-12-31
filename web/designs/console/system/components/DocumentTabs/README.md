@@ -2,8 +2,8 @@
 
 Use above one desktop local Conversation when there is more than one open
 document, or one App. Do not use for inspector choices (`PanelTabs`), phone navigation, or
-another Conversation reader. One exception until phones get their own open documents (Studio #734 cut 5): while an
-App is open on a phone, one strip of every open document stands above the shown one. The caller owns selection, the address, and the
+another Conversation reader. A phone has no strip: the header's menu opens the same list, `DocumentTabList`, at that
+menu's button (Studio #734). The caller owns selection, the address, and the
 one active tab panel. In the local Conversation, the strip reads the current pane of the Arrangement; it does not keep its own tab order or selection. Status and deletion are inputs, never inferred by the
 component. Use the [APG Tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/)
 and the approved [connected C2 faces](https://github.com/tya5/shellboy-studio/issues/560#issuecomment-8167156440).
@@ -26,7 +26,7 @@ focused tab. Deletion is written at the start of the visible label, not only
 in its accessible description. While composing text no tab shortcut is handled. The list button
 opens every tab, including overflow; each row has the shared row menu for
 Close tab, including on touch. After close, focus the selected tab or the
-Conversation heading when the strip goes away.
+Conversation heading when the strip goes away; on an App's phone page, its Back.
 
 The coarse list trigger is inset from the dock separator's hit area; neither
 control changes the other one's target size.
@@ -47,7 +47,7 @@ The dragged Thread ID marks its face in the current projection, even when
 folding remounts it. A drag hides the end-slot contents without changing the
 tab width. A retained deleted tab may mark a destination. A line spans
 the tab face up to the strip rule; it marks the middle of a gap or half a gap
-past the last face. Touch scrolls the strip instead. The open-tabs row menu
+past the last face. Touch scrolls the strip instead. On desktop the open-tabs row menu
 provides Move left, Move right, and Move to the next pane, alongside the
 existing placement actions and neutral Close tab. It uses the same move act
 as drag; folded strips use the neighbours as shown, not hidden pane order.

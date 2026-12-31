@@ -38,6 +38,19 @@ function Face({ tab, current, panel, identify, select, close, end, dragging }: {
   </div>;
 }
 
+/** Every open document as a row with its own menu, hung from `anchor`: this component's list button, or a phone header's menu. */
+export function DocumentTabList({ open, anchor, onClose, tabs, selected, label, select, close, focus, closeLabel, rowMenuLabel, rowEntries }: { open: boolean; anchor: HTMLElement | null; onClose(): void;
+  tabs: readonly DocumentTab[]; selected: string; label: string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string;
+  rowEntries?: ((id: string, dismiss: () => void) => MenuEntry[]) | undefined }) {
+  return <MenuSurface open={open} anchor={anchor} onClose={onClose} className="document-tab-popover" dialogLabel={label} focusOnOpen>
+    {open && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
+      <Button class="document-tab-option" variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
+        label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); onClose(); focus(tab.id); }}><span class="document-tab-option-label">{tab.name}</span></Button>
+      <DetailActionMenu label={rowMenuLabel} entries={[...(rowEntries?.(tab.id, onClose) ?? []), { key: "close", icon: "tab.close", label: closeLabel, onSelect: () => { onClose(); close(tab.id); } }]} />
+    </div>)}
+  </MenuSurface>;
+}
+
 export function DocumentTabs({ tabs, selected, label, panel, identify, select, close, focus, closeLabel, rowMenuLabel, closeName, rowEntries, currentStrip, draggedTab }: { tabs: readonly DocumentTab[]; selected: string;
   label: string; panel: string; identify(id: string): string; select(id: string): void; close(id: string): void; focus(id: string): void; closeLabel: string; rowMenuLabel: string; closeName(name: string): string; rowEntries?(id: string, dismiss: () => void): MenuEntry[]; currentStrip?: boolean; draggedTab?: string }) {
   const lane = useRef<HTMLDivElement>(null);
@@ -79,13 +92,8 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
       {tabs.map(tab => <Face key={tab.id} tab={tab} dragging={tab.id === draggedTab} current={tab.id === selected} panel={panel} identify={identify} select={select} close={closeTab} end={<IconButton class="document-tab-close" glyph="tab.close" label={closeName(tab.name)} onClick={() => closeTab(tab.id)} />} />)}
     </div>
     <IconButton class="document-tab-list" glyph="document.openTabs" buttonRef={anchor} label={label} aria-haspopup="dialog" aria-expanded={list} onClick={() => setList(!list)} />
-    <MenuSurface open={list} anchor={anchor.current} onClose={() => setList(false)} className="document-tab-popover" dialogLabel={label} focusOnOpen>
-      {list && tabs.map(tab => <div class="document-tab-list-row" key={tab.id}>
-        <Button class="document-tab-option" variant="plain" state={tab.deleted ? { kind: "unavailable" } : undefined} aria-current={tab.id === selected || undefined}
-          label={tab.description ? `${tab.name}, ${tab.description}` : tab.name} onClick={() => { select(tab.id); setList(false); focus(tab.id); }}><span class="document-tab-option-label">{tab.name}</span></Button>
-        <DetailActionMenu label={rowMenuLabel} entries={[...(rowEntries?.(tab.id, () => setList(false)) ?? []), { key: "close", icon: "tab.close", label: closeLabel, onSelect: () => closeTab(tab.id) }]} />
-      </div>)}
-    </MenuSurface>
+    <DocumentTabList open={list} anchor={anchor.current} onClose={() => setList(false)} tabs={tabs} selected={selected} label={label} select={select} close={close} focus={focus}
+      closeLabel={closeLabel} rowMenuLabel={rowMenuLabel} rowEntries={rowEntries} />
   </div>;
 }
 
