@@ -345,16 +345,15 @@ export class AppModel {
     return state && project(state, this.conversationSize.value);
   });
   /**
-   * The surface rendered as current, independent of the address and retained pane geometry: the current pane, and the
-   * pane of the current Thread, which alone has the inspector and the Thread commands. Every visible Thread pane keeps its
+   * The surface rendered as current, independent of the address and retained pane geometry: the pane of the current
+   * Thread, which alone has the inspector and the Thread commands. Every visible Thread pane keeps its
    * own composer, status and held rows.
    */
   conversationView(narrow: boolean) {
     const projection = narrow ? undefined : this.conversationProjection.value;
     const state = this.arrangement.value;
-    const current = projection?.panes.find(group => group.selected.key === state?.current)?.selected;
     const threadPane = projection && state && currentThreadPane(state, projection.panes);
-    return { projection, current, threadPane, thread: projection ? threadPane?.selected : this.selectedId.value };
+    return { projection, threadPane, thread: projection ? threadPane?.selected : this.selectedId.value };
   }
 
   /**
