@@ -9,6 +9,7 @@ import { EventEmitter, once } from 'node:events';
 import { launchChrome } from './chrome-pipe.mjs';
 import { watchReadingAnchor, checkReadingAnchor } from './reading-anchor-witness.mjs';
 
+const newestLabel = 'Jump to the newest message';
 const runFile = promisify(execFile);
 const [profile, control, chromeBin, core, scratch, budget, mode, captures] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
@@ -287,12 +288,12 @@ try {
     });
   }
   const dom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}))`, true);
-  function reportScrollGeometry(observedPhase) {
+  function reportScrollGeometry(observedPhase, newestLabel) {
     const view = document.querySelector('.convo .scroll');
     const text = view?.querySelector('.message-markdown p');
     const font = text && getComputedStyle(text);
     const jump = [...document.querySelectorAll('button')].find(button =>
-      (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'Jump to the newest');
+      (button.getAttribute('aria-label') ?? button.innerText.trim()) === newestLabel);
     const box = view?.getBoundingClientRect();
     const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     globalThis.tailWitnessGeometry(JSON.stringify([observedPhase, {
@@ -302,7 +303,7 @@ try {
       font: font?.fontFamily, lineHeight: font?.lineHeight, paragraphHeight: text?.getBoundingClientRect().height,
     }]));
   }
-  const scrollDom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}), () => (${reportScrollGeometry})(${JSON.stringify(phase)}))`, true);
+  const scrollDom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}), () => (${reportScrollGeometry})(${JSON.stringify(phase)}, ${JSON.stringify(newestLabel)}))`, true);
   // The shared Message surface renders saved, pending, and streamed prose alike.
   // Use node identity only for publication, not to filter the rendered sequence.
   const readState = () => {
@@ -610,7 +611,7 @@ try {
         diagnostic(`wheel ${JSON.stringify(wheel)}`);
         await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
         enter('scroll: wait for clickable Jump control');
-        await scrollDom(hitTarget, 'Jump to the newest');
+        await scrollDom(hitTarget, newestLabel);
         enter('scroll: wait for distance from tail to exceed viewport height');
         await scrollDom(() => {
           const view = document.querySelector('.convo .scroll');
@@ -631,15 +632,15 @@ try {
     if (scenario === 'scroll') {
       // Keep completion held until Jump has taken effect. Releasing it earlier
       // can move the button between hit-testing and the native pointer events.
-      enter('scroll: activate Jump to the newest');
-      await click(await scrollDom(hitTarget, 'Jump to the newest'));
+      enter(`scroll: activate ${newestLabel}`);
+      await click(await scrollDom(hitTarget, newestLabel));
       enter('scroll: observe return to the newest');
-      await scrollDom(() => {
+      await scrollDom(newestLabel => {
         const view = document.querySelector('.convo .scroll');
         const jump = [...document.querySelectorAll('button')].some(button =>
-          (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'Jump to the newest');
+          (button.getAttribute('aria-label') ?? button.innerText.trim()) === newestLabel);
         return !!view && !jump && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
-      });
+      }, newestLabel);
     }
     let commentary;
     const grownCommentary = 'e2e stream\n\nCommentary continues before the tool.';
@@ -683,7 +684,7 @@ try {
       await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
       // Settled means observable state, not elapsed frames: the reader is detached (Jump shown)
       // and the wheel's whole delta has been applied, so the named anchor row is where the gesture put it.
-      await scrollDom(hitTarget, 'Jump to the newest');
+      await scrollDom(hitTarget, newestLabel);
       await scrollDom(end => {
         const view = document.querySelector('.convo .scroll');
         return !!view && Math.abs(view.scrollTop - end) <= 1 && view.scrollHeight - view.clientHeight - view.scrollTop > 1;
@@ -706,10 +707,10 @@ try {
       await waitProse(answer, false, reply);
       const held = await checkAnchor(true);
       assert(!held.lost && held.drift <= 1, `the detached reading anchor must not move: ${JSON.stringify(held)}`);
-      assert(!(await evaluate(atNewest)) && await evaluate(hitTarget, 'Jump to the newest'), 'the reader must stay detached');
+      assert(!(await evaluate(atNewest)) && await evaluate(hitTarget, newestLabel), 'the reader must stay detached');
       await capture('07-reply-committed-detached');
       enter('stream: return to the newest');
-      await click(await scrollDom(hitTarget, 'Jump to the newest'));
+      await click(await scrollDom(hitTarget, newestLabel));
       await scrollDom(atNewest);
       await waitProse(answer, false, reply);
       const replySlot = await checkProse(reply, true), commentarySlot = await checkProse(commentary, true);
