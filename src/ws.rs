@@ -1574,12 +1574,11 @@ fn decode_app_open(args: Option<Value>, selected: Option<&str>) -> Result<AppOpe
     let thread = args.remove("embedded_thread");
     let intent = match (selected, folder_key, focus_only, thread) {
         (None, None, None, None) => OpenIntent::Ordinary,
-        (Some(instance), None, None, Some(thread)) if !instance.is_empty() => {
-            OpenIntent::Embedded {
-                instance: instance.to_owned(),
-                thread: nonempty(thread)?,
-            }
-        }
+        (Some(instance), key, None, Some(thread)) if !instance.is_empty() => OpenIntent::Embedded {
+            instance: instance.to_owned(),
+            thread: nonempty(thread)?,
+            folder_key: key.map(nonempty).transpose()?,
+        },
         (Some(instance), Some(key), focus, None) if !instance.is_empty() => {
             let instance = instance.to_owned();
             let folder_key = nonempty(key)?;
@@ -1725,6 +1724,13 @@ mod tests {
                 .intent,
             OpenIntent::PortableOpen { .. }
         ));
+        assert!(matches!(
+            decode(json!({"name":"board", "embedded_thread":"t", "folder_key":"folder"}))
+                .unwrap()
+                .intent,
+            OpenIntent::Embedded { folder_key: Some(key), .. } if key == "folder"
+        ));
+        assert!(decode(json!({"name":"board", "embedded_thread":"t", "folder_key":""})).is_err());
         assert!(matches!(
             decode_app_open(Some(json!({"name":"board"})), None,)
                 .unwrap()

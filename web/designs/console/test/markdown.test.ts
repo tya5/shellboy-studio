@@ -74,4 +74,9 @@ describe("Markdown", () => {
     expect(html).toContain("&lt;b&gt;");
     expect(html).toContain("data-copy");
   });
+
+  it("takes a question's first valid App link alone in its paragraph as its sample; an invalid one stays ordinary (Studio issue 743)", () => {
+    const html = render("[Broken](shellboy-app:a/b)\n\n[Board](shellboy-app:board)\n\n[Other](shellboy-app:other)", true, undefined, undefined, true);
+    expect(html.match(/data-studio-app-sample="[^"]*"/g)).toEqual(['data-studio-app-sample="shellboy-app:board"']);
+  });
 });

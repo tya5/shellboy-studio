@@ -5,6 +5,7 @@ import MarkdownIt, { type Token } from "markdown-it";
 import { fileDestination } from "./file-destination";
 import { homeOffer } from "./home-offer";
 import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
+import { parsePortableAppLink } from "../../../../../ui-core/src/app-launch-route";
 
 type DestinationKind = "web" | "mail" | "app" | "file" | "home" | "rejected";
 
@@ -248,13 +249,13 @@ function configured(): Md {
     token.attrSet("referrerpolicy", "no-referrer");
     return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
-  // A question's sample (Studio issue 743): decided by the text alone, so its box stands from the first frame.
+  // A question's sample (Studio issue 743): its first valid App link alone in a paragraph, decided by the text alone, so its box stands from the first frame.
   md.core.ruler.push("app_sample", state => {
     if (!state.env?.sample) return;
     const at = state.tokens.findIndex((token, i, all) => {
       const inline = all[i + 1]?.children, link = inline?.[0];
       return token.type === "paragraph_open" && token.level === 0 && link?.type === "link_open" && link.markup !== "autolink"
-        && destinationKind(link.attrGet("href")) === "app" && inline!.findIndex(part => part.type === "link_close" && part.level === link.level) === inline!.length - 1;
+        && !!parsePortableAppLink(String(link.attrGet("href"))) && inline!.findIndex(part => part.type === "link_close" && part.level === link.level) === inline!.length - 1;
     });
     if (at >= 0) state.tokens[at]!.meta = state.tokens[at + 2]!.meta = { sample: state.tokens[at + 1]!.children![0]!.attrGet("href") };
   });

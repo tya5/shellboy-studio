@@ -115,9 +115,11 @@ type Hosted<O> = (Arc<AppHost<O>>, Latest);
 #[derive(Debug)]
 pub(crate) enum OpenIntent {
     Ordinary,
+    /// `folder_key`: the folder a question's link resolved to (Studio issue 743); a named layout slot has none.
     Embedded {
         instance: String,
         thread: String,
+        folder_key: Option<String>,
     },
     PortableOpen {
         instance: String,
@@ -439,16 +441,31 @@ impl<O: Owner> Apps<O> {
         let latest = match intent {
             OpenIntent::Ordinary => self.latest(name, Some(&core)).await?,
             OpenIntent::Embedded {
-                instance, thread, ..
-            } => self
-                .installed_app(instance, name, thread)
-                .await?
-                .ok_or_else(|| {
-                    LaunchFail::from((
-                        "app_scope",
-                        "App is not installed in the selected Thread".into(),
-                    ))
-                })?,
+                instance,
+                thread,
+                folder_key,
+            } => {
+                let latest = self
+                    .installed_app(instance, name, thread)
+                    .await?
+                    .ok_or_else(|| {
+                        LaunchFail::from((
+                            "app_scope",
+                            "App is not installed in the selected Thread".into(),
+                        ))
+                    })?;
+                if folder_key
+                    .as_ref()
+                    .is_some_and(|key| latest.folder_key().as_ref() != Some(key))
+                {
+                    return Err((
+                        "app_link_expired",
+                        "This app no longer matches the resolved folder".into(),
+                    )
+                        .into());
+                }
+                latest
+            }
             OpenIntent::PortableOpen {
                 instance,
                 folder_key,
@@ -973,6 +990,7 @@ mod tests {
         let intent = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "different-thread".into(),
+            folder_key: None,
         };
         let Err(LaunchFail(code, _, _)) = apps
             .open_at("board", None, &intent, &ConnectionScope::new())
@@ -1001,6 +1019,7 @@ mod tests {
         let intent = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "thread".into(),
+            folder_key: None,
         };
         let open = || async {
             let Ok(receipt) = apps.open_at("board", None, &intent, &scope).await else {
@@ -1097,6 +1116,7 @@ mod tests {
         let embedded = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "thread".into(),
+            folder_key: None,
         };
         let open = async || {
             let Ok(receipt) = apps.open_at("board", None, &embedded, &scope).await else {
@@ -1126,7 +1146,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn moved_latest_folder_refuses_focus_and_open_before_admission() {
+    async fn moved_latest_folder_refuses_focus_open_and_embedded_before_admission() {
         let apps = apps(SelectedOwner::default());
         let Ok(resolved) = apps.resolve_link("owner-a", "board").await else {
             panic!("the original catalogue entry did not resolve");
@@ -1147,7 +1167,13 @@ mod tests {
             instance: "owner-a".into(),
             folder_key: key.into(),
         };
-        for intent in [focus, open] {
+        // A question's App sample carries the folder its link resolved to (Studio issue 743).
+        let embedded = OpenIntent::Embedded {
+            instance: "owner-a".into(),
+            thread: "thread".into(),
+            folder_key: Some(key.into()),
+        };
+        for intent in [focus, open, embedded] {
             // Invalid values also witness that folder refusal precedes launch preparation.
             let Err(LaunchFail(code, _, _)) = apps
                 .open_at(name, Some(&json!(false)), &intent, &ConnectionScope::new())
