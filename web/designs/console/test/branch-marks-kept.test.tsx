@@ -152,7 +152,13 @@ it("keeps every mark when a new message arrives, until the marks answer for the 
 it("reads the marks again for a committed change, never for a frame of a live reply (issue 750)", async () => {
   const page = await markedConversation(["history.window", "live.text"]);
   try {
-    const before = page.t.calls("thread.branches").length;
+    // The viewport's marks read for this Conversation: thread.branches for "lead" with a range.
+    const isViewportRead = (call: { args?: unknown }) => {
+      const args = call.args as { thread_id?: string; range?: unknown };
+      return args.thread_id === "lead" && !!args.range;
+    };
+    const viewportReads = () => page.t.calls("thread.branches").filter(isViewportRead).length;
+    const before = viewportReads();
     let offset = 0;
     for (const words of ["The reply ", "grows ", "word ", "by ", "word."]) {
       await act(async () => {
@@ -163,13 +169,21 @@ it("reads the marks again for a committed change, never for a frame of a live re
       offset += words.length;
     }
     expect(page.el.textContent).toContain("The reply grows word by word.");
-    expect(page.t.calls("thread.branches")).toHaveLength(before);
+    expect(viewportReads()).toBe(before);
     expect(page.both()).toBe(true);
-    // A committed change of this Thread may have made or removed a branch: that reads the marks again.
-    const next = page.marksRead();
+    // A committed change of this Thread may have made or removed a branch: that reads the marks again, and its answer
+    // is what the rows show.
+    const next = page.t.request("thread.branches", isViewportRead);
     await act(async () => { page.t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false }); });
     await act(async () => { page.clock.deliver(); page.layout(); });
-    await next;
-    expect(page.t.calls("thread.branches")).toHaveLength(before + 1);
+    const read = await next;
+    expect(viewportReads()).toBe(before + 1);
+    const changed = domPublication(page.el, () => !!page.mark("n102", "n102") && !page.mark("n103", "n103"));
+    try {
+      await act(async () => { page.answer(read.id, [FORK_AT_1, { ordinal: 2, node_id: "n102", role: "fork", alternatives_count: 3 }]); });
+      await act(async () => page.clock.deliver());
+      await changed.promise;
+    } finally { changed.dispose(); }
+    expect(page.mark("n101", "n101")).toBeTruthy();
   } finally { page.done(); }
 });
