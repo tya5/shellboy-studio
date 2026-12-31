@@ -125,6 +125,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const setDrawer = (open: boolean) => frameIntent({ type: "drawer", open });
   const shellRef = useRef<HTMLDivElement>(null);
   const [appWidth, setAppWidth] = useState(0);
+  const [railWidth, setRailWidth] = useState(0);
   const drawerOpener = useRef<HTMLButtonElement>(null);
   const drawerClose = useRef<HTMLButtonElement>(null);
   const fallback = () => {
@@ -138,6 +139,8 @@ function AppSurface({ context }: { context: DesignContext }) {
   const threadSelection = useSidebarThreadSelection(model, actions, fallback);
   const closeDrawer = () => setDrawer(false);
   const { narrow, panelPlacement, drawerOpen, sidebarVisible, showDestinations } = projectFrame(frame, !!context.prefs.value.navCollapsed, threadSelection.selecting);
+  // The shell's tokens are read again whenever another theme is applied.
+  const appliedTheme = context.customThemes?.frameTheme?.value ?? context.prefs.value.theme;
   useLayoutEffect(() => {
     const app = appRef.current;
     const shell = shellRef.current;
@@ -145,6 +148,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     const fit = () => {
       const style = getComputedStyle(shell);
       setAppWidth(app.clientWidth);
+      setRailWidth(parseFloat(style.getPropertyValue("--size-shell-rail")) || 0);
       frameIntent({ type: "measure", narrow: style.getPropertyValue("--thread-sidebar-mode").trim() === "drawer",
         compactPanel: style.getPropertyValue("--conversation-panel-mode").trim() === "compact" });
     };
@@ -152,7 +156,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     const observer = new ResizeObserver(fit);
     observer.observe(app);
     return () => observer.disconnect();
-  }, []);
+  }, [appliedTheme]);
   useLayoutEffect(() => model.bindPanelPreference({
     visible: () => panelPlacement === "dock",
     collapsed: () => context.prefs.peek().panelCollapsed === true,
@@ -371,7 +375,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
-    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel };
+    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, railWidth, toggleNav, togglePanel };
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
@@ -461,28 +465,30 @@ type AppShellFacts = {
   move: AppModel["threadActions"]["value"]["move"]["value"];
   deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
   toggleNav(): void; togglePanel(): void;
-  appWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
+  appWidth: number; railWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
 };
 
 function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
-    shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel } = shell;
+    shellRef, chrome, managedDesktop, sidebar, appWidth, railWidth, toggleNav, togglePanel } = shell;
   // The right panel's place is held wherever the conversation docks it, whether or not it shows a Thread (Studio #734).
-  const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
+  const facts: ShellFacts = { appWidth, railWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelPlacement !== "dock" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const [sidebarPreview, setSidebarPreview] = useState<number>();
   const [rightPreview, setRightPreview] = useState<number>();
   const widths = shellWidths(context.prefs.value, facts);
   const preview = { sidebarWidth: sidebarPreview ?? context.prefs.value.sidebarWidth,
     rightPanelWidth: rightPreview ?? context.prefs.value.rightPanelWidth };
-  const inspectorReserve = rightPanelReservation(preview, facts);
+  // The widths drawn now, a drag's included: the panel's CSS width and the panes' fit both come from them.
+  const drawn = shellWidths(preview, facts);
+  const inspectorReserve = rightPanelReservation(drawn, facts);
   const listFailure = model.threadDelete.failure.value;
   // The connection status is this Studio's, regardless of the Conversation owner.
   return <ConnectionStatus.Provider value={CONNECTION_STATUS_ID}>
     <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, updatePrefs: change => context.updatePrefs(change), t }}>
-    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, facts)} shellRef={shellRef}>
+    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(preview, drawn, facts)} shellRef={shellRef}>
       <InboxBadgeDemand model={model} />
       <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
         destinations={[conversationNav, inboxNav, ...(homeNav ? [homeNav] : []), ...moreItems]}

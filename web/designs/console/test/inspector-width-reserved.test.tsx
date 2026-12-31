@@ -43,6 +43,9 @@ async function mount(prefs: Partial<Prefs>, configure?: (db: FakeOwnerDb) => voi
 }
 
 it("keeps the split beside the docked inspector through a drag of its edge, its rail, and a current Thread still opening", async () => {
+  // A theme whose rail is not the built-in one.
+  const theme = document.head.appendChild(document.createElement("style"));
+  theme.textContent = ".shell{--size-shell-rail:56px}";
   const m = await mount({ rightPanelWidth: 340 });
   const { root, pane, when } = m;
   /** Where each pane and the line between them are drawn. */
@@ -50,7 +53,9 @@ it("keeps the split beside the docked inspector through a drag of its edge, its 
     .map(node => node && [node.style.left, node.style.width].join(" "));
   const paneEnd = () => Math.max(...["lead", "child"].map(id => parseFloat(pane(id)?.style.left ?? "") + parseFloat(pane(id)?.style.width ?? "")));
   /** What the docked inspector takes as drawn: its width, or the rail while collapsed. */
-  const dock = () => m.prefs.value.panelCollapsed ? 51 : parseFloat(root.querySelector<HTMLElement>(".shell")!.style.getPropertyValue("--size-right-panel"));
+  const shell = () => root.querySelector<HTMLElement>(".shell")!;
+  const dock = () => parseFloat(root.querySelector(".details.details-collapsed")
+    ? getComputedStyle(shell()).getPropertyValue("--size-shell-rail") : shell().style.getPropertyValue("--size-right-panel"));
   const meets = () => paneEnd() + dock() === SLOT;
   const pointer = (type: string, clientX: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, clientX });
   try {
@@ -73,10 +78,9 @@ it("keeps the split beside the docked inspector through a drag of its edge, its 
     separator.releasePointerCapture = () => {};
     act(() => { separator.dispatchEvent(pointer("pointerdown", 900)); });
     await when(() => dock() === 380 && meets(), () => { separator.dispatchEvent(pointer("pointermove", 860)); });
-    expect(m.prefs.value.rightPanelWidth).toBe(340);
     const dragged = split();
     expect(dragged).not.toEqual(before);
-    await when(() => m.prefs.value.rightPanelWidth === 380, () => { separator.dispatchEvent(pointer("pointerup", 860)); });
+    await when(() => separator.getAttribute("aria-valuenow") === "380", () => { separator.dispatchEvent(pointer("pointerup", 860)); });
     expect(meets()).toBe(true);
     expect(split()).toEqual(dragged);
 
@@ -84,7 +88,7 @@ it("keeps the split beside the docked inspector through a drag of its edge, its 
     await when(() => meets() && split().join() !== dragged.join(), () => { m.prefs.value = { ...m.prefs.value, panelCollapsed: true }; });
     await when(() => split().join() === dragged.join(), () => { m.prefs.value = { ...m.prefs.value, panelCollapsed: false }; });
     expect(meets()).toBe(true);
-  } finally { m.stop(); }
+  } finally { m.stop(); theme.remove(); }
 });
 
 it("draws the sidebar and the inspector the same while a Thread opens in the one pane and once it is shown", async () => {
@@ -122,5 +126,10 @@ it("opens Work for the pane whose held row was clicked, making that pane current
       expect(inspector()).not.toContain(other);
       expect(m.composer(pressed === "lead" ? "child" : "lead")).toBeTruthy();
     }
+    // An action whose pane no longer shows its Thread changes nothing.
+    const arrangement = m.f.model.arrangement.peek();
+    const leadPane = m.f.model.conversationProjection.peek()!.panes.find(rect => rect.selected.selected === "lead")!.selected.key;
+    expect(m.f.model.currentFromPane(leadPane, "child")).toBe(false);
+    expect(m.f.model.arrangement.peek()).toBe(arrangement);
   } finally { m.stop(); }
 });

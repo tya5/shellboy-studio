@@ -682,14 +682,14 @@ export function OutputLines({ lines, boxed }: { lines: readonly OutputLine[]; bo
 }
 
 const OpenPhonePanelIfHidden = createContext<(() => void) | undefined>(undefined);
-/** Makes the pane an action came from current, so the inspector it opens shows that pane's Thread. */
-const MakePaneCurrent = createContext<() => void>(() => {});
+/** Runs an inspector action of the pane it came from, only once that pane's Thread is the current one. */
+const FromPane = createContext<(open: () => void) => void>(open => open());
 const RequestShellStop = createContext<(target: ShellStopTarget) => void>(() => {});
 const PanelFailure = createContext<ClaimPanelFailure | undefined>(undefined);
 
 export function StepView({ model, binding, step, display, readOnly = false, openPolicy = CANONICAL_CASES.toolCall.openPolicy }: { model: AppModel; binding?: ConversationBinding; step: Step; display: WorkElementDisplay; readOnly?: boolean; openPolicy?: CanonicalCase["openPolicy"] | "open" }) {
   const openPhonePanelIfHidden = useContext(OpenPhonePanelIfHidden);
-  const makePaneCurrent = useContext(MakePaneCurrent);
+  const fromPane = useContext(FromPane);
   const t = model.t.value;
 
   const choice = binding?.toolStepChoices.value.get(step.executionId);
@@ -772,9 +772,10 @@ export function StepView({ model, binding, step, display, readOnly = false, open
         {step.cwd ? <span class="mono" aria-label={`${t("details.directory")}: ${step.cwd}`}>{step.cwd}</span> : null}
       </div>
       <InlineShellOutput model={model} binding={binding} id={step.executionId} savedResult={step.savedResult} command={command} complete={step.status === "completed" || step.status === "failed" || step.state === "exited" || step.savedResult !== undefined} boxed onDetails={step.savedResult ? undefined : opener => {
-        makePaneCurrent();
-        model.openInPanel({ kind: "step", id: step.executionId }, panelFocusReturn(opener), true);
-        openPhonePanelIfHidden?.();
+        fromPane(() => {
+          model.openInPanel({ kind: "step", id: step.executionId }, panelFocusReturn(opener), true);
+          openPhonePanelIfHidden?.();
+        });
       }} />
     </div> : <span hidden />}
   </HistoryWork>;
@@ -1964,14 +1965,14 @@ function ConversationColumns(props: ConversationProps) {
     const active = !group || group.selected.key === threadPane?.key;
     const paneSurface = active ? selectedSurface : model.conversationSurface(shownThread);
     const binding = paneSurface.kind === "admitted" ? paneSurface.binding : undefined;
-    // A pane's inspector action first makes its pane current, so the inspector opens for the Thread it came from.
-    const makeCurrent = () => { if (group && !active) model.conversationTabAct({ kind: "focus", pane: group.selected.key }); };
+    // A pane's inspector action opens only once this pane's Thread is the current one.
+    const fromPane = (open: () => void) => { if (model.currentFromPane(group?.selected.key, shownThread)) open(); };
     // Preserve the legacy host through owner announcements; additional panes follow their Thread.
-    return <ConversationHost key={!arrangement?.split || shownThread === singleHost.current ? "single" : JSON.stringify([directory, shownThread])} model={model} binding={binding} registerViewer={registerViewer}><MakePaneCurrent.Provider value={makeCurrent}>
+    return <ConversationHost key={!arrangement?.split || shownThread === singleHost.current ? "single" : JSON.stringify([directory, shownThread])} model={model} binding={binding} registerViewer={registerViewer}><FromPane.Provider value={fromPane}>
       <ConversationContent model={model} ownerLabel={ownerLabel} surface={paneSurface} hostThread={shownThread} group={group}
         geometry={group && positioned ? position(group) : undefined} revealHistory={active ? revealHistory : undefined}
-        openThreadPanel={(tab, field) => { makeCurrent(); openThreadPanel(tab, field, shownThread); }} openWorkPanel={() => { makeCurrent(); openWorkPanel(); }} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
-    </MakePaneCurrent.Provider></ConversationHost>;
+        openThreadPanel={(tab, field) => fromPane(() => openThreadPanel(tab, field, shownThread))} openWorkPanel={() => fromPane(openWorkPanel)} draggedTab={draggedTab} panelView={active ? panelView : { kind: "absent" }} />
+    </FromPane.Provider></ConversationHost>;
   };
   const separator = (line: ArrangementLine, displayed: ArrangementLine, group: ProjectedPane) => {
     const side = line.dimension;
@@ -2074,7 +2075,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
   revealHistory?: { current: ((node: HTMLElement) => void) | undefined };
   openThreadPanel: ReturnType<typeof useThreadSettingsDestination>["openThreadPanel"]; openWorkPanel(): void;
 }) {
-  const makePaneCurrent = useContext(MakePaneCurrent);
+  const fromPane = useContext(FromPane);
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
   const handle = binding?.handle;
@@ -2123,7 +2124,7 @@ function ConversationContent({ model, surface, ownerLabel, hostThread, group, ge
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial}} : undefined}
-      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} makePaneCurrent={makePaneCurrent} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
+      historyFallback={historyFallback} trial={showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

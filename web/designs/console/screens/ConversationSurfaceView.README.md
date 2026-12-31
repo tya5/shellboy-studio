@@ -59,8 +59,13 @@ deletion or refusal keeps usable inspector tabs and an empty body, without
 any Thread actions or previous Thread data.
 
 Keep the shared dock in the Conversation render tree: its descriptions and
-controls share the page's ID namespace. Measure the flex row minus the dock
-to pass only the space available to the Conversation columns to the reducer.
+controls share the page's ID namespace. The shell publishes one reservation
+for the right panel (the saved, dragged or default width, or the rail when
+collapsed; none where it does not dock), and the panes are fitted to what is
+left whether or not the panel shows a Thread. An action inside a pane that
+opens the inspector (Work, step details, Thread settings, a trial's schedule)
+makes that pane current while it still shows its Thread, and opens only if
+that Thread is then the current one; otherwise nothing changes.
 
 A pointer press starting on a tab does not enter the pane. Only the tab
 click selects it; a press without a click leaves the current pane and address
