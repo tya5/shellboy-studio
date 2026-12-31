@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+// Studio issue 752: while a person holds a pointer down inside a Conversation, Studio does not move it. Following
+// resumes at the release (or cancel, lost capture, window blur) and catches up once.
+import { act } from 'preact/test-utils';
+import { afterEach, expect, it, vi } from 'vitest';
+import { render } from '../../../test/mounted-render';
+import { animationClock } from '../../../test-support/animation-clock';
+import { SavedWindowContent } from '../screens/Conversation';
+import { WindowedScroll } from '../screens/WindowedScroll';
+import { publicConversationFixture } from './conversation-fixture';
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+async function followingConversation() {
+  const f = await publicConversationFixture({ nodes: Array.from({ length: 10 }, (_, i) => ({
+    node_id: `row-${i}`, kind: 'user' as const, excerpt: `Saved row ${i}`,
+  })) });
+  const clock = animationClock(), win = f.model.binding.peek()?.longReader.peek()!;
+  const callbacks: ResizeObserverCallback[] = [];
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  let height = 320;
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(120);
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => height);
+  const host = document.body.appendChild(document.createElement('div'));
+  await act(async () => render(<WindowedScroll model={f.model} win={win}
+    renderAcceptedView={snapshot => <SavedWindowContent model={f.model} binding={f.model.binding.value} snapshot={snapshot}/>}/>, host, clock.scheduler));
+  const box = host.querySelector<HTMLElement>('.scroll')!;
+  /** The reply grows by one line and the browser reports the new layout. */
+  const grow = async () => {
+    height += 20;
+    await act(async () => { for (const callback of callbacks) callback([], {} as ResizeObserver); clock.deliver(); });
+  };
+  const pointer = (target: EventTarget, type: string, pointerId = 1) =>
+    act(() => { target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId })); });
+  const row = () => host.querySelector<HTMLElement>('[data-viewport-key]')!;
+  return { box, grow, pointer, row, end: () => height - 120,
+    done() { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
+}
+
+it('keeps a following Conversation still while a press is held, and catches up once at the release', async () => {
+  const page = await followingConversation();
+  try {
+    await page.grow();
+    expect(page.box.scrollTop).toBe(page.end());
+    const top = page.box.scrollTop;
+    page.pointer(page.row(), 'pointerdown');
+    const writes = vi.spyOn(page.box, 'scrollTop', 'set');
+    await page.grow();
+    await page.grow();
+    expect(writes).not.toHaveBeenCalled();
+    expect(page.box.scrollTop).toBe(top);
+    page.pointer(window, 'pointerup');
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(page.box.scrollTop).toBe(page.end());
+  } finally { page.done(); }
+});
+
+it('follows on while a pointer is held elsewhere, and every end of a press resumes following', async () => {
+  const page = await followingConversation();
+  try {
+    page.pointer(document.body, 'pointerdown');
+    await page.grow();
+    expect(page.box.scrollTop).toBe(page.end());
+    page.pointer(window, 'pointerup');
+    for (const end of ['pointercancel', 'lostpointercapture', 'blur']) {
+      page.pointer(page.row(), 'pointerdown', 2);
+      await page.grow();
+      expect(page.box.scrollTop).toBe(page.end() - 20);
+      if (end === 'blur') act(() => { window.dispatchEvent(new FocusEvent('blur')); });
+      else page.pointer(page.row(), end, 2);
+      expect(page.box.scrollTop, end).toBe(page.end());
+    }
+    // A focus change inside the page during a press is not the window losing focus.
+    page.pointer(page.row(), 'pointerdown', 3);
+    act(() => { page.row().dispatchEvent(new FocusEvent('blur')); });
+    await page.grow();
+    expect(page.box.scrollTop).toBe(page.end() - 20);
+    page.pointer(window, 'pointerup', 3);
+    expect(page.box.scrollTop).toBe(page.end());
+  } finally { page.done(); }
+});
