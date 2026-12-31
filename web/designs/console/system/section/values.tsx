@@ -37,6 +37,7 @@ export function valueNote(value: PropertyValue | ReportedModel, t: Translate): s
 
 export function formatProperty(value: PropertyValue | ReportedModel, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentChildren {
   switch (value.kind) {
+    case "shortcut": return <kbd class="section-shortcut-value">{value.key}</kbd>;
     case "expiry": return t("pair.expires", { time: new Date(value.ms).toLocaleTimeString(language) });
     case "bounded-bytes": {
       const used = value.used === undefined ? t("common.notReported") : formatBytes(value.used);

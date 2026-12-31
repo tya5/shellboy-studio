@@ -1,3 +1,4 @@
+import { ShortcutsSettings, type ShortcutAvailability } from "./ShortcutsSettings";
 import { HomeSettings } from "./HomeSelection";
 import { Fragment } from "preact";
 import { subviewScrollport } from '../system/owned-scrollport';
@@ -27,13 +28,13 @@ import { admissionControl, connectionSettings, ConnectionDetail, ConnectionActio
 import { settingSearch, type SettingSearch } from "./setting-search";
 import { bridgeOpen, ownerInfo, ownerLacks } from "../../../ui-core/src/owner-connection";
 
-const ICONS: Record<SettingsSection, IconRole> = { home: "nav.home", general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core" };
+const ICONS: Record<SettingsSection, IconRole> = { home: "nav.home", general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core", shortcuts: "settings.shortcuts" };
 
-export function SettingsView({ context }: { context: DesignContext }) {
-  return <SettingsScreen context={context} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
+export function SettingsView({ context, shortcutAvailability }: { context: DesignContext; shortcutAvailability?: ShortcutAvailability }) {
+  return <SettingsScreen context={context} shortcutAvailability={shortcutAvailability} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
 }
 
-export function SettingsScreen({ context, canEdit }: { context: DesignContext; canEdit: boolean }) {
+export function SettingsScreen({ context, canEdit, shortcutAvailability }: { context: DesignContext; canEdit: boolean; shortcutAvailability?: ShortcutAvailability }) {
   const model = context.model;
   const t = model.t.value;
   const addConnection = useRef<HTMLButtonElement>(null);
@@ -158,6 +159,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     const configState = configSubjectState(config.read.value, canEdit);
 
     switch (section) {
+      case "shortcuts": return <ShortcutsSettings model={model} availability={shortcutAvailability} />;
       case "home": return <HomeSettings model={model} />;
       case "core": return <CoreSettings model={model} />;
       case "general": {
@@ -378,7 +380,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
   }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.filter(s => s !== "home" || model.homeSelection).map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: s === "home" ? undefined : t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return s === "home" ? [translate("set.section.home")] : [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)} /> : null}
+    {section !== "core" && section !== "connections" && section !== "instructions" && section !== "shortcuts" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)} /> : null}
     {bodies.get(section)}
   </SubView>;
 }

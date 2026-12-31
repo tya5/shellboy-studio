@@ -98,6 +98,10 @@ export function Inbox({ model, owners }: { model: AppModel; owners: OwnerSwitch 
   const snapshot = { type: "visible", ids: visible.map(item => item.id), target } as const;
   const current = transitionInbox(local.value, owner, directory, snapshot);
   useLayoutEffect(() => { local.value = at(local.peek(), snapshot); }, [model, owner, directory, current.current, current.targetStatus]);
+  useLayoutEffect(() => {
+    model.inboxCurrentQuestion.value = current.current;
+    return () => { model.inboxCurrentQuestion.value = undefined; };
+  }, [model, current.current]);
   const ages = useMemo(() => {
     let published = new Map<string, string>();
     return computed(() => {
