@@ -178,6 +178,20 @@ class StrictReleaseText(unittest.TestCase):
             with self.assertRaises(UnicodeDecodeError):
                 release.local_links(root)
 
+    def test_inline_code_is_not_a_link_but_code_link_text_is(self):
+        spec = importlib.util.spec_from_file_location("release_check", Path(__file__).with_name("check-release.py"))
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        with tempfile.TemporaryDirectory(prefix="studio-inline-code-") as tmp:
+            root = Path(tmp)
+            (root / "AGENTS.md").write_text("Synthetic instructions\n", encoding="utf-8")
+            (root / "docs").mkdir()
+            (root / "README.md").write_text("Write `![B](design/b.png)`; see [`AGENTS.md`](AGENTS.md).\n", encoding="utf-8")
+            self.assertEqual(release.local_links(root), 1)
+            (root / "README.md").write_text("See [`gone`](gone.md).\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                release.local_links(root)
+
 
 if __name__ == "__main__":
     unittest.main()
