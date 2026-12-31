@@ -1164,6 +1164,10 @@ describe("Frame", () => {
       const input = editor()!;
       const press = (init: KeyboardEventInit = {}) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init })); });
       act(() => { input.focus(); input.value = "下書き"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+      press();
+      expect(document.activeElement).toBe(input);
+      act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "下書き" })); });
       press({ isComposing: true });
       expect(document.activeElement).toBe(input);
       act(() => {

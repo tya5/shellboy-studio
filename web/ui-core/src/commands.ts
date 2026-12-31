@@ -1,3 +1,4 @@
+// Add Studio page commands here; keep widget-local keys in their owning component.
 import type { MessageKey, Translate } from "./i18n";
 import type { ViewName } from "./route";
 
@@ -14,13 +15,13 @@ export interface KeyFacts {
 }
 
 /** Safari can end composition before the confirming keydown, but still reports 229. */
-export function isImeKeydown(e: Pick<KeyFacts, "isComposing" | "keyCode">): boolean {
-  return !!e.isComposing || e.keyCode === 229;
+export function isImeKeydown(e: Pick<KeyFacts, "isComposing" | "keyCode">, composing = false): boolean {
+  return composing || !!e.isComposing || e.keyCode === 229;
 }
 
 export const composerSendKey = "Enter";
-export function composerAction(e: KeyFacts): "send" | "none" {
-  return e.key === composerSendKey && !isImeKeydown(e) && !e.shiftKey && !e.altKey ? "send" : "none";
+export function composerAction(e: KeyFacts, composing = false): "send" | "none" {
+  return e.key === composerSendKey && !isImeKeydown(e, composing) && !e.shiftKey && !e.altKey ? "send" : "none";
 }
 
 type Destination = Exclude<ViewName, "setup">;
@@ -80,8 +81,8 @@ function matches(binding: Binding, e: KeyFacts): boolean {
   return e.code === `Digit${binding.digit}` && !!e.altKey && !e.ctrlKey && !e.metaKey && (binding.allowShift || !e.shiftKey);
 }
 
-export function keyboardCommand(e: KeyFacts, scope: Command["scope"]): CommandId | undefined {
-  if (e.defaultPrevented || isImeKeydown(e)) return;
+export function keyboardCommand(e: KeyFacts, scope: Command["scope"], composing = false): CommandId | undefined {
+  if (e.defaultPrevented || isImeKeydown(e, composing)) return;
   return (Object.keys(commands) as CommandId[]).find(id => {
     const command = commands[id];
     return (command.scope === scope || command.scope === "studio" && scope === "conversation") && !!command.binding && matches(command.binding, e);
@@ -89,3 +90,9 @@ export function keyboardCommand(e: KeyFacts, scope: Command["scope"]): CommandId
 }
 
 export function invokeCommand(id: CommandId, targets: CommandTargets): boolean { return commands[id].invoke(targets) !== false; }
+
+/** Dispatch at most one admitted command; an unavailable command never falls through. */
+export function dispatchKeyboardCommand(e: KeyFacts, scope: Command["scope"], targets: CommandTargets, composing = false): boolean {
+  const id = keyboardCommand(e, scope, composing);
+  return id !== undefined && invokeCommand(id, targets);
+}

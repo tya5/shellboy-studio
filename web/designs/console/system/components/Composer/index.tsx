@@ -1,7 +1,7 @@
 import type { ComponentChildren, Ref } from "preact";
 
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { composerAction, invokeCommand, keyboardCommand } from "../../../../../ui-core/src";
+import { composerAction, dispatchKeyboardCommand } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { hasKeyboardLayer } from "../OverlayHost";
 import { Button } from "../Button";
@@ -11,6 +11,7 @@ import { type Control, type ControlState, READY, UNAVAILABLE } from "../../conne
 export function Composer(props: { id?: string; textareaRef?: Ref<HTMLTextAreaElement>; label: string; placeholder: string; feedback?: string; feedbackDetail?: string; feedbackActions?: ComponentChildren; shortcutHint?: string; sendLabel: string; /** Send as its owner decides it: running, unavailable (the connection named) or a reason (Studio issues 603, 624). */ send: Control; emptyReason?: string; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; focusHistory?: () => boolean; onSend?: (text: string) => Promise<boolean> }) {
   // The draft lives in the page's one store (`PageDrafts`); the Composer keeps no copy. Typing stays open while a send
   // is open; only a draft whose files or path are being sent is read-only (Studio issue 618).
+  const composing = useRef(false);
   const text = props.controlledDraft?.text ?? "";
   const updateDraft = (value: string) => props.controlledDraft?.update(value);
   const status = props.draftStatus?.(text);
@@ -50,13 +51,16 @@ export function Composer(props: { id?: string; textareaRef?: Ref<HTMLTextAreaEle
         value={text}
         onPaste={props.onPaste}
         onInput={(e) => updateDraft(e.currentTarget.value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onBlur={() => { composing.current = false; }}
         onKeyDown={(e) => {
-          if (composerAction(e) === "send") {
+          if (composerAction(e, composing.current) === "send") {
             e.preventDefault();
             submit();
-          } else if (!hasKeyboardLayer(e.currentTarget.ownerDocument)) {
-            const command = keyboardCommand(e, "composer");
-            if (command && invokeCommand(command, { focusHistory: props.focusHistory })) e.preventDefault();
+          } else if (!hasKeyboardLayer(e.currentTarget.ownerDocument)
+            && dispatchKeyboardCommand(e, "composer", { focusHistory: props.focusHistory }, composing.current)) {
+            e.preventDefault();
           }
         }}
       />

@@ -1,4 +1,4 @@
-import { invokeCommand } from "../../../ui-core/src/commands";
+import { commands, invokeCommand } from "../../../ui-core/src/commands";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { historyViewportRange } from "./historyViewportRange";
 import type { HistoryViewportRange } from "../../../ui-core/src/history-branch-marks";
@@ -443,7 +443,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
         tellWindow(b, start, planner.following, previous);
       }),
     }} footer={!win.following.value ? <div class="jump-newest">
-      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => invokeCommand("conversation.newest", { newest: () => win.jumpToEnd() })} />
+      <IconButton floating glyph="conversation.newest" label={t(commands["conversation.newest"].name)} onClick={() => invokeCommand("conversation.newest", { newest: () => win.jumpToEnd() })} />
     </div> : null}>
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
