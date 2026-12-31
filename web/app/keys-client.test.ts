@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createKeysClient } from "./keys-client";
 
-const valid = JSON.stringify({ version: 1, bindings: [], without: [] });
+const valid = '{"version":1.0,"bindings":[{"command":"view.apps","scope":"everywhere","keys":["a"]}],"without":[]}';
 const invalid = JSON.stringify({ version: 1, bindings: [{ command: "other.version", scope: "everywhere", keys: ["a"] }], without: [] });
 const digest = "a".repeat(64);
 const record = (source: string) => ({ version: 1 as const, slug: "work", digest, source });
