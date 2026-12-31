@@ -50,3 +50,5 @@ Plain-send Notices stay at the attempt’s dispatch-time History or Pending slot
 A plain send restored from the reload copy always starts at the History tail, keyed by its operation ID; the copy does not preserve its previous slot.
 
 Message actions stand below the body because a person uses them after reading a long message to its end.
+
+`Markdown` takes `moved`, the images (by `imageKey`) its caller shows elsewhere, which then leave the text, with any paragraph they leave empty. `MarkdownImageBox` draws one image of a text (`markdownImages`, the same token and rules) filling the caller's fixed box (contained) in every state, as a choice's picture does (#743): the whole image is shown, and every failure (unreadable, no base folder, a web image that failed) is one presentation, the reason first and then the path, without the name (the choice below names it); only the path's end may be cut.

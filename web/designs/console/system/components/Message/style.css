@@ -61,3 +61,9 @@
 .message-markdown .message-image-thumb:hover{border-color:var(--line-strong)}
 .message-markdown .message-image-thumb img{inline-size:100%;aspect-ratio:16 / 9;object-fit:contain;background:var(--stage);border-radius:var(--radius-s)}
 .message-markdown .message-image-caption{padding-inline:var(--space-4);color:var(--muted);overflow-wrap:anywhere}
+/* A lone image that fills its caller's box (a choice's picture): contained, in every state. */
+/* Every nested grid gets one bounded row, so the image is never taller than the box and is shown whole. */
+.message-markdown[data-fill],.message-markdown[data-fill]>a{display:grid;grid-template-rows:minmax(0,1fr);margin:0}
+.message-markdown[data-fill] :not(.message-image-thumb)>img,.message-markdown[data-fill] .message-image-box{inline-size:100%;block-size:100%;aspect-ratio:auto;border:0;border-radius:0;object-fit:contain}
+/* A failed picture starts with its reason; only the path's end may be cut. */
+.message-markdown[data-fill] .message-image-box{align-content:safe center}

@@ -20,3 +20,5 @@ Styles are colocated in `system/components/ChoiceList/style.css`.
 Styles: style.css in this directory
 
 A required form group can pass `required` to native radios and disable them while submitting.
+
+**Pictures (#743).** A choice may carry a `picture`. Then the choices stand side by side, two to four of them, each with its picture above its row: use this only when the choices differ in how they look, never for choices told apart by words. Pressing the picture enlarges it and never chooses; the row under it chooses. The picture box has its fixed height (`size-choice-picture`, `size-choice-picture-narrow` at phone width) from the first frame, so the rows and the buttons below do not move while a picture loads or fails. Give every choice a picture or none.

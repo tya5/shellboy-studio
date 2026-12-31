@@ -10,11 +10,14 @@ import { ImageViewerHost, type ViewerImage } from "../ImageViewer";
 import { CopyButton } from "../CopyButton";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { fileDestination } from "./file-destination";
-import { createRenderer } from "./markdown";
+import { createRenderer, renderImage, type MarkdownImage } from "./markdown";
 
 type Create = typeof createRenderer;
 type OfferAction = (offer: HomeOffer) => ComponentChildren;
 export const MessageExternalImages = createContext(true);
+/** In a choice's picture box (Studio issue 743) every failure shows its reason first, then the path; the choice shows the name. */
+const MessageImageFill = createContext(false);
+const FilledFailure = ({ reason, path }: { reason: ComponentChildren; path: ComponentChildren }) => <span class="message-image-box">{reason}{path}</span>;
 
 /** A block is where it starts in the message (its first line): appended text never moves it (Studio issue 749). */
 export type MarkdownSpan = { start: number; text: string };
@@ -80,12 +83,13 @@ const notePath = (destination: string) => fileDestination(destination)?.replace(
 
 function LocalMarkdownImage({ destination, alt, title, grid, children }: { destination: string; alt: string; title?: string; grid?: boolean; children: ComponentChildren }) {
   const links = useContext(MessageFileLinks);
+  const fill = useContext(MessageImageFill);
   const target = links?.image(destination);
   // Outside a grid every state of the image keeps the inline image's fixed box, so a state change never changes the row's height.
   const box = (content: ComponentChildren) => grid ? <span>{content}</span> : <span class="message-image-box">{content}</span>;
-  if (!target) return box(<>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</>);
+  if (!target) return fill ? <FilledFailure reason={links?.inertImageReason} path={<code>{fileDestination(destination)}</code>} /> : box(<>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</>);
   return <RetainedImage key={target.key} read={target.read} pending={grid ? <>{children} <code>{fileDestination(destination)}</code></> : box(<>{children} <code>{fileDestination(destination)}</code></>)}
-    unavailable={box(<>{!grid && alt ? <span>{alt}</span> : null}{links?.unavailable} {target.fallback}</>)}
+    unavailable={fill ? <FilledFailure reason={links?.unavailable} path={target.fallback} /> : box(<>{!grid && alt ? <span>{alt}</span> : null}{links?.unavailable} {target.fallback}</>)}
     image={props => <a href={target.href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
       <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
       {grid && alt ? <span class="message-image-caption">{alt}</span> : null}
@@ -95,7 +99,8 @@ function LocalMarkdownImage({ destination, alt, title, grid, children }: { desti
 /** An inline web image: on a load error the native broken-image glyph and link-coloured alt text are replaced by the same box with the shared muted alt text. */
 function WebMarkdownImage(props: Record<string, string>) {
   const [failed, fail] = useState(false);
-  if (failed) return <span class="message-image-box">{props.alt}</span>;
+  const [fill, links] = [useContext(MessageImageFill), useContext(MessageFileLinks)];
+  if (failed) return fill ? <FilledFailure reason={links?.unavailable} path={<code>{props.src}</code>} /> : <span class="message-image-box">{props.alt}</span>;
   return <img {...props} onError={() => fail(true)} />;
 }
 
@@ -138,25 +143,34 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
   return [...template.content.childNodes].map(convert);
 }
 
-export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create, offerAction }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create; offerAction?: OfferAction }) {
+export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create, offerAction, moved }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create; offerAction?: OfferAction; moved?: ReadonlySet<string> | undefined }) {
   const appLink = useContext(MessageAppLinks);
   const externalImages = useContext(MessageExternalImages);
   const rendered = useMemo(() => {
     let offer: HomeOffer | undefined;
-    const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined);
+    const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined, moved);
     return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink), offer };
-  }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages, !!offerAction]);
+  }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages, !!offerAction, moved]);
   return <>{rendered.children}{rendered.offer && offerAction ? <div class="message-home-offer">{offerAction(rendered.offer)}</div> : null}</>;
 });
 
-export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer, offerAction }: { offerAction?: OfferAction; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create }) {
+/** `moved` names images (`imageKey`) the caller shows elsewhere; they are left out of the text. */
+export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live = false, renderer, offerAction, moved }: { offerAction?: OfferAction; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; renderer?: Create; moved?: ReadonlySet<string> | undefined }) {
   // One rendering of a message body (Studio 579): the renderer is part of this module, so the first
   // committed frame is final. A lazily loaded renderer made every row reflow once after load.
   const create = renderer ?? createRenderer;
   const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: { start: 0, text } }, [live, text]);
   const viewer = useContext(ImageViewerHost);
   // Keyed by place, never by text: a growing block, and what a person holds in it (a press, focus, a selection), stays.
-  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{[...blocks.stable, blocks.tail].map(block => block.text ? <MarkdownBlock key={`markdown:${block.start}`} text={block.text} offerAction={!live && block === blocks.tail ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null)}</div>;
+  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{[...blocks.stable, blocks.tail].map(block => block.text ? <MarkdownBlock key={`markdown:${block.start}`} text={block.text} offerAction={!live && block === blocks.tail ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} moved={moved} /> : null)}</div>;
+}
+
+/** One image of a Markdown text filling its caller's box (a choice's picture), drawn and opened as in the text. */
+export function MarkdownImageBox({ image }: { image: MarkdownImage }) {
+  const viewer = useContext(ImageViewerHost);
+  const externalImages = useContext(MessageExternalImages);
+  const nodes = useMemo(() => htmlNodes(renderImage(image, externalImages), "", "", undefined), [image, externalImages]);
+  return <div class="message-markdown" data-fill="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}><MessageImageFill.Provider value>{nodes}</MessageImageFill.Provider></div>;
 }
 
 export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, copyMessage, reserveActionLane, notice, offerAction, children }: { offerAction?: OfferAction; reserveActionLane?: boolean; notice?: ComponentChildren; actions?: ComponentChildren; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {

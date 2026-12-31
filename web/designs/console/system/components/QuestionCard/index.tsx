@@ -1,14 +1,14 @@
 import type { Translate } from "../../../../../ui-core/src/i18n";
 import type { AnswerSchema, ReplyInput } from "../../../../../data/src/typed-answer";
 import type { QuestionDraft } from "../../../../../data/src/human-inbox";
-import { TypedAnswer } from "./TypedAnswer";
+import { TypedAnswer, type ChoicePictures } from "./TypedAnswer";
 import { useState } from "preact/hooks";
 import { StatusMark } from "../StatusMark";
 import { Button } from "../Button";
 import { UNAVAILABLE, type ControlState } from "../../connection-status";
 
 
-export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: preact.ComponentChildren; heading?: preact.ComponentChildren; readOnly?: boolean; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; /** The state of Answer, Decline and the caller's Cancel together: an action of the card runs, or it is unavailable (Studio issue 624). */ state?: ControlState; /** A standing reason from the caller, shown at Answer. */ reason?: string | undefined; emptyReason?: string; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
+export function QuestionCard(props: { id: string; label?: string | undefined; waitingWord?: string | undefined; question: preact.ComponentChildren; heading?: preact.ComponentChildren; readOnly?: boolean; readOnlyNote?: string | undefined; answerLabel: string; submitLabel: string; draft?: { value: QuestionDraft | undefined; edit: (next: QuestionDraft | undefined) => boolean; refused: string }; error?: string | undefined; /** The state of Answer, Decline and the caller's Cancel together: an action of the card runs, or it is unavailable (Studio issue 624). */ state?: ControlState; /** A standing reason from the caller, shown at Answer. */ reason?: string | undefined; emptyReason?: string; onAnswer: (input: ReplyInput) => void; typed?: { schema: AnswerSchema; t: Translate; field?: string | undefined; pictures?: ChoicePictures | undefined } | undefined; extra?: preact.ComponentChildren; "aria-busy"?: boolean | undefined }) {
   const [text, setText] = useState("");
   // A refused edit (no room for another draft) leaves the editor as it was before it, and its line stays until an edit
   // is accepted. Each refusal is a new value, so the editor renders again from the held draft (Studio issue 602).
@@ -38,7 +38,7 @@ export function QuestionCard(props: { id: string; label?: string | undefined; wa
         {props.readOnlyNote ? <p class="muted caption">{props.readOnlyNote}</p> : null}
         {props.error ? <div role="alert">{props.error}</div> : null}
         {props.extra ? <div class="acts">{props.extra}</div> : null}
-      </> : typed ? <TypedAnswer key={props.id} schema={typed.schema} error={props.error} pointer={typed.field} state={props.state} reason={props.reason} labels={{
+      </> : typed ? <TypedAnswer key={props.id} schema={typed.schema} pictures={typed.pictures} error={props.error} pointer={typed.field} state={props.state} reason={props.reason} labels={{
         submit: props.submitLabel, decline: typed.t("inbox.decline"), number: typed.t("inbox.numberRepresentation"), dateTimeGap: typed.t("inbox.dateTimeGap"),
         dateTimeRepresentation: typed.t("inbox.dateTimeRepresentation"),
         dateTimeOverlap: typed.t("inbox.dateTimeOverlap"),

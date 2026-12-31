@@ -1,6 +1,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import { type AnswerSchema, type AnswerValue, type TypedReply } from "../../../../../data/src/typed-answer";
+import type { MarkdownImage } from "../Message/markdown";
 import { Button } from "../Button";
 import { Check } from "../Check";
 import { ChoiceList } from "../ChoiceList";
@@ -11,6 +12,8 @@ const fieldPointer = (key: string) => `/${key.replaceAll("~", "~0").replaceAll("
 
 const inputName = (key: string) => `answer:${key}`;
 
+/** Each field's choice pictures, by choice value, and how one is drawn. */
+export type ChoicePictures = { fields: ReadonlyMap<string, ReadonlyMap<string, MarkdownImage>>; show: (image: MarkdownImage) => ComponentChildren };
 function Group({ label, help, error, guidance, children }: { label: string; help?: string | undefined; error?: string | undefined; guidance?: string | undefined; children: ComponentChildren }) {
   const id = useId();
   return <fieldset class="question-answer-group" aria-describedby={[(help ? `${id}-help` : undefined), (guidance ? `${id}-guidance` : undefined), (error ? `${id}-error` : undefined)].filter(Boolean).join(" ") || undefined} aria-invalid={error ? true : undefined}>
@@ -66,8 +69,8 @@ const dateTimeField = {
   },
 };
 
-export function TypedAnswer({ schema, error, pointer, state, reason, labels, onReply, extra, draft: held, onDraft, refusal }: {
-  schema: AnswerSchema; error?: string | undefined; pointer?: string | undefined; state?: ControlState | undefined; reason?: string | undefined;
+export function TypedAnswer({ schema, pictures, error, pointer, state, reason, labels, onReply, extra, draft: held, onDraft, refusal }: {
+  schema: AnswerSchema; pictures?: ChoicePictures | undefined; error?: string | undefined; pointer?: string | undefined; state?: ControlState | undefined; reason?: string | undefined;
   /** The question's draft, held by the caller so it outlives this form (Studio issue 602); without it the form keeps its own. */
   draft?: ReadonlyMap<string, unknown> | undefined; onDraft?: ((fields: ReadonlyMap<string, unknown>) => boolean) | undefined;
   /** The line of a refused edit, shown above the actions. */
@@ -91,6 +94,7 @@ export function TypedAnswer({ schema, error, pointer, state, reason, labels, onR
     return true;
   };
   const keys = Object.keys(schema.properties);
+  const picture = (key: string, value: string) => { const image = pictures?.fields.get(key)?.get(value); return image && pictures!.show(image); };
   const matches = (key: string) => pointer === fieldPointer(key) || pointer?.startsWith(`${fieldPointer(key)}/`);
   // Native controls project the constraints; Core supplies the authoritative verdict. The state blocks Submit and Decline
   // only: the fields stay editable, as the free-text box does, so a disconnect never takes the focus away (Studio issue 602).
@@ -150,7 +154,7 @@ export function TypedAnswer({ schema, error, pointer, state, reason, labels, onR
         </Group>;
       }
       if (property.type === "string" && property.oneOf) return <Group key={key} label={label} help={help} error={fieldError} guidance={labels.guidance(required)}>
-        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} />
+        <ChoiceList label={label} choices={property.oneOf.map(choice => ({ value: choice.const, label: choice.title, picture: picture(key, choice.const) }))} value={typeof value === "string" ? value : undefined} onChange={choice => set(key, choice)} required={required} />
       </Group>;
       const numeric = property.type === "number" || property.type === "integer";
       const format = property.type === "string" ? property.format : undefined;
