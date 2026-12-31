@@ -34,3 +34,5 @@ composer's lower edge and extends 4 px below the line unless a coarse pointer
 is available, in which case it has no part below the line.
 At a crossing, the column splitter takes the pointer. Where columns have
 stacked, the screen draws a passive row line instead of mounting a splitter.
+
+Keyboard resizing and the separator's drag-cancel Escape defer while an overlay is open under the [OverlayHost keyboard policy](../OverlayHost/README.md).

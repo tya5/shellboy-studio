@@ -49,3 +49,5 @@ the trigger. If the focused control is removed or
 disabled, the popover stays open: Tab continues from that place and Escape closes it
 (see [OverlayHost](../OverlayHost/README.md)). This is
 not a menu and does not replace its keyboard model.
+
+An open floating panel suspends page-level shortcuts under the [OverlayHost keyboard policy](../OverlayHost/README.md), including when focus has left the panel.

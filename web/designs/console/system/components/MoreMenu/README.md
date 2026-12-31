@@ -17,3 +17,5 @@ References: WAI-ARIA APG Disclosure Navigation example and Radix
 Styles: style.css in this directory
 
 Horizontal menu entries follow [Icon alignment](../Icon/README.md); the stacked trigger does not.
+
+While More is open, it suspends page-level shortcuts under the [OverlayHost keyboard policy](../OverlayHost/README.md). Escape closes it and restores the trigger only when the press is not composing or already consumed.

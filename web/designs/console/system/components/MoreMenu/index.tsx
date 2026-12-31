@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { isImeKeydown } from "../../../../../ui-core/src";
+import { isLayerEscape } from "../OverlayHost";
 import { Icon, type IconRole } from "../Icon";
 
 /** The last phone tab: views that don't earn a tab of their own. */
@@ -14,7 +14,7 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
+      if (!isLayerEscape(event)) return;
       event.preventDefault();
       setOpen(false);
       trigger.current?.focus();
