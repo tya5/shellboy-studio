@@ -124,7 +124,7 @@ shellboy service add --thread "$SHELLBOY_THREAD_ID" --name tracker --cwd ./track
 
 The service listens on loopback, chooses a free port and authenticates requests with its per-start token. Core provides a private runtime endpoint file through `SHELLBOY_SERVICE_ENDPOINT_FILE`; the service writes its `{port, token}` there. Core keeps that endpoint scoped to the named service and removes it when the service stops, is disabled or removed. Studio asks Core for the endpoint of the named service belonging to this app's Thread, and forwards the call with its token. Neither the service endpoint nor its token is placed in the artifact folder or exposed to the page.
 
-Read the whole POST request body before answering, even if the handler does not use it. Send a `Content-Length` header with the exact number of bytes in the response body. Closing a connection with an unread request body can reset it. Studio does not retry a POST.
+Read the whole POST request body before answering, even if the handler does not use it. Send a `Content-Length` header with the exact number of bytes in the response body, or leave the header out and close the connection normally after the body. Do not send `Transfer-Encoding`: Studio refuses such an answer with `backend_failed`. Closing a connection with an unread request body can reset it. Studio does not retry a POST.
 
 Hidden files and folders (names starting with `.`, such as `.env` and `.git`) are never served to the page. Keep credentials out of the artifact folder: read them from the service's environment or a file the person put elsewhere. The service's output stays in Core (`shellboy shell read`), and it can use `shellboy message ask` and waits. Periodic work uses `shellboy schedule`.
 

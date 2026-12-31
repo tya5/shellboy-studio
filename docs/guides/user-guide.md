@@ -4,7 +4,7 @@
 
 ## Install and open Studio
 
-Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. If you install Core or Services separately from Studio, use the matching versions for both in the [Studio release notes](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/release-v0.20.0.md#english). Use the listed Core version even if you start it separately or attach to one already running. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. If you install Core or Services separately from Studio, use the matching versions for both in the [Studio release notes](https://github.com/tya5/shellboy-studio/blob/v0.21.0/docs/release-v0.21.0.md#english). Use the listed Core version even if you start it separately or attach to one already running. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is not signed with an Apple Developer ID and is not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
@@ -141,7 +141,8 @@ and the Thread gets one beside it. The same selections work at phone width,
 where the strip is hidden.
 
 When there is enough room, choose **Open to the right** or **Open below** in a
-Thread's row menu. Use the divider or its Left/Right keys to resize columns and
+Thread's row menu. An App's tab offers the same choices in its row menu in
+**Open tabs**. Use the divider or its Left/Right keys to resize columns and
 Up/Down keys to resize panes in a column. Lines between panes in a stacked
 column are visual only: they cannot be dragged or focused. Narrowing stacks the rightmost panes;
 reducing height folds lower panes into the last visible strip. They return when
@@ -436,7 +437,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core または Services を Studio とは別にインストールする場合は、[Studio のリリースノート](https://github.com/tya5/shellboy-studio/blob/v0.20.0/docs/release-v0.20.0.md#日本語)に記載された両方のバージョンを使ってください。Core を別に起動する場合や稼働中の Core に接続する場合も、記載された Core のバージョンを使ってください。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core または Services を Studio とは別にインストールする場合は、[Studio のリリースノート](https://github.com/tya5/shellboy-studio/blob/v0.21.0/docs/release-v0.21.0.md#日本語)に記載された両方のバージョンを使ってください。Core を別に起動する場合や稼働中の Core に接続する場合も、記載された Core のバージョンを使ってください。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。Apple の Developer ID による署名と公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
@@ -533,7 +534,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
 既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。選択中のタブがアプリのときは、アプリのタブを残し、スレッドのタブを加えます。スマートフォン幅ではタブ列だけが非表示になります。
-スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。複数の列が重なった列では、ペイン間の境界線は目印のみで、ドラッグやフォーカスはできません。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
+スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。アプリのタブでも、**開いている一覧** の行メニューから同じように選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。複数の列が重なった列では、ペイン間の境界線は目印のみで、ドラッグやフォーカスはできません。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
 
 デスクトップでは、マウスやペンでタブを帯の隙間にドラッグして移動できます。別の会話の本文にドロップすると末尾に入り、空きがあれば右端や下端でペインを分割できます。Esc で取り消せます。開いているタブの一覧の行メニューでは、移動先がある場合に **タブを左へ移動**、**タブを右へ移動**、**次のペインへ移動** を選べます。画面に表示されるタブの順序に従います。タッチではメニューを使います。
 
