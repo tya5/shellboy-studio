@@ -55,11 +55,16 @@ records an artifact of your Thread. It does not change the Studio or Shellboy
 configuration, so register it also when you are asked to leave the configuration
 alone.
 
-The link opens the App on its own page, at full size. Studio cannot keep an App at
-full size beside the conversation: a layout places an App in a slot of a fixed
-height, `compact` 112px or `regular` 168px, and themes cannot change it. When the
-person asks for the screen beside the conversation, tell them this, and write a
-layout only if a strip of that height is what they want. Do not call that strip a
+The link opens the App as a tab of the conversation area, at full size. On a
+desktop with enough room the person can keep it beside the conversation: they drag
+the App's tab to the right or lower edge, or choose **Open to the right** or
+**Open below** in the tab's row menu in the list of open tabs. A link cannot place
+it there for them. When the person asks for the screen beside the conversation,
+give the link and tell them this.
+
+A saved layout is something else: it places an App in a slot of a fixed height,
+`compact` 112px or `regular` 168px, and themes cannot change it. Write a layout
+only if a strip of that height is what they want, and do not call that strip a
 side-by-side view.
 
 ## Write a Studio theme

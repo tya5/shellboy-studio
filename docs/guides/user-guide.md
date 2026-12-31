@@ -136,8 +136,9 @@ Use **Copy message** when it appears on a saved message to copy its complete bod
 At desktop width, open a different Thread's row menu and choose **Open in a tab**.
 A Thread that already has a tab is selected, not duplicated. Ordinary links,
 sidebar selections, Back and Forward select the Thread's tab if it exists;
-otherwise they replace the selected tab's Thread. The same selections work at
-phone width, where the strip is hidden.
+otherwise they replace the selected tab's Thread. A selected App keeps its tab,
+and the Thread gets one beside it. The same selections work at phone width,
+where the strip is hidden.
 
 When there is enough room, choose **Open to the right** or **Open below** in a
 Thread's row menu. Use the divider or its Left/Right keys to resize columns and
@@ -530,7 +531,7 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 #### 複数の会話を開く
 
 デスクトップ幅では、別のスレッドの行メニューから **タブで開く** を選びます。
-既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。スマートフォン幅ではタブ列だけが非表示になります。
+既にタブがあるスレッドは、そのタブを選びます。通常のリンクや一覧からの移動、ブラウザーの戻る・進むでは、既存のタブを選ぶか、選択中のタブを置き換えます。選択中のタブがアプリのときは、アプリのタブを残し、スレッドのタブを加えます。スマートフォン幅ではタブ列だけが非表示になります。
 スペースに余裕があれば、行メニューの **右に並べて開く** または **下に並べて開く** を選べます。境界線をドラッグするか、フォーカスして、左右矢印キーで列の幅、上下矢印キーでペインの高さを変えます。複数の列が重なった列では、ペイン間の境界線は目印のみで、ドラッグやフォーカスはできません。幅が狭くなると右側のペインは最後の列の下に並び、高さが足りないと下側のペインは最後に表示されるタブ帯にまとまります。スペースを広げると元に戻ります。ヘッダーのメニューの **1 つに戻す** ですべてのタブを 1 つのタブ帯にまとめます。
 
 デスクトップでは、マウスやペンでタブを帯の隙間にドラッグして移動できます。別の会話の本文にドロップすると末尾に入り、空きがあれば右端や下端でペインを分割できます。Esc で取り消せます。開いているタブの一覧の行メニューでは、移動先がある場合に **タブを左へ移動**、**タブを右へ移動**、**次のペインへ移動** を選べます。画面に表示されるタブの順序に従います。タッチではメニューを使います。
