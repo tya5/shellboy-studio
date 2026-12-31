@@ -12,13 +12,13 @@ import { type ControlState, running } from "../system/connection-status";
 
 type Apps = Pick<AppModel["apps"], "resolveLink" | "openResolvedLink">;
 type Resolution = Awaited<ReturnType<Apps["resolveLink"]>>;
-type LinkModel = Pick<AppModel, "t" | "navigate"> & { data: OwnerSource; apps: Apps };
+type LinkModel = Pick<AppModel, "t" | "captureAppPlacement"> & { data: OwnerSource; apps: Apps };
 
 type LinkCommands = {
   resolve(folder: string, cancel: Cancel, accept: (result: Resolution) => void): void;
-  launch(owner: AppLinkOwner, target: AppLinkTarget, values: Readonly<Record<string, string>>, cancel: Cancel, accept: (result: LaunchSettlement) => void): void;
+  launch(owner: AppLinkOwner, target: AppLinkTarget, values: Readonly<Record<string, string>>, cancel: Cancel, admit: () => boolean, accept: (result: LaunchSettlement) => void): void;
 };
-type LinkLifetime = Pick<NonNullable<AppModel["binding"]["value"]>, "capture">;
+type LinkLifetime = Pick<NonNullable<AppModel["binding"]["value"]>, "capture" | "threadId">;
 type LinkViewModel = Omit<LinkModel, "apps">;
 
 /** `lifetime`: a place outside a Conversation (a question card) names its own; a pending link ends with its own unmount. */
@@ -26,7 +26,7 @@ export function ConversationAppLinks({ model, lifetime, children }: { model: Lin
   const mounted = useContext(MountedConversation), binding = lifetime ?? mounted;
   const commands = useMemo<LinkCommands>(() => ({
     resolve: (folder, cancel, accept) => { void model.apps.resolveLink(folder, cancel).then(accept); },
-    launch: (owner, target, values, cancel, accept) => { void model.apps.openResolvedLink(owner, target, values, cancel).then(accept); },
+    launch: (owner, target, values, cancel, admit, accept) => { void model.apps.openResolvedLink(owner, target, values, cancel, admit).then(accept); },
   }), [model]);
   return <ConversationAppLinkBinding model={model} binding={binding} commands={commands}>{children}</ConversationAppLinkBinding>;
 }
@@ -68,10 +68,12 @@ function ConversationAppLink({ model, binding, commands, href, children }: { mod
     pending.current = undefined;
     setAction(previous => previous?.cancel === cancel && previous.busy ? undefined : previous);
   };
+  const placement = useRef<ReturnType<LinkViewModel["captureAppPlacement"]>>();
   const launch = (launchOwner: AppLinkOwner, target: AppLinkTarget, cancel: Cancel) => {
-    commands.launch(launchOwner, target, link.values, cancel, outcome => {
+    const place = placement.current!;
+    commands.launch(launchOwner, target, link.values, cancel, place.holds, outcome => {
       if (!current(cancel)) return;
-      if (outcome.kind === "accepted") model.navigate({ view: "conversation", appName: outcome.tab.name, appQuery: outcome.tab.query });
+      if (outcome.kind === "accepted") place.place(outcome.tab);
       else if (outcome.kind === "refused") {
         if (outcome.refusal.expiredLink) show({ kind: "retired" });
         transition(cancel, { error: outcome.refusal.expiredLink ? t("apps.linkExpired") : outcome.refusal.message });
@@ -85,6 +87,8 @@ function ConversationAppLink({ model, binding, commands, href, children }: { mod
     if (!live?.()) return;
     const cancel = new Cancel();
     lifetime.current = live;
+    // The press decides where the App goes: this Thread's pane, while it still shows this Thread.
+    placement.current = model.captureAppPlacement(binding?.threadId);
     pending.current = cancel;
     transition(cancel, { busy: true });
     work(cancel);

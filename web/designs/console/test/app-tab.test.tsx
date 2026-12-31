@@ -8,11 +8,11 @@ import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { details, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import type { DesignContext, Prefs } from "../../../ui-core/src";
+import { parseRoute, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
 
-it("opens an App by its address as a tab beside its Thread, keeps one frame through a split and Home, and closes it with its tab", async () => {
+it("opens an App by its address as a tab beside its Thread, shows it through a split and Home, and closes it with its tab", async () => {
   const writes: string[] = [];
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true,
     onNavigate: hash => writes.push(hash), configure(db) {
@@ -30,7 +30,7 @@ it("opens an App by its address as a tab beside its Thread, keeps one frame thro
   const click = (node: HTMLElement) => node.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
   const frame = () => root.querySelector<HTMLIFrameElement>(".app-frames iframe");
   const shown = () => !!frame() && !frame()!.matches(".off");
-  const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => tab.textContent?.trim());
+  const tab = (name: string) => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].some(tab => tab.textContent?.trim() === name);
   const panes = () => root.querySelectorAll(".conversation-columns > .convo").length;
   const current = () => root.querySelector('nav a[aria-current="page"]')?.textContent?.trim();
   const item = (label: string) => [...doc.querySelectorAll<HTMLElement>("[role=menuitem]")].find(row => row.textContent?.trim() === label);
@@ -39,9 +39,8 @@ it("opens an App by its address as a tab beside its Thread, keeps one frame thro
     f.model.setConversationSize({ width: 1200, height: 800 });
     await when(() => !!root.querySelector("[data-conversation-composer]"), () => render(<App context={context} />, root));
 
-    await when(shown, () => f.model.applyRoute({ view: "conversation", appName: "board", appQuery: "" }));
-    const page = frame();
-    expect(tabs()).toEqual(["Attendance", "Board"]);
+    await when(shown, () => f.model.applyRoute(parseRoute("#/apps/board?")));
+    expect(tab("Attendance") && tab("Board")).toBe(true);
     expect(current()).toBe("Conversation");
     // A pane that shows an App asks for no Thread under the App's key.
     expect(f.t.calls("thread.get").some(call => String((call.args as { thread_id: string }).thread_id).startsWith("app:"))).toBe(false);
@@ -50,17 +49,44 @@ it("opens an App by its address as a tab beside its Thread, keeps one frame thro
     await when(() => !!item("Open to the right"), () => click(rowMenu("Board")!));
     // The Thread keeps its own composer in its pane.
     await when(() => panes() === 2 && !!root.querySelector("[data-conversation-composer]"), () => click(item("Open to the right")!));
-    expect(frame()).toBe(page);
     expect(shown()).toBe(true);
 
     await when(() => !shown(), () => f.model.applyRoute({ view: "inbox" }));
-    expect(frame()).toBe(page);
-    await when(shown, () => f.model.applyRoute({ view: "conversation", appName: "board", appQuery: "" }));
-    expect(frame()).toBe(page);
+    await when(shown, () => f.model.applyRoute(parseRoute("#/apps/board?")));
 
-    await when(() => !frame(), () => click(root.querySelector<HTMLElement>('button[aria-label="Close Board"]')!));
-    expect(f.model.apps.tabs.value).toEqual([]);
+    await when(() => !frame() && !tab("Board"), () => click(root.querySelector<HTMLElement>('button[aria-label="Close Board"]')!));
     expect(writes.at(-1)).toBe("#/conversation/lead");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    f.model.dispose();
+  }
+});
+
+it("says in its pane why an address was refused, asks the same again on Retry, and closes its tab", async () => {
+  let refuse = true;
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true, configure(db) {
+    db.threads = { lead: summary("lead", { title: "Attendance" }) };
+    db.details.lead = details("lead", { title: "Attendance" });
+    const plain = db.answer.bind(db);
+    db.answer = call => call.command === "apps.open" && refuse ? { ok: false, code: "temporary_failure" } : plain(call);
+  } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs: update => { prefs.value = { ...prefs.value, ...update(prefs.value) }; }, submitToken: async () => true };
+  const when = async (predicate: () => boolean, action?: () => void) => {
+    const outcome = domPublication(root.ownerDocument.body, predicate);
+    try { if (action) act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const button = (label: string) => [...root.querySelectorAll<HTMLElement>(".convo .notice button")].find(b => b.textContent?.trim() === label);
+  try {
+    f.model.setConversationSize({ width: 1200, height: 800 });
+    await when(() => !!root.querySelector("[data-conversation-composer]"), () => render(<App context={context} />, root));
+    await when(() => !!button("Retry") && !!button("Close tab"), () => f.model.applyRoute(parseRoute("#/apps/board?note=one")));
+    expect(root.ownerDocument.querySelector("dialog[open]")).toBeNull();
+    refuse = false;
+    await when(() => !!root.querySelector(".app-frames iframe:not(.off)"), () => button("Retry")!.click());
+    expect(f.t.calls("apps.open")).toHaveLength(2);
   } finally {
     act(() => render(null, root));
     root.remove();

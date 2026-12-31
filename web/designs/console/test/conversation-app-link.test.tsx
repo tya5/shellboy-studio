@@ -5,7 +5,7 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
-import type { AppLinkOwner, AppLinkResolution, AppLinkTarget, LaunchSettlement } from "../../../ui-core/src/apps";
+import type { AppLinkOwner, AppLinkResolution, AppLinkTarget, LaunchSettlement, OpenApp } from "../../../ui-core/src/apps";
 import type { OwnerState } from "../../../data/src";
 import { translator, type Route } from "../../../ui-core/src";
 import { ConversationAppLinkBinding } from "../screens/ConversationAppLink";
@@ -25,15 +25,15 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
   const route = signal<Route>({ view: "conversation", threadId: "lead" });
   const selectedOwner = signal<OwnerState>(view);
   const model = { data: screenData({ owner: selectedOwner }), t: signal(translator("en")), selectedId: signal("lead"),
-    navigate: (next: Route) => { route.value = next; } };
-  const binding = { capture: (current: () => boolean) => current };
+    captureAppPlacement: () => ({ holds: () => true, place: (tab: OpenApp) => { route.value = { view: "conversation", appName: tab.name, appQuery: tab.query }; } }) };
+  const binding = { threadId: "lead", capture: (current: () => boolean) => current };
   const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
     resolve(folder, _cancel, accept) {
       expect(activated).toBe(true);
       expect(folder).toBe("repo-board");
       resolve = accept;
     },
-    launch(resolvedOwner, target, values, _cancel, accept) {
+    launch(resolvedOwner, target, values, _cancel, _admit, accept) {
       expect(resolvedOwner).toBe(owner);
       expect(values).toEqual({ view: "checks" });
       selected = target;
@@ -118,14 +118,15 @@ it("keeps a streaming reply's app button, focus, selection and pending open whil
   const view = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } } as const satisfies OwnerState;
   const owner: AppLinkOwner = scopeOf(view);
   const route = signal<Route>({ view: "conversation", threadId: "lead" });
-  const model = { data: screenData({ owner: signal<OwnerState>(view) }), t: signal(translator("en")), selectedId: signal("lead"), navigate: (next: Route) => { route.value = next; } };
+  const model = { data: screenData({ owner: signal<OwnerState>(view) }), t: signal(translator("en")), selectedId: signal("lead"),
+    captureAppPlacement: () => ({ holds: () => true, place: (tab: OpenApp) => { route.value = { view: "conversation", appName: tab.name, appQuery: tab.query }; } }) };
   let resolve: ((result: AppLinkResolution) => void) | undefined;
   let settle: ((result: LaunchSettlement) => void) | undefined;
   const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
     resolve(_folder, _cancel, accept) { resolve = accept; },
-    launch(_owner, _target, _values, _cancel, accept) { settle = accept; },
+    launch(_owner, _target, _values, _cancel, _admit, accept) { settle = accept; },
   };
-  const binding = { capture: (current: () => boolean) => current };
+  const binding = { threadId: "lead", capture: (current: () => boolean) => current };
   const frame = (text: string) => act(() => render(<ConversationAppLinkBinding model={model} binding={binding} commands={commands}>
     <Markdown text={text} live copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} /></ConversationAppLinkBinding>, host));
   const reply = "[Open checks](shellboy-app:repo-board?view=checks)\n\nRemaining work is";

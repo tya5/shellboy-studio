@@ -5,6 +5,6 @@ const SANDBOX = "allow-scripts allow-forms allow-popups allow-modals allow-downl
 
 /** One app's page. Stays mounted while hidden, so the app keeps its state. */
 export function AppFrame({ title, url, hidden, frameRef, ...place }: { title: string; url: string; hidden: boolean; frameRef?: Ref<HTMLIFrameElement> }
-  & Pick<JSX.HTMLAttributes<HTMLIFrameElement>, "style" | "onFocus" | "onBlur">) {
+  & Pick<JSX.HTMLAttributes<HTMLIFrameElement>, "style" | "id">) {
   return <iframe ref={frameRef} class={hidden ? "appframe off" : "appframe"} title={title} src={url} sandbox={SANDBOX} {...place} />;
 }

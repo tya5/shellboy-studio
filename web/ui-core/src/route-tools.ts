@@ -1,6 +1,6 @@
 import { batch, computed, effect, untracked, type ReadonlySignal } from "@preact/signals-core";
 import type { ShellboyData, ThreadContext } from "../../data/src";
-import type { AppsModel } from "./apps";
+import type { AppsModel, OpenApp } from "./apps";
 import type { Branches } from "./branching";
 import type { EmbeddingSetup } from "./embedding";
 import type { Insights } from "./insights";
@@ -10,7 +10,7 @@ import { CAPABILITY_CONNECTION_SETUP, type ConnectionSetup } from "./setup";
 
 type Ports = { route: ReadonlySignal<Route>; connection: ReadonlySignal<ConnectionView>; data: ShellboyData;
   selectedThreadContext: ReadonlySignal<ThreadContext | undefined>; setup: ConnectionSetup; embedding: EmbeddingSetup;
-  insights: Insights; apps: AppsModel; branches: Branches; navigate(route: Route): void };
+  insights: Insights; apps: AppsModel; branches: Branches; navigate(route: Route): void; answerAddress(asked: Route, tab: OpenApp): void };
 
 export function bindRouteTools(ports: Ports) {
   const disposers: (() => void)[] = [];
@@ -59,12 +59,9 @@ export function bindRouteTools(ports: Ports) {
       untracked(() => {
         const moved = route !== asked;
         asked = route;
-        // A card asks in place, without an address: only leaving that place ends it.
-        if (!route.appName) { if (moved) ports.apps.leaveLaunch(); return; }
-        const name = route.appName;
-        ports.apps.showLaunch(name, route.appQuery, !!route.appRouteInvalid, tab => {
-          if (tab.query !== route.appQuery) ports.navigate({ view: "conversation", appName: tab.name, appQuery: tab.query });
-        });
+        // An asked address and a card's launch stay over the Conversation; where the answer goes is theirs to settle.
+        if (!route.appName) { if (moved && route.view !== "conversation") ports.apps.leaveLaunch(); return; }
+        ports.apps.showLaunch(route.appName, route.appQuery, !!route.appRouteInvalid, tab => ports.answerAddress(route, tab));
       });
     }),
   );

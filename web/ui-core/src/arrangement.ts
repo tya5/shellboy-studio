@@ -1,4 +1,4 @@
-import { APP_DOCUMENT, type Route } from "./route";
+import { APP_DOCUMENT, formatRoute, parseRoute, type Route } from "./route";
 
 
 export type Pane = Readonly<{ key: number; tabs: readonly string[]; selected: string; share: number }>;
@@ -26,12 +26,12 @@ export type TabMove = { kind: "move"; id: string; target: string; side: "before"
 export type ArrangementAct =
   | TabMove
   | { kind: "place" | SplitDirection; id: string; anchor?: number }
-  | { kind: "reveal" | "select" | "close"; id: string }
+  | { kind: "reveal" | "select" | "close"; id: string; replacing?: string }
   | { kind: "focus"; pane: number }
   | { kind: "merge" }
   | { kind: "resize"; size: ArrangementSize; line: ArrangementLine; beforeSize: number };
 
-const panesOf = (state: Arrangement) => state.columns.flatMap(column => column.panes);
+export const panesOf = (state: Arrangement) => state.columns.flatMap(column => column.panes);
 const columnFor = (state: Arrangement, key: number) => state.columns.find(column => column.panes.some(pane => pane.key === key));
 export const paneFor = (state: Arrangement | undefined, key: number) => state && columnFor(state, key)?.panes.find(pane => pane.key === key);
 export const currentPane = (state: Arrangement) => paneFor(state, state.current)!;
@@ -41,13 +41,10 @@ export const arrangementIds = (state: Arrangement | undefined) => state ? panesO
  * A document of the conversation area is a Thread id or an App (Studio #734). An App's key is its address, under a prefix
  * no Thread id has, so it stands before the App answers and through a reload; the reducer keeps treating keys as opaque.
  */
-export const appDocument = (name: string, query?: string): string => `${APP_DOCUMENT}${name}${query === undefined ? "" : `?${query}`}`;
+const APPS = "#/apps/";
+export const appDocument = (appName: string, appQuery?: string): string => APP_DOCUMENT + formatRoute({ view: "conversation", appName, appQuery }).slice(APPS.length);
 /** The address that shows a document key. */
-export function documentRoute(key: string): Route {
-  if (isThreadDocument(key)) return { view: "conversation", threadId: key };
-  const [name, ...query] = key.slice(APP_DOCUMENT.length).split("?");
-  return { view: "conversation", appName: name!, ...(query.length && { appQuery: query.join("?") }) };
-}
+export const documentRoute = (key: string): Route => isThreadDocument(key) ? { view: "conversation", threadId: key } : parseRoute(APPS + key.slice(APP_DOCUMENT.length));
 export const isThreadDocument = (key: string): boolean => !key.startsWith(APP_DOCUMENT);
 export const arrangementThreads = (state: Arrangement | undefined) => arrangementIds(state).filter(isThreadDocument);
 const totalShare = (items: readonly { share: number }[]) => items.reduce((sum, item) => sum + item.share, 0);
@@ -145,9 +142,10 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
   if (act.kind === "close") return found ? close(state, found, act.id) : state;
   if (act.kind === "reveal" || act.kind === "select") {
     if (!found && act.kind === "select") return state;
-    const target = found ?? currentSlot;
+    const target = found ?? panesOf(state).find(pane => pane.tabs.includes(act.replacing!)) ?? currentSlot;
+    const old = act.replacing !== undefined && target.tabs.includes(act.replacing) ? act.replacing : target.selected;
     const changed = target.selected === act.id ? state : replacePane(state, {
-      ...target, selected: act.id, tabs: found ? target.tabs : target.tabs.map(id => id === target.selected ? act.id : id),
+      ...target, selected: act.id, tabs: found ? target.tabs : target.tabs.map(id => id === old ? act.id : id),
     });
     return activate(changed, target.key);
   }
@@ -268,14 +266,13 @@ export function threadArrangement(state: Arrangement): Arrangement | undefined {
 
 /**
  * A bare Conversation keeps its current pane; other views leave the arrangement parked. An App's address adds its tab to
- * the current pane, beside `thread` when nothing is arranged yet; the answer of the sheet takes the place of its asking tab.
+ * the current pane, beside `thread` when nothing is arranged yet.
  */
 export function revealArrangementAddress(state: Arrangement | undefined, route: Route, thread?: string) {
   if (route.view === "conversation" && route.appName) {
     const id = appDocument(route.appName, route.appQuery);
     if (!state) return { state: thread ? reduceArrangement(undefined, thread, { kind: "place", id }) : oneColumn([id], id), route };
-    const swap = arrangementIds(state).includes(id) || currentPane(state).selected === appDocument(route.appName);
-    return { state: reduceArrangement(state, undefined, { kind: swap ? "reveal" : "place", id }), route };
+    return { state: reduceArrangement(state, undefined, { kind: arrangementIds(state).includes(id) ? "reveal" : "place", id }), route };
   }
   if (!state || route.view !== "conversation") return { state, route };
   if (!route.threadId) return { state, route: documentRoute(currentPane(state).selected) };

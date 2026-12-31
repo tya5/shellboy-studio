@@ -114,16 +114,18 @@ export function AppsHost({ context, covered }: { context: DesignContext; covered
   const library = useRef<HTMLDivElement>(null);
   if (covered) return null;
   const asked = route.view === "conversation" && route.appName !== undefined ? appDocument(route.appName, route.appQuery) : undefined;
+  // Kept while hidden, so a New App draft outlives a visit to an App.
   return <>
-    {route.view === "apps" && <div class="apps-host" ref={library}>
+    <div class={route.view === "apps" ? "apps-host" : "apps-host off"} ref={library}>
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
       <AppList context={context} onCard={(name, target) => {
         if (!apps.admits(name)) return;
         opener.current = target;
-        // No tab before the answer: the card asks in place, and the accepted App is shown at its address.
-        apps.showLaunch(name, undefined, false, tab => model.navigate({ view: "conversation", appName: tab.name, appQuery: tab.query }));
+        // No tab before the answer: the card asks in place, and the accepted App goes where the press was made.
+        const placement = model.captureAppPlacement();
+        apps.showLaunch(name, undefined, false, placement.place, placement.holds);
       }} />
-    </div>}
+    </div>
     <AppLaunch model={model} onClose={() => asked ? model.closeDocument(asked) : apps.leaveLaunch()}
       returnFocus={() => opener.current?.isConnected ? opener.current : library.current?.querySelector<HTMLAnchorElement>("a") ?? null}
       folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />

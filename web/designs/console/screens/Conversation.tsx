@@ -1893,15 +1893,13 @@ function ConversationColumns(props: ConversationProps) {
   const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
-  // The fit keeps the dock's width while no Thread shows one, so showing an App never unfolds a split by itself.
-  const heldDock = useRef(0);
   const directory = model.data.ownerDataDir.value;
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
-      const width = box.width - (dock ? heldDock.current = dock.getBoundingClientRect().width : heldDock.current);
+      const width = box.width - (dock?.getBoundingClientRect().width ?? 0);
       if (layout?.narrow || width > 0) model.setConversationSize({ width: layout?.narrow ? 0 : width, height: layout?.narrow ? 0 : box.height });
     };
     const observer = new ResizeObserver(measure);

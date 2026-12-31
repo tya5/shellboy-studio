@@ -47,9 +47,7 @@ References: [Material 3 list–detail](https://m3.material.io/foundations/layout
 [VS Code primary sidebar](https://code.visualstudio.com/docs/getstarted/userinterface#_primary-side-bar),
 and [APG disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/).
 
-SectionNav always owns disclosure. Callers supply the view key and section items. The shared shell context supplies the existing preference API and CSS-derived container mode; a narrow container uses a transient WorkSheet and returns focus to its opener; it never writes the desktop preference. The sidebar panel glyph is the disclosure, not a route back. App rows may have a sibling Close action, shown on row hover, focus within, or selection on fine, hover-only devices. With any coarse pointer, Close stays visible and does not activate the app. Pass active app error facts through row status and the aggregate label; the label is announced only on the collapsed disclosure. Do not use this for global navigation or for app lifecycle management.
-
-Place the named-app validation reason on the Open action, not on a navigation row or the name field. The blocked action stays focusable.
+SectionNav always owns disclosure. Callers supply the view key and section items. The shared shell context supplies the existing preference API and CSS-derived container mode; a narrow container uses a transient WorkSheet and returns focus to its opener; it never writes the desktop preference. The sidebar panel glyph is the disclosure, not a route back. Do not use this for global navigation or for open documents such as Apps, which are tabs of the Conversation area.
 
 Styles: style.css in this directory.
 

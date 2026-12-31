@@ -8,9 +8,42 @@ import { RetainedBudget } from "../../data/src/retained-budget";
 
 import { AppsModel } from "../src/apps";
 
-import { FakeTransport, flush, respondAsOwner, settle } from "../../data/test/harness";
+import { FakeTransport, details, flush, respondAsOwner, settle, summary } from "../../data/test/harness";
+import { appDocument, arrangementIds } from "../src/arrangement";
 import { errorReportText, formatRoute, MAX_APP_CALLS, MAX_APP_ERRORS, parseRoute, readAppMessage } from "../src";
 import { fixtureModel } from "./fixture";
+
+describe("where a started App goes", () => {
+  it("goes to the pane it was pressed in, and makes no tab once that pane has gone", async () => {
+    const { t, db, model } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true,
+      configure(db) { db.threads.b = summary("b"); db.details.b = details("b"); } });
+    model.setConversationSize({ width: 1200, height: 800 });
+    await settle(t, db);
+    expect(model.conversationTabAct({ kind: "right", id: "b" })).toBe(true);
+    const start = async (name: string, thread: string, meanwhile: () => void) => {
+      const placement = model.captureAppPlacement(thread);
+      const opening = t.request("apps.open", () => true);
+      model.apps.showLaunch(name, "", false, placement.place, placement.holds);
+      const asked = await opening;
+      meanwhile();
+      t.ok(asked.id, { name, title: name, url: `/a/${name}/index.html`, session: name, params: {}, labels: [] });
+      await settle(t, db);
+    };
+    // Pressed in the Thread's pane while the other pane is current: shown there, and nothing else moves.
+    const [left, right] = model.arrangement.value!.columns.map(column => column.panes[0]!.key);
+    await start("board", "lead", () => {});
+    const panes = () => model.arrangement.value!.columns.flatMap(column => column.panes);
+    expect(panes().find(pane => pane.key === left)!.selected).toBe(appDocument("board", ""));
+    expect(model.arrangement.value!.current).toBe(right);
+    expect(model.route.value).toEqual({ view: "conversation", threadId: "b" });
+    // Pressed in a pane that is closed before the answer: no tab, and the page the answer made is ended.
+    const ended = t.request("apps.call", call => (call.args as { op: string }).op === "file.retire");
+    await start("second", "b", () => { model.conversationTabAct({ kind: "close", id: "b" }); });
+    expect((await ended).args).toMatchObject({ name: "second" });
+    expect(arrangementIds(model.arrangement.value).some(id => id.includes("second"))).toBe(false);
+    model.dispose();
+  });
+});
 
 describe("routes", () => {
   it("keeps the open app in the hash, as a document of the conversation area", () => {
@@ -106,10 +139,10 @@ describe("AppsModel over the fake transport", () => {
     expect(t.calls("apps.list")).toHaveLength(1);
     expect(t.calls("apps.list")[0]!.args).toEqual({ thread: model.selectedId.value });
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["board", "second"]);
-    model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
+    model.applyRoute({ view: "conversation", appName: "board", appQuery: "" });
     await settle(t, db);
     model.applyRoute({ view: "inbox" });
-    model.applyRoute({ view: "apps", appName: "board", appQuery: "" });
+    model.applyRoute({ view: "conversation", appName: "board", appQuery: "" });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
     expect(model.apps.tabs.value).toHaveLength(1);
@@ -380,7 +413,7 @@ describe("AppsModel over the fake transport", () => {
     const plain = db.answer;
     db.answer = (c) => c.command === "apps.open" ? { ok: false, code: "temporary_failure" }
       : plain(c);
-    model.applyRoute({ view: "apps", appName: "board", appQuery: "note=named" });
+    model.applyRoute({ view: "conversation", appName: "board", appQuery: "note=named" });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
     t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });

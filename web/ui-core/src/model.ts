@@ -2,7 +2,7 @@ import { homeSources } from "./home-sources";
 import { HomeTrial } from "./home-trial";
 import { HomeSelection } from "./home-selection";
 import type { HomeClient } from "./home-choice";
-import { arrangementIds, arrangementThreads, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
+import { appDocument, panesOf, arrangementIds, arrangementThreads, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -68,7 +68,7 @@ import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type Cont
 
 import { countFromCut, lastAcceptedPage, type CountEvidence } from "./accepted-page";
 import { recordInfo, type OwnerScope, type ScreenData } from "./owner-connection";
-import type { AppScreen } from "./apps";
+import type { AppScreen, OpenApp } from "./apps";
 import { NamedInbox } from "../../data/src/named-inbox";
 import { ModelPicker } from "./model-picker";
 
@@ -274,7 +274,8 @@ export class AppModel {
   tabDeleted(id: string): boolean { return this.deletedTabIds.value.has(id); }
   canPlaceConversationTab(id: string, anchor?: number): boolean {
     const current = this.selectedId.value;
-    return this.route.value.view === "conversation" && !!current && !!this.source.ownerDataDir.value &&
+    // A Thread is placed beside the current one; an arrangement places any of its documents.
+    return this.route.value.view === "conversation" && (!!current || !!this.arrangement.value) && !!this.source.ownerDataDir.value &&
       !this.rescueConversation && (anchor === undefined || !!paneFor(this.arrangement.value, anchor)) && !this.tabDeleted(id);
   }
   readonly route = computed(() => this.selection.value.route);
@@ -353,7 +354,8 @@ export class AppModel {
     const projection = narrow ? undefined : this.conversationProjection.value;
     const state = this.arrangement.value;
     const threadPane = projection && state && currentThreadPane(state, projection.panes);
-    return { projection, threadPane, thread: projection ? threadPane?.selected : this.selectedId.value };
+    // A narrow screen draws one document: an App there has no Thread's inspector or commands.
+    return { projection, threadPane, thread: projection ? threadPane?.selected : this.route.value.appName === undefined ? this.selectedId.value : undefined };
   }
 
   /**
@@ -844,7 +846,7 @@ export class AppModel {
     this.disposers.push(bindRouteTools({
       route: this.route, connection: this.connection, data: this.source, selectedThreadContext: this.selectedThreadContext,
       setup: this.setup, embedding: this.embedding, insights: this.insights, apps: this.apps, branches: this.branches,
-      navigate: route => this.navigate(route),
+      navigate: route => this.navigate(route), answerAddress: (asked, tab) => this.answerAddress(asked, tab),
     }));
     this.source.start();
   }
@@ -1159,8 +1161,9 @@ export class AppModel {
     // A tab that leaves the arrangement takes its Thread's binding or its App with it.
     for (const id of arrangementIds(before)) if (!ids.includes(id)) {
       const { appName, appQuery } = documentRoute(id);
-      // An App's tab holds its values; a tab without them only asked, and the App it opened replaces it.
-      if (appName === undefined) this.retireBinding(id, "removed"); else if (appQuery !== undefined) this.apps.close(appName, appQuery);
+      if (appName === undefined) { this.retireBinding(id, "removed"); continue; }
+      this.apps.leaveLaunch(appName, appQuery);
+      if (appQuery !== undefined) this.apps.close(appName, appQuery);
     }
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
@@ -1210,9 +1213,43 @@ export class AppModel {
   private splitOffered(before: Arrangement | undefined, thread: string | undefined,
     act: { kind: "place" | SplitDirection; id: string; anchor?: number }, size: ArrangementSize,
     after = reduceArrangement(before, thread, act)): boolean {
-    if (!after || act.kind === "place" || !thread) return false;
-    const original = before ?? oneColumn([thread], thread);
+    if (!after || act.kind === "place" || !before && !thread) return false;
+    const original = before ?? oneColumn([thread!], thread!);
     return offersSplit(original, after, act.anchor ?? original.current, act.kind, size);
+  }
+
+  /**
+   * Where a started App goes: the pane pressed, while the view it was pressed in still shows and that pane still shows
+   * the same document: `holds` is asked at the answer, before a tab is published; `place` shows it there, and at its
+   * address only when that pane is still the current one.
+   */
+  captureAppPlacement(thread?: string): { holds(): boolean; place(tab: OpenApp): void } {
+    const route = this.route.peek(), state = this.arrangementState.peek();
+    const pane = state && (panesOf(state).find(pane => pane.selected === thread && pane.key === state.current) ?? panesOf(state).find(pane => pane.selected === thread) ?? currentPane(state));
+    const shows = pane?.selected ?? route.threadId;
+    const holds = () => {
+      const now = this.arrangementState.peek();
+      return this.route.peek().view === route.view && (pane ? !!now && paneFor(now, pane.key)?.selected === shows : !now && this.route.peek().threadId === shows);
+    };
+    return { holds, place: tab => {
+      const now = this.arrangementState.peek();
+      if (!holds()) return;
+      const address: Route = { view: "conversation", appName: tab.name, appQuery: tab.query };
+      if (!pane || !now || pane.key === now.current) { this.navigate(address); return; }
+      const next = reduceArrangement(now, undefined, { kind: "place", id: appDocument(tab.name, tab.query), anchor: pane.key });
+      if (next) this.setArrangement({ ...next, current: now.current, activation: now.activation });
+    } };
+  }
+
+  /** The answer to an App's address takes the place of exactly the tab that asked; it shows at its address only if that tab still does. */
+  answerAddress(asked: Route, tab: OpenApp): void {
+    const from = appDocument(asked.appName!, asked.appQuery), id = appDocument(tab.name, tab.query), state = this.arrangementState.peek();
+    if (from === id || !state || !arrangementIds(state).includes(from)) return;
+    const next = reduceArrangement(state, undefined, { kind: "reveal", id, replacing: from })!;
+    if (formatRoute(this.route.peek()) !== formatRoute(asked)) { this.setArrangement({ ...next, current: state.current, activation: state.activation }); return; }
+    const route = documentRoute(id);
+    batch(() => { this.setArrangement(next); this.tryRoute(route); });
+    this.onNavigate?.(formatRoute(route), route, "replace");
   }
 
   /** Closes a tab. The last one, an App's, leaves the ordinary Conversation. */

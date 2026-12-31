@@ -2,7 +2,7 @@
 // most recently current one that is visible, and only Threads are saved.
 import { expect, test } from "vitest";
 import { ArrangementRecord } from "../src/arrangement-record";
-import { appDocument, arrangementIds, currentThreadPane, oneColumn, project, reduceArrangement, revealArrangementAddress, type Arrangement } from "../src/arrangement";
+import { appDocument, arrangementIds, currentThreadPane, documentRoute, oneColumn, project, reduceArrangement, revealArrangementAddress, type Arrangement } from "../src/arrangement";
 
 const app = appDocument("page-1"), other = appDocument("page-2");
 // Threads a and b with an App between them (selected), and an App alone in a pane to the right (current).
@@ -33,10 +33,11 @@ test("the current Thread is the most recently current visible one, and none whil
   expect(currentThreadPane(mixed, project(mixed, { width: 1200, height: 800 }).panes)).toBeUndefined();
 });
 
-test("an App's address adds its tab at the end of the current pane, selected, and the answer of its sheet takes that tab's place", () => {
+test("an App's address adds its tab at the end of the current pane, selected, and the answer takes exactly the asking tab's place", () => {
   const asked = revealArrangementAddress(oneColumn(["a", "b"], "a"), { view: "conversation", appName: "page-1" }).state!;
   expect(arrangementIds(asked)).toEqual(["a", "b", appDocument("page-1")]);
-  const answered = revealArrangementAddress(asked, { view: "conversation", appName: "page-1", appQuery: "k=v" }).state!;
+  const elsewhere = reduceArrangement(asked, undefined, { kind: "select", id: "a" })!;
+  const answered = reduceArrangement(elsewhere, undefined, { kind: "reveal", id: appDocument("page-1", "k=v"), replacing: appDocument("page-1") })!;
   expect(arrangementIds(answered)).toEqual(["a", "b", appDocument("page-1", "k=v")]);
   expect(answered.columns[0]!.panes[0]!.selected).toBe(appDocument("page-1", "k=v"));
   // Beside the Thread shown, and alone with none: no Thread is made up for it.
@@ -44,4 +45,6 @@ test("an App's address adds its tab at the end of the current pane, selected, an
   expect(arrangementIds(revealArrangementAddress(undefined, { view: "conversation", appName: "page-1" }).state)).toEqual([appDocument("page-1")]);
   // A bare Conversation names the shown document by its own address.
   expect(revealArrangementAddress(answered, { view: "conversation" }).route).toEqual({ view: "conversation", appName: "page-1", appQuery: "k=v" });
+  // An unreadable address stays unreadable when its tab is shown again.
+  expect(documentRoute(appDocument("page-1", "%"))).toEqual({ view: "conversation", appName: "page-1", appQuery: "%", appRouteInvalid: true });
 });

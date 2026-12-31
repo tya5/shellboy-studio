@@ -89,8 +89,9 @@ export function DocumentTabs({ tabs, selected, label, panel, identify, select, c
   </div>;
 }
 
-export function DocumentTabPanel({ id, label, children }: { id?: string; label?: string; children: ComponentChildren }) {
-  return <div class="conversation-tab-content" id={id} role={label ? "tabpanel" : undefined} aria-labelledby={label}>{children}</div>;
+/** `owns`: the id of content drawn outside the panel's tree that belongs to it, such as an App's frame. */
+export function DocumentTabPanel({ id, label, owns, children }: { id?: string; label?: string; owns?: string | undefined; children: ComponentChildren }) {
+  return <div class="conversation-tab-content" id={id} role={label ? "tabpanel" : undefined} aria-labelledby={label} aria-owns={owns}>{children}</div>;
 }
 
 /** Face edges, not the tab grid cells, enclose the painted gap. */
