@@ -59,6 +59,18 @@ describe("where a started App goes", () => {
     expect(shown).toEqual(["lead", appDocument("board", "")]);
     model.dispose();
   });
+
+  it("opens an App whose address the page was loaded at, before anything was connected", async () => {
+    const { t, db, model } = await fixtureModel({ ownerResponds: () => true, unopened: true });
+    model.applyRoute(parseRoute("#/apps/board"));
+    t.open();
+    t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-a", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", operation_epoch: "epoch-1", capabilities: ["history.window"] } } });
+    await settle(t, db);
+    expect(model.route.value).toEqual({ view: "conversation", appName: "board", appQuery: "" });
+    expect(arrangementIds(model.arrangement.value)).toEqual([appDocument("board", "")]);
+    expect(model.apps.tabs.value).toHaveLength(1);
+    model.dispose();
+  });
 });
 
 describe("routes", () => {
