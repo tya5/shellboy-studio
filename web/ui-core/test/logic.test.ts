@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   activityLabel, composerAction, contextFacts, folderName, formatAge, plainExcerpt, formatDuration, formatRoute, formatTokens,
   LANGS, loadPrefs, MESSAGES, noPending, parseRoute, materializeHistoryPresentation, recoveryFacts, isRefusal, statusOfActivity, statusOfShell,
-  translator, usageFacts, viewShortcut, navShortcut, panelShortcut,
+  translator, usageFacts, keyboardCommand,
 } from "../src";
 import { details, summary } from "../../data/test/harness";
 import type { ThreadSummary, ThreadDetails } from "../../data/src";
@@ -233,31 +233,31 @@ describe("routes, prefs, commands, words", () => {
     expect(composerAction({ key: "Enter", isComposing: true })).toBe("none");
     expect(composerAction({ key: "Enter", shiftKey: true })).toBe("none");
     expect(composerAction({ key: "a" })).toBe("none");
-    expect(navShortcut({ key: "b", metaKey: true })).toBe(true);
-    expect(navShortcut({ key: "B", ctrlKey: true })).toBe(true);
-    expect(navShortcut({ key: "b", ctrlKey: true, metaKey: true })).toBe(false);
-    expect(navShortcut({ key: "b", metaKey: true, shiftKey: true })).toBe(false);
-    expect(navShortcut({ key: "b", metaKey: true, isComposing: true })).toBe(false);
-    expect(navShortcut({ key: "0", altKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true })).toBe(true);
-    expect(panelShortcut({ key: "9", code: "Numpad9", altKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true, shiftKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true, isComposing: true })).toBe(false);
-    expect(viewShortcut({ key: "3", code: "Digit3", altKey: true })).toBe("inbox");
-    expect(viewShortcut({ key: "2", code: "Digit2", altKey: true })).toBeUndefined();
+    expect(keyboardCommand({ key: "b", metaKey: true }, "studio")).toBe("nav.toggle");
+    expect(keyboardCommand({ key: "B", ctrlKey: true }, "studio")).toBe("nav.toggle");
+    expect(keyboardCommand({ key: "b", ctrlKey: true, metaKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "b", metaKey: true, shiftKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "b", metaKey: true, isComposing: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "0", altKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true }, "conversation")).toBe("panel.toggle");
+    expect(keyboardCommand({ key: "9", code: "Numpad9", altKey: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true, shiftKey: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true, isComposing: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "3", code: "Digit3", altKey: true }, "studio")).toBe("view.inbox");
+    expect(keyboardCommand({ key: "2", code: "Digit2", altKey: true }, "studio")).toBeUndefined();
   });
   it("maps only physical number-row digits despite layout-produced characters", () => {
-    expect(viewShortcut({ key: "¡", code: "Digit1", altKey: true })).toBe("conversation");
-    expect(viewShortcut({ key: "&", code: "Digit1", altKey: true, shiftKey: true })).toBe("conversation");
-    expect(viewShortcut({ key: "1", code: "Numpad1", altKey: true })).toBeUndefined();
-    expect(viewShortcut({ key: "1", code: "KeyA", altKey: true })).toBeUndefined();
-    expect(panelShortcut({ key: "ç", code: "Digit9", altKey: true })).toBe(true);
-    expect(panelShortcut({ key: "(", code: "Digit9", altKey: true, shiftKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true, ctrlKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true, metaKey: true })).toBe(false);
-    expect(panelShortcut({ key: "9", code: "Digit9", altKey: true, isComposing: true })).toBe(false);
-    expect(viewShortcut({ key: "¡", code: "Digit1", altKey: true, ctrlKey: true })).toBeUndefined();
-    expect(viewShortcut({ key: "¡", code: "Digit1", altKey: true, metaKey: true })).toBeUndefined();
+    expect(keyboardCommand({ key: "¡", code: "Digit1", altKey: true }, "studio")).toBe("view.conversation");
+    expect(keyboardCommand({ key: "&", code: "Digit1", altKey: true, shiftKey: true }, "studio")).toBe("view.conversation");
+    expect(keyboardCommand({ key: "1", code: "Numpad1", altKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "1", code: "KeyA", altKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "ç", code: "Digit9", altKey: true }, "conversation")).toBe("panel.toggle");
+    expect(keyboardCommand({ key: "(", code: "Digit9", altKey: true, shiftKey: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true, ctrlKey: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true, metaKey: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "9", code: "Digit9", altKey: true, isComposing: true }, "conversation")).toBeUndefined();
+    expect(keyboardCommand({ key: "¡", code: "Digit1", altKey: true, ctrlKey: true }, "studio")).toBeUndefined();
+    expect(keyboardCommand({ key: "¡", code: "Digit1", altKey: true, metaKey: true }, "studio")).toBeUndefined();
   });
   it("every language has every word, with the same placeholders", () => {
     const names = (x: string) => (x.match(/\{\w+\}/g) ?? []).sort().join();

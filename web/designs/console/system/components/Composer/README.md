@@ -54,3 +54,5 @@ Saved History thumbnails open the shared viewer through `ImageViewerOpener`; pre
 The Conversation host supplies its textarea ID (its Preact ID plus `-composer`);
 standalone Composers use their own `useId()`. Focus returns to the originating
 host's textarea through its DOM root or ref, never a document-wide ID lookup.
+
+In Conversation, `Escape` moves focus from the input to that pane’s History without changing the draft. IME keydowns and open menus, popovers, and sheets take precedence.

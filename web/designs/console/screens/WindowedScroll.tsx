@@ -1,3 +1,4 @@
+import { invokeCommand } from "../../../ui-core/src/commands";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { historyViewportRange } from "./historyViewportRange";
 import type { HistoryViewportRange } from "../../../ui-core/src/history-branch-marks";
@@ -84,7 +85,7 @@ export function HistoryViewport({ scrollRef, bindings, footer, children }: {
   scrollRef?: Ref<HTMLDivElement>; bindings?: JSX.HTMLAttributes<HTMLDivElement>;
   footer?: ComponentChildren; children: ComponentChildren;
 }) {
-  return <div class="scroll-frame"><div class="scroll" tabIndex={0} ref={scrollRef} {...bindings}>{children}</div>{footer}</div>;
+  return <div class="scroll-frame"><div class="scroll" data-conversation-history tabIndex={0} ref={scrollRef} {...bindings}>{children}</div>{footer}</div>;
 }
 
 export function HistoryTotal({ t, total }: { t: AppModel["t"]["value"]; total: number | undefined }) {
@@ -442,7 +443,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
         tellWindow(b, start, planner.following, previous);
       }),
     }} footer={!win.following.value ? <div class="jump-newest">
-      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => win.jumpToEnd()} />
+      <IconButton floating glyph="conversation.newest" label={t("convo.newer")} onClick={() => invokeCommand("conversation.newest", { newest: () => win.jumpToEnd() })} />
     </div> : null}>
       {win.pathChanged.value ? <Notice tone="wait" actions={<IconButton glyph="settings.close" label={t("common.close")} onClick={() => { win.pathChanged.value = false; }} />}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (

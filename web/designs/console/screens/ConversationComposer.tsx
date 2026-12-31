@@ -1,3 +1,4 @@
+import { composerHint } from "../../../ui-core/src/commands";
 import type { ConversationBinding } from "../../../ui-core/src/conversation-binding";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { OpError } from "../../../data/src";
@@ -17,8 +18,8 @@ import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFil
 import { Notice } from "../system/components/Notice";
 import { ownerInfo, pathBrowseOwner, pathBrowseUnavailable } from "../../../ui-core/src/owner-connection";
 
-export function ConversationComposer({ model, binding, composerId, textareaRef, start, context, allowStop = false, configurationRecovery, allowImages = false }: {
-  model: AppModel; binding?: ConversationBinding; composerId?: string; textareaRef?: ComponentProps<typeof Composer>["textareaRef"]; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
+export function ConversationComposer({ model, binding, composerId, textareaRef, focusHistory, start, context, allowStop = false, configurationRecovery, allowImages = false }: {
+  model: AppModel; binding?: ConversationBinding; composerId?: string; focusHistory?: () => boolean; textareaRef?: ComponentProps<typeof Composer>["textareaRef"]; allowImages?: boolean; start?: ComponentChildren; context?: ComponentChildren;
   allowStop?: boolean; configurationRecovery?: ComponentChildren;
 }) {
   const enabled = allowImages && model.data.localAttachments.value;
@@ -30,7 +31,7 @@ export function ConversationComposer({ model, binding, composerId, textareaRef, 
   const interrupt = binding?.controls.value?.interruptTurn;
   const turn = interrupt && "turnId" in interrupt ? interrupt.turnId : undefined;
   return <ConversationComposerView t={model.t.value} connectionStatus={useContext(ConnectionStatus)} turn={turn} allowStop={allowStop} canStop={turn !== undefined}
-    stopModel={turnId => void model.stopModel(binding, turnId)} record={model.ownSendIn(binding?.threadId)} composerId={composerId} textareaRef={textareaRef}
+    stopModel={turnId => void model.stopModel(binding, turnId)} record={model.ownSendIn(binding?.threadId)} composerId={composerId} textareaRef={textareaRef} focusHistory={focusHistory}
     connected={connected} attachmentOwner={model.data.canAttach.value} ownSendBlocked={connected && !!binding && model.ownSendBlocked(binding.threadId)}
     enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathBrowseUnavailable(model.data)}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(cwd ? { initial: cwd } : {})}
@@ -55,7 +56,7 @@ const imageDetail = (t: Translate, image: { state: string; reason?: string | OpE
     ? typeof image.reason === "string" ? image.reason : refusalWords(t, "draft.image", image.reason)
     : undefined;
 
-export function ConversationComposerView({ composerId, textareaRef, t, connectionStatus, turn, allowStop, canStop, stopModel, record, enabled, hasTarget, draft, local, coreBrowseReason,
+export function ConversationComposerView({ composerId, textareaRef, focusHistory, t, connectionStatus, turn, allowStop, canStop, stopModel, record, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, attachmentOwner, ownSendBlocked, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
   start, context, configurationRecovery }: {
   t: AppModel["t"]["value"]; connectionStatus?: string; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
@@ -65,7 +66,7 @@ export function ConversationComposerView({ composerId, textareaRef, t, connectio
   connected: boolean; attachmentOwner: boolean; ownSendBlocked: boolean;
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
-  composerId?: string; textareaRef?: ComponentProps<typeof Composer>["textareaRef"]; admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
+  composerId?: string; focusHistory?: () => boolean; textareaRef?: ComponentProps<typeof Composer>["textareaRef"]; admission: AppModel["localSendAdmission"]; onSend: ComponentProps<typeof Composer>["onSend"];
   start?: ComponentChildren; context?: ComponentChildren; configurationRecovery?: ComponentChildren;
 }) {
   const stop = {
@@ -122,7 +123,7 @@ export function ConversationComposerView({ composerId, textareaRef, t, connectio
   return <>
       {picking && local && hasTarget && corePicker(() => setPicking(false), () => picker.current)}
       {failure && record?.kind !== "plain" && <Notice tone="bad" actions={failure.configuration ? configurationRecovery : undefined}>{[failure.message, sendFailureDetails(t, failure)].filter(Boolean).join("\n")}</Notice>}
-      <Composer id={composerId} textareaRef={textareaRef} label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
+      <Composer id={composerId} textareaRef={textareaRef} focusHistory={focusHistory} label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={composerHint(t)}
         feedback={failure && record?.kind === "plain" ? failure.message : record?.state === "unconfirmed" && record.kind !== "plain" ? t("composer.pending.unconfirmed") : record?.state === "sending" && record.kind !== "plain" && !ownSendAtTail(record) ? t("composer.pending.sending") : undefined}
         feedbackDetail={failure && record?.kind === "plain" ? [failure.message, sendFailureDetails(t, failure, true)].filter(Boolean).join("\n") : undefined}
         feedbackActions={failure?.configuration && record?.kind === "plain" ? configurationRecovery : undefined}
