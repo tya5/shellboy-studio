@@ -8,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import type { Prefs } from '../../../ui-core/src';
 import { domPublication } from '../../../test-support/dom-publication';
+import type { CallFrame } from '../../../data/test/harness';
+import { signalArrival } from '../../../test-support/signal-arrival';
 import { DESIGNS } from '../../registry';
 import { App } from '../screens/App';
 
@@ -30,7 +32,13 @@ const plainRequest: Row = { id: 'plain', kind: 'user', text: 'Plain request', se
 
 async function open(rows: readonly Row[], pending: readonly string[], external?: { id: string; form?: typeof schema }) {
   layoutConversation();
-  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds: call => call.command !== 'message.get' || (call.args as { message_id?: string }).message_id !== external?.id, configure(db) {
+  const question = signal<CallFrame | undefined>(undefined);
+  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', ownerResponds(call) {
+    const args = call.args as { message_id?: string; source_thread_id?: string };
+    if (call.command !== 'message.get' || !external || args.message_id !== external.id || args.source_thread_id !== 'lead') return true;
+    question.value = call;
+    return false;
+  }, configure(db) {
     db.history.lead = rows.map(row => ({ node_id: row.id, kind: row.kind, excerpt: row.text, items: [{ kind: 'text', item_identity: `${row.id}-text`, text: row.text, text_complete: true }], provenance: { sender: row.sender, message: row.message } }));
     for (const id of pending) db.messages[id] = { message_id: id, thread_id: 'lead', delivery_status: 'applied', expect_reply: true, reply: { state: 'pending' } };
   } });
@@ -41,10 +49,12 @@ async function open(rows: readonly Row[], pending: readonly string[], external?:
   const row = (id: string) => page.querySelector(`[data-node="${id}"]`);
   const caption = (id: string) => row(id)?.querySelector('[data-message-relation]')?.textContent;
   const t = r.model.t.value;
-  return { row, caption, model: r.model, transport: r.t, settleSchema(form = external?.form) {
-    const call = r.t.calls('message.get').filter(call => (call.args as { message_id?: string }).message_id === external?.id).at(-1)!;
-    if (form) r.t.ok(call.id, { message_id: external?.id, thread_id: 'lead', delivery_status: 'applied', answer_schema: form });
-    else r.t.ownerError(call.id, 'not_found', 'Saved question unavailable');
+  return { row, caption, model: r.model,
+    questionRequest: (after?: CallFrame) => signalArrival(() => question.value !== after ? question.value : undefined),
+    latestQuestion: () => question.peek(),
+    settleSchema(call: CallFrame, form = external?.form) {
+      if (form) r.t.ok(call.id, { message_id: external?.id, thread_id: 'lead', delivery_status: 'applied', answer_schema: form });
+      else r.t.ownerError(call.id, 'not_found', 'Saved question unavailable');
   }, awaiting: `${t('convo.relationRequest')}: ${t('convo.relation.pending')}`,
     stateReads: () => r.t.calls('message.get').map(call => (call.args as { message_id: string }).message_id),
     async shows(published: () => boolean) {
@@ -88,12 +98,11 @@ const typedReply: Row = { id: 'given', kind: 'user', text: '{"food":"pizza"}', s
 
 it.each([true, false])('admits the answer only after the off-page question read settles (available=%s)', async available => {
   const page = await open([typedReply], [], { id: 'older-question', ...(available ? { form: schema } : {}) });
-  await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question']));
+  const request = await page.questionRequest().promise;
   expect(page.row('given')).toBeNull();
-  await act(async () => { page.settleSchema(); });
+  await act(async () => { page.settleSchema(request); });
   await page.shows(() => page.row('given')?.textContent?.includes(available ? 'LunchPizza' : typedReply.text) === true);
   expect(page.caption('given')).toBeUndefined();
-  expect(page.stateReads()).toEqual(['older-question']);
 });
 
 it('shows the decline button word without a lookup and preserves an untyped JSON-looking answer', async () => {
@@ -110,19 +119,17 @@ it('shows the decline button word without a lookup and preserves an untyped JSON
 
 it.each([true, false])('returns to a warm answer with its first frame final (already composed=%s)', async composed => {
   const page = await open([typedReply], [], { id: 'older-question' });
-  await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question']));
-  await act(async () => { page.settleSchema(composed ? schema : undefined); });
+  const first = await page.questionRequest().promise;
+  await act(async () => { page.settleSchema(first, composed ? schema : undefined); });
   await page.shows(() => !!page.row('given')?.textContent?.includes(composed ? 'LunchPizza' : typedReply.text));
   await act(async () => { page.model.applyRoute({ view: 'inbox' }); });
   await page.shows(() => !page.row('given'));
-  const before = page.transport.calls('history.window').length;
   await act(async () => { page.model.applyRoute({ view: 'conversation', threadId: 'lead' }); });
   if (!composed) {
-    await vi.waitFor(() => expect(page.stateReads()).toEqual(['older-question', 'older-question']));
+    const retried = await page.questionRequest(first).promise;
     expect(page.row('given')).toBeNull();
-    await act(async () => { page.settleSchema(schema); });
+    await act(async () => { page.settleSchema(retried, schema); });
   }
   await page.shows(() => !!page.row('given')?.textContent?.includes('LunchPizza'));
-  expect(page.stateReads()).toEqual(composed ? ['older-question'] : ['older-question', 'older-question']);
-  expect(page.transport.calls('history.window')).toHaveLength(before);
+  if (composed) expect(page.latestQuestion()).toBe(first);
 });

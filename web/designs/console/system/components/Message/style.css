@@ -69,6 +69,6 @@
 .message-markdown[data-fill] .message-image-box{align-content:safe center}
 
 /* A saved form answer uses the message's text column, not a question card. */
-.message-answer{display:grid;gap:var(--space-12);margin:var(--space-2) 0 0;min-width:0;overflow-wrap:anywhere}
+.message-answer{display:grid;gap:var(--space-12)}
 .message-answer dt{font:var(--type-label);color:var(--muted)}
 .message-answer dd{margin:0;white-space:pre-wrap}
