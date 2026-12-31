@@ -72,7 +72,7 @@ fn install_pointer(data_dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(
         dir.join("agent-pointer.md"),
         format!(
-            "Studio guides (apps, layouts, viewers, enrolled answers): shellboy docs list --parent {source}\n"
+            "To make the person a screen or app, or for layouts, viewers, enrolled answers: shellboy docs list --parent {source}\n"
         ),
     )?;
     // One-off cleanup until 1.0 (#578): Studio before #573 wrote this exact file, and nothing
