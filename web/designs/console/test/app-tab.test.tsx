@@ -10,6 +10,7 @@ import { details, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { parseRoute, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
+import { altChord } from "../../../test/native-key-modifiers";
 import { App } from "../screens/App";
 
 it("opens an App by its address as a tab beside its Thread, shows it through a split and Home, and closes it with its tab", async () => {
@@ -64,7 +65,18 @@ it("opens an App by its address as a tab beside its Thread, shows it through a s
     await when(() => panes() === 2 && !!root.querySelector("[data-conversation-composer]"), () => click(item("Open to the right")!));
     expect(shown()).toBe(true);
 
-    await when(() => !shown(), () => f.model.applyRoute({ view: "inbox" }));
+    const pressAlt = (digit: number) => {
+      const e = altChord({ key: String(digit), code: `Digit${digit}`, bubbles: true, cancelable: true });
+      act(() => doc.body.dispatchEvent(e));
+      return e.defaultPrevented;
+    };
+    (doc.activeElement as HTMLElement)?.blur();
+    expect(pressAlt(9)).toBe(false);
+    frame()!.focus();
+    expect(doc.activeElement).toBe(frame());
+    expect(pressAlt(3)).toBe(false);
+    frame()!.blur();
+    await when(() => !shown() && current() === "Inbox", () => { expect(pressAlt(3)).toBe(true); });
     await when(shown, () => f.model.applyRoute(parseRoute("#/apps/board?")));
 
     await when(() => !frame() && !tab("Board"), () => click(root.querySelector<HTMLElement>('button[aria-label="Close Board"]')!));
