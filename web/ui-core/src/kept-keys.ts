@@ -37,7 +37,8 @@ export function parseKeptKeys(source: string) {
       if (duplicate) {
         diagnostics.push({ ...duplicate.ref, reason: "duplicate_row", other: ref });
         diagnostics.push({ ...ref, reason: "duplicate_row", other: duplicate.ref });
-      } else rows.push({ command, scope, keys: field === "bindings" ? keys as string[] : undefined, ref });
+      }
+      rows.push({ command, scope, keys: field === "bindings" ? keys as string[] : undefined, ref });
     }
   }
   const effective = rows.flatMap(row => row.keys ? [{ ...row, keys: row.keys, owner: row.ref as RowRef | CommandId, ref: row.ref as RowRef | undefined }] : []);

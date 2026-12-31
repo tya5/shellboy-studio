@@ -1268,6 +1268,14 @@ async fn open_or_start_with<F: std::future::Future<Output = Result<(), String>>>
     .await
 }
 
+struct LauncherGuard(File);
+
+impl Drop for LauncherGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 async fn open_or_start_inner<F: std::future::Future<Output = Result<(), String>>>(
     dir: &Path,
     data_dir: &Path,
@@ -1291,7 +1299,7 @@ async fn open_or_start_inner<F: std::future::Future<Output = Result<(), String>>
         .map_err(|e| storage_error(&dir.join("launcher.lock"), &e))?;
     let _guard = tokio::task::spawn_blocking(move || {
         guard.lock()?;
-        Ok::<_, std::io::Error>(guard)
+        Ok::<_, std::io::Error>(LauncherGuard(guard))
     })
     .await
     .map_err(|e| Failure::new(Cause::Storage, io(e)))?
@@ -1302,24 +1310,28 @@ async fn open_or_start_inner<F: std::future::Future<Output = Result<(), String>>
         Ok(()) => {
             #[cfg(test)]
             on_probe_locked(&running);
-            let marker = dir.join("running.json");
-            fs::remove_file(&marker)
-                .or_else(|e| {
-                    if e.kind() == std::io::ErrorKind::NotFound {
-                        Ok(())
-                    } else {
-                        Err(e)
-                    }
-                })
-                .map_err(|e| storage_error(&marker, &e))?;
-            let path = dir.join("studio.log");
-            open_log(&path).map_err(|e| storage_error(&path, &e))?;
+            let prepared = (|| {
+                let marker = dir.join("running.json");
+                fs::remove_file(&marker)
+                    .or_else(|e| {
+                        if e.kind() == std::io::ErrorKind::NotFound {
+                            Ok(())
+                        } else {
+                            Err(e)
+                        }
+                    })
+                    .map_err(|e| storage_error(&marker, &e))?;
+                let path = dir.join("studio.log");
+                open_log(&path).map_err(|e| storage_error(&path, &e))?;
+                Ok::<(), Failure>(())
+            })();
             // A fork in another thread can briefly hold a copy of this descriptor.
             // Release the probe lock itself before handing off to the server.
             running
                 .unlock()
                 .map_err(|e| storage_error(&dir.join("running.lock"), &e))?;
             drop(running);
+            prepared?;
             true
         }
         Err(std::fs::TryLockError::WouldBlock) => false,

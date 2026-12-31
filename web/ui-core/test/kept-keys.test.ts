@@ -30,11 +30,13 @@ it("distinguishes malformed, newer and oversized sources", () => {
   expect(parseKeptKeys(" ".repeat(4097))).toMatchObject({ ok: false, reason: "too_large" });
 });
 
-it("identifies both rows when a command and scope are repeated", () => {
-  expect(parseKeptKeys(file([row("view.apps", ["a"]), row("view.apps", ["b"])]))).toEqual({
-    ok: false, reason: "invalid_rows", diagnostics: [
+it("reports the duplicate row's collision with a third command", () => {
+  expect(parseKeptKeys(file([row("view.apps", ["a"]), row("view.apps", ["b"]), row("view.inbox", ["b"])]))).toEqual({
+    ok: false, reason: "invalid_rows", diagnostics: expect.arrayContaining([
       { field: "bindings", index: 0, reason: "duplicate_row", other: { field: "bindings", index: 1 } },
       { field: "bindings", index: 1, reason: "duplicate_row", other: { field: "bindings", index: 0 } },
-    ],
+      { field: "bindings", index: 1, reason: "duplicate_chord", other: { field: "bindings", index: 2 } },
+      { field: "bindings", index: 2, reason: "duplicate_chord", other: { field: "bindings", index: 1 } },
+    ]),
   });
 });

@@ -12,9 +12,10 @@ const validRevision = (v: unknown): v is string => typeof v === "string" && HOME
 
 function choice(value: unknown) {
   if (!object(value)) return;
-  const { kind, revision, record } = value;
+  const { kind, revision, record, reason } = value;
   if (kind === "standard" && revision === "standard") return { kind, revision } as const;
-  if (kind === "broken" && (revision === "unreadable" || validRevision(revision))) return { kind, revision } as const;
+  if (kind === "broken" && (revision === "unreadable" || validRevision(revision)) &&
+    (reason === "too_large" || reason === "version" || reason === "malformed" || reason === "not_a_file")) return { kind, revision, reason } as const;
   if (kind !== "kept" || !validRevision(revision) || !object(record)) return;
   const { version, slug, digest, source } = record;
   if (version !== 1 || typeof slug !== "string" || !HOME_SLUG.test(slug) || !validRevision(digest) || typeof source !== "string" || Object.keys(record).length !== 4) return;
@@ -28,13 +29,14 @@ export function createKeysClient(fetcher: typeof fetch = fetch) {
   const request = (url: string, init: RequestInit) => fetcher(url, { ...init, cache: "no-store", mode: "same-origin", redirect: "error" });
   const json = async (response: Response): Promise<unknown> => JSON.parse(decode(await boundedBody(response, RESPONSE_LIMIT)));
   return {
-    async proposal(slug: string, digest: string, signal?: AbortSignal) {
+    async proposal(slug: string, expected?: string, signal?: AbortSignal) {
       if (!HOME_SLUG.test(slug)) return refused("invalid_slug");
-      if (!validRevision(digest)) return refused("invalid_digest");
+      if (expected !== undefined && !validRevision(expected)) return refused("invalid_digest");
       try {
         const response = await request(`/keys-files/${slug}`, { signal });
         if (!response.ok) return responseRefusal(await json(response), response.status) ?? refused("unavailable");
-        if (response.headers.get("etag") !== `"${digest}"`) {
+        const digest = /^"([a-f0-9]{64})"$/.exec(response.headers.get("etag") ?? "")?.[1];
+        if (!digest || expected !== undefined && digest !== expected) {
           await response.body?.cancel();
           return refused("invalid_digest");
         }
