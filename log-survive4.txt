@@ -1,0 +1,22 @@
+archive {"protocol_version":147,"operation_id":"608fcc1d-b136-45cc-81b6-d9628f3b0149.0:caf31084-618f-48b9-b344-352cd02fd9c5","ok
+seeded 5f767124-1445-4658-99b7-48452a79dcda 25957aa7-b839-4a98-a14a-a2c9849aeebd {"counter":"c07f993b-2660-42cc-bc7e-60c53e8a72c8","board":"b2402534-32f2-4bf0-bc05-f8505c97e565","long":"536b3360-e77b-42b9-833a-e2915ef417d5","errors":"0bb1d917-3572-4f94-ac7d-3b1d5f6c6ddd","faulty":"d1fc6e53-e0c4-4334-9f6d-5e62b604cd93","seats":"cd9b0f0e-8e79-4387-8ebf-754bedeefc51"}
+0 opened and typed {"load":"is53zu","n":27,"text":"前列は車いす席に"} frame [260,80,1180,784] same true iframes 1 pages 1 frameLoads 1 calls 0
+1 open beside {"load":"is53zu","n":79,"text":"前列は車いす席に"} frame [825,80,564,784] same true iframes 1 pages 1 frameLoads 1 calls 7
+shot survive-beside 1440
+2 moved to the other pane {"load":"is53zu","n":136,"text":"前列は車いす席に"} frame [260,80,1180,784] same true iframes 1 pages 1 frameLoads 1 calls 7
+3 split again {"load":"is53zu","n":188,"text":"前列は車いす席に"} frame [825,80,564,784] same true iframes 1 pages 1 frameLoads 1 calls 14
+shot survive-split 1440
+separators [[824,48,1,816]]
+hit ["818:DIV.layout-separator[separator]","820:DIV.layout-separator[separator]","822:DIV.layout-separator[separator]","824:DIV.layout-separator[separator]","826:DIV.layout-separator[separator]","828:DIV.layout-separator[separator]"]
+under the pointer mid-drag ["DIV appframe-slot"]
+drag before {"panes":[[260,48,564,816],[825,48,564,816]],"strips":[[260,48,532,32],[825,48,532,32],[1390,48,50,188]],"slot":[[825,80,564,784]],"frame":[825,80,564,784],"composer":[[285,748,514,59]],"menus":[],"separators":[[254,0,12,864],[824,48,1,816]],"card":null}
+drag after {"panes":[[260,48,684,816],[945,48,444,816]],"strips":[[260,48,652,32],[945,48,412,32],[1390,48,50,188]],"slot":[[945,80,444,784]],"frame":[945,80,444,784],"composer":[[285,748,634,59]],"menus":[],"separators":[[254,0,12,864],[944,48,1,816]],"card":null}
+4 resized {"load":"is53zu","n":205,"text":"前列は車いす席に"} frame [945,80,444,784] same true iframes 1 pages 1 frameLoads 1 calls 14
+shot survive-resized 1440
+5 panel unfolded {"load":"is53zu","n":227,"text":"前列は車いす席に"} frame [260,489,840,376] same true iframes 1 pages 1 frameLoads 1 calls 14
+6 panel folded {"load":"is53zu","n":246,"text":"前列は車いす席に"} frame [945,80,444,784] same true iframes 1 pages 1 frameLoads 1 calls 14
+  Inbox (this data directory has no Home), frame shown: null
+7 another view and back {"load":"is53zu","n":278,"text":"前列は車いす席に"} frame [945,80,444,784] same true iframes 1 pages 1 frameLoads 1 calls 17
+shot survive-back 1440
+CALLS {"thread.get":2,"thread.list":2,"status":2,"history.pending_cohort":3,"message.list":4,"history.window":2,"message.recipients":1,"config.get":1}
+RESULT same page, text kept, counter running, one frame load

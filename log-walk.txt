@@ -1,0 +1,61 @@
+archive {"protocol_version":147,"operation_id":"fba488c7-e2b8-4729-a8b4-90456d66f41f.0:cd7c5aa8-90d0-4212-9d33-14f2d2edbcde","ok
+seeded 4f4d3b7d-9ae6-45ac-8b35-a8a4a1dc684f 824ff62f-446c-4e3c-a005-141c289164e5 {"counter":"3a8eaeee-be11-4dc5-bc1d-e765427f458c","board":"a8954c8b-0929-4569-a583-30baae9ebd9f","long":"cba4545c-d8ee-4e2d-9c69-81b328cf4606","errors":"ec0843af-bcd2-47e0-b513-0718b2483819","faulty":"923af054-4d29-406f-b248-5634d9b05e3a","seats":"18ac920c-337d-4dbf-bc8e-0d948f0e2e86"}
+shot walk 1440
+start リリース表 @conversation-pane-1
+FORWARD from the App tab [
+ "BUTTON.btn リリース表を閉じる tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn 開いている会話の一覧 tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "IFRAME#app-frame-1.appframe  tab=0 in=app-frames | BODY | guards 0,0",
+ "IFRAME#app-frame-1.appframe  tab=0 in=app-frames | INPUT | guards 0,0",
+ "SPAN  tab=-1 in=conversation-pane-1 | null | guards -1,-1",
+ "DIV.layout-separator スレッドパネルの幅を変更 tab=0 in=conversation-inspector | null | guards -1,-1",
+ "BUTTON#panel-tab-work.panel-tab 作業 tab=0 in=panel-tabs panel-tabs-row | null | guards -1,-1",
+ "SECTION#panel-page-work  tab=0 in=panel-pages | null | guards -1,-1"
+]
+LOG [
+ "focusout BUTTON#P0-125-app%3A3a8eaeee-be11-4dc5-bc1d-e765427f458c%3F tab=0 document-tab -> BUTTON tab=0 tooltip-anchor",
+ "focusin BUTTON tab=0 tooltip-anchor",
+ "focusout BUTTON tab=0 tooltip-anchor -> BUTTON tab=0 tooltip-anchor",
+ "focusin BUTTON tab=0 tooltip-anchor",
+ "focusout BUTTON tab=0 tooltip-anchor -> DIV tab=0 conversation-tab-content",
+ "focusin DIV tab=0 conversation-tab-content",
+ "focusout DIV tab=0 conversation-tab-content -> IFRAME#app-frame-1 tab=0 app-frames",
+ "window blur active=IFRAME#app-frame-1 tab=0 app-frames",
+ "focusin IFRAME#app-frame-1 tab=0 app-frames",
+ "window focus",
+ "focusout IFRAME#app-frame-1 tab=0 app-frames -> SPAN tab=0 app-frames",
+ "focusin SPAN tab=0 app-frames",
+ "focusout SPAN tab=-1 app-frames -> SPAN tab=-1 conversation-tab-content",
+ "focusin SPAN tab=-1 conversation-tab-content",
+ "focusout SPAN tab=-1 conversation-tab-content -> DIV tab=0 conversation-inspector",
+ "focusin DIV tab=0 conversation-inspector",
+ "focusout DIV tab=0 conversation-inspector -> BUTTON#panel-tab-work tab=0 panel-tabs panel-tabs-row",
+ "focusin BUTTON#panel-tab-work tab=0 panel-tabs panel-tabs-row",
+ "focusout BUTTON#panel-tab-work tab=0 panel-tabs panel-tabs-row -> SECTION#panel-page-work tab=0 panel-pages",
+ "focusin SECTION#panel-page-work tab=0 panel-pages"
+]
+BACKWARD [
+ "BUTTON#panel-tab-work.panel-tab 作業 tab=0 in=panel-tabs panel-tabs-row | null | guards -1,-1",
+ "DIV.layout-separator スレッドパネルの幅を変更 tab=0 in=conversation-inspector | null | guards -1,-1",
+ "IFRAME#app-frame-1.appframe  tab=0 in=app-frames | BODY | guards 0,0",
+ "IFRAME#app-frame-1.appframe  tab=0 in=app-frames | INPUT | guards 0,0",
+ "SPAN  tab=-1 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn 開いている会話の一覧 tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn リリース表を閉じる tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON#P0-125-app%3A3a8eaeee-be11-4dc5-bc1d-e765427f458c%3F リリース表 tab=0 in=conversation-pane-1 | null | guards -1,-1"
+]
+clicked in the App app:メモ
+FORWARD after a click [
+ "SPAN  tab=-1 in=conversation-pane-1 | null | guards -1,-1",
+ "DIV.layout-separator スレッドパネルの幅を変更 tab=0 in=conversation-inspector | null | guards -1,-1",
+ "BUTTON#panel-tab-work.panel-tab 作業 tab=0 in=panel-tabs panel-tabs-row | null | guards -1,-1",
+ "SECTION#panel-page-work  tab=0 in=panel-pages | null | guards -1,-1",
+ "BUTTON.shell-toggle 右パネルを折りたたむ tab=0 in=shell-toggle-slot | null | guards -1,-1"
+]
+BACKWARD after a click [
+ "SPAN  tab=-1 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn 開いている会話の一覧 tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn リリース表を閉じる tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON#P0-125-app%3A3a8eaeee-be11-4dc5-bc1d-e765427f458c%3F リリース表 tab=0 in=conversation-pane-1 | null | guards -1,-1",
+ "BUTTON.btn 送信 tab=0 in=conversation-pane-0 | null | guards -1,-1"
+]
