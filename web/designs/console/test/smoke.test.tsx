@@ -3447,6 +3447,68 @@ it("joins named changes only from a first page of the current owner, keeping the
   } finally { model.dispose(); }
 });
 
+it.each([false, true])("keeps the shown Inbox question through a switch (new reply first: %s)", async newestFirst => {
+  const pending = fixturePendingAdapter([
+    { id: "body-a", threadId: "lead", question: "Question A", askedAt: "2026-01-01T00:00:00Z" },
+    { id: "body-b", threadId: "lead", question: "Question B", askedAt: "2026-01-01T00:00:00Z" },
+  ]);
+  const { model, t, data } = await fixtureModel({ route: "inbox", pending, ownerResponds: call => call.command !== "history.read" });
+  try {
+    const reading = (id: string) => t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+    const first = reading("body-a");
+    const page = draw(model);
+    const card = () => page.querySelector(".qdetail .q")!;
+    const input = card().querySelector("textarea")!;
+    input.focus();
+    act(() => { input.value = "A draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const pick = (word: string) => [...page.querySelectorAll<HTMLButtonElement>("button")].find(button => !card().contains(button) && button.textContent?.includes(word))!.click();
+    const second = reading("body-b");
+    act(() => pick("Question B"));
+    expect(card().textContent).toContain("Question A");
+    expect(card().querySelector("textarea")?.value).toBe("A draft");
+    const old = await first;
+    const current = await second;
+    const late = () => t.okRaw(old.id, { node_id: "body-a", kind: "user", text: "Question A\n\nLate old body" });
+    if (!newestFirst) act(late);
+    const published = domPublication(page, () => card()?.querySelector("a[href='https://example.test/plan']")?.textContent === "plan");
+    try {
+      await act(async () => { t.okRaw(current.id, { node_id: "body-b", kind: "user", text: "Question B\n\nRead the [plan](https://example.test/plan)." }); });
+      await published.promise;
+    } finally { published.dispose(); }
+    if (newestFirst) act(late);
+    expect(card().textContent).not.toContain("Late old body");
+    expect(card().querySelector(".question-card-text p")?.textContent).toBe("Question B");
+  } finally { model.dispose(); data.stop(); }
+});
+
+it("keeps the draft and focus when a question body arrives, and answers after a refused body read", async () => {
+  const pending = fixturePendingAdapter([{ id: "body-only", threadId: "lead", question: "Short question", askedAt: "2026-01-01T00:00:00Z" }]);
+  const { model, t, data } = await fixtureModel({ route: "inbox", pending, ownerResponds: call => call.command !== "history.read" });
+  const request = () => t.request("history.read", call => (call.args as { node_id?: string }).node_id === "body-only");
+  try {
+    const first = request();
+    const page = draw(model);
+    const card = page.querySelector(".qdetail .q")!;
+    const input = card.querySelector("textarea")!;
+    input.focus();
+    act(() => { input.value = "My draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const failed = domPublication(card, () => !!card.textContent?.includes(model.t.value("work.textUnavailable")));
+    try { await act(async () => { t.ownerError((await first).id, "busy"); }); await failed.promise; } finally { failed.dispose(); }
+    const answer = [...card.querySelectorAll("button")].find(button => button.textContent === model.t.value("inbox.answerResume"))!;
+    act(() => answer.click());
+    expect(pending.answers).toEqual([["body-only", "My draft"]]);
+    const retry = request();
+    act(() => [...card.querySelectorAll("button")].find(button => button.textContent === model.t.value("action.retry"))!.click());
+    const arrived = domPublication(card, () => !!card.querySelector(".question-card-text a"));
+    try {
+      await act(async () => { t.okRaw((await retry).id, { node_id: "body-only", kind: "user", text: "Short question\n\nRead the [plan](https://example.test/plan)." }); });
+      await arrived.promise;
+    } finally { arrived.dispose(); }
+    expect(card.querySelector("textarea")?.value).toBe("My draft");
+    expect(document.activeElement).toBe(input);
+  } finally { model.dispose(); data.stop(); }
+});
+
 it("publishes exact named requests to the mounted Inbox and Decisions without reading the named page again", async () => {
   const recipient = { kind: "name", name: "human" } as const;
   const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
