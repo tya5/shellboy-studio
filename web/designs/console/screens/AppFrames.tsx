@@ -51,7 +51,8 @@ export function AppFrames({ context }: { context: DesignContext }) {
       const pane = model.conversationProjection.peek()?.panes.find(rect => rect.selected.selected === key);
       if (pane) model.conversationTabAct({ kind: "focus", pane: pane.selected.key });
     };
-    const back = (event: FocusEvent) => { if (!(event.target as Element).closest(".app-frames")) leaving(-1); };
+    // The slot's own focusin comes after it has passed the focus to its frame: only a focus that stays leaves the App.
+    const back = (event: FocusEvent) => { if (document.activeElement === event.target && !(event.target as Element).closest(".app-frames")) leaving(-1); };
     addEventListener("blur", entered);
     document.addEventListener("focusin", back);
     return () => { removeEventListener("blur", entered); document.removeEventListener("focusin", back); };
