@@ -189,9 +189,9 @@ export function Message({ answer, bot, who, at, text, copyLabel, copiedLabel, co
           {at ? <small class="mono">{at}</small> : null}
         </div>
         {answer === undefined ? <Markdown text={text} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} live={live} offerAction={offerAction} />
-          : typeof answer === "string" ? <div class="message-markdown"><p>{answer}</p></div> : <dl class="message-answer">{answer.map(field => <div key={field.key}>
+          : typeof answer === "string" ? <div class="message-markdown"><p>{answer}</p></div> : <div class="message-markdown"><dl class="message-answer">{answer.map(field => <div key={field.key}>
             <dt>{field.label}</dt>{field.values.map(value => <dd key={value}>{value}</dd>)}
-          </div>)}</dl>}
+          </div>)}</dl></div>}
         {notice ? <div class="message-notice">{notice}</div> : null}
         {children}
         {(copyMessage && text) || actions ? <div class="msg-acts">
