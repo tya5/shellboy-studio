@@ -58,13 +58,17 @@ beforeEach(() => {
   transport = new FakeTransport();
   respondAsOwner(transport, db);
   vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
-  // The page's reads as its own owner awaits them: once one of them is handled, its answer has had its effect.
-  vi.doMock("../../../app/home-client", async original => {
-    const { createHomeClient } = await original<typeof import("../../../app/home-client")>();
-    return { createHomeClient: () => {
-      const client = createHomeClient();
-      return { ...client, read: (directory: string) => { const read = client.read(directory); reads.push(read.then(() => {})); return read; } };
-    } };
+  // Each read of the page's Home owner, ended once the owner has published what it made of its answer.
+  vi.doMock("../../../ui-core/src/home-selection", async original => {
+    const { HomeSelection } = await original<typeof import("../../../ui-core/src/home-selection")>();
+    class Watched extends HomeSelection {}
+    const owned = HomeSelection.prototype as unknown as { readChoice(...args: unknown[]): Promise<unknown> };
+    Object.defineProperty(Watched.prototype, "readChoice", { value(this: unknown, ...args: unknown[]) {
+      const read = owned.readChoice.apply(this, args);
+      reads.push(read);
+      return read;
+    } });
+    return { HomeSelection: Watched };
   });
   choices = [];
   reads = [];
@@ -89,7 +93,7 @@ afterEach(() => {
   transport.stop();
   document.body.replaceChildren();
   vi.doUnmock("../../../data/src/transport");
-  vi.doUnmock("../../../app/home-client");
+  vi.doUnmock("../../../ui-core/src/home-selection");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();

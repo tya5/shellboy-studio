@@ -82,6 +82,6 @@ to choose the default (#557). Neither edits a layout or resets a theme.
 
 A start-aligned `ActionRow` hangs its first Text action by its inline padding and border, including inside a reason wrapper. The caption stays on the row edge and the target, hover and focus keep their size. Filled, outlined and Retry first actions and end-aligned Section actions keep their existing position (#636).
 
-Use `ActionRow align="end"` for end-aligned actions and their captions. `feedback` is a settled result announced in the caption and described by the button; unlike `reason`, it leaves the action pressable.
+Use `ActionRow align="end"` for end-aligned actions and their captions. An end-aligned caption balances its lines, so a short last line never stands alone under the row. `feedback` is a settled result announced in the caption and described by the button; unlike `reason`, it leaves the action pressable.
 
 End-aligned action slots set `--action-row-first-text-offset` to zero on their ActionRow; the row does not need to know which component owns the slot.

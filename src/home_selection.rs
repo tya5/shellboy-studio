@@ -6,7 +6,7 @@ use crate::{
     },
     local_browser::{AdmissionRefusal, RequestKind, admit_checked},
     owner::Owner,
-    server::AppState,
+    server::{AppState, authorized},
     studio_files::{self, Directory, Kind, revision, slug},
 };
 use axum::{
@@ -140,12 +140,17 @@ pub(crate) async fn get<O: Owner>(
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
-    let permit = match studio_files::authorized_permit(&state, &headers, None)
-        .and_then(|permit| admit_directory(&state.config.data_dir, &uri).map(|()| permit))
-    {
-        Ok(permit) => permit,
-        Err(error) => return refused(error),
+    // Sign-in, then the directory, then capacity: as for a write.
+    let admitted = if authorized(&state, &headers) {
+        admit_directory(&state.config.data_dir, &uri)
+    } else {
+        Err(Refusal::Unauthorized)
     };
+    let permit =
+        match admitted.and_then(|()| studio_files::authorized_permit(&state, &headers, None)) {
+            Ok(permit) => permit,
+            Err(error) => return refused(error),
+        };
     let data = state.config.data_dir.clone();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
