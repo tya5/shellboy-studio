@@ -3110,10 +3110,14 @@ describe("Setup", () => {
   const click = (el: Element | null | undefined) => act(() => void (el as HTMLElement).click());
   const button = (el: Element, label: string) => [...el.querySelectorAll("button, a.btn, a.nav-link")].find((b) => b.textContent?.trim() === label) as HTMLElement | undefined;
 
-  it.each(["empty", "refused", "failed list", "existing", "filtered", "left", "returned", "sidebar"] as const)("continues from first setup with %s", async scenario => {
+  it.each(["empty", "refused", "failed list", "existing", "filtered", "left", "returned", "sidebar", "pins held", "held list refresh"] as const)("continues from first setup with %s", async scenario => {
+    const band = (which: "all" | "archive" | "pins") => (call: { args?: unknown }) => {
+      const args = call.args as { order?: string; archived?: string; tags?: string[]; parent?: string; thread_ids?: string[] };
+      return args.order === "created" && !args.parent && !args.thread_ids && (which === "pins" ? !!args.tags?.includes("pin") : !args.tags?.length && (which === "archive" ? args.archived === "only" : !args.archived));
+    };
     const { model, t, db, data } = await fixtureModel({
-      route: scenario === "sidebar" ? "conversation" : "setup", lang: "ja", capabilities: ["config.edit", "connection.setup", "history.window"],
-      ownerResponds: call => call.command !== "thread.create",
+      route: scenario === "sidebar" ? "conversation" : "setup", lang: "ja", capabilities: ["config.edit", "connection.setup", "history.window", ...(scenario === "pins held" ? ["thread.tags"] : [])],
+      ownerResponds: call => call.command !== "thread.create" && !(scenario === "pins held" && call.command === "thread.list" && (["all", "archive", "pins"] as const).some(name => band(name)(call))),
       configureData: data => { if (scenario === "filtered") data.setListFilter({ cwd: "/no-match" }); },
       configure(d) {
         d.threads = (scenario === "existing" || scenario === "filtered") ? { lead: summary("lead", { title: "Unsent" }) } : {};
@@ -3151,11 +3155,40 @@ describe("Setup", () => {
         click(radio());
         await wait(() => button(el, tr("setup.save.run"))?.getAttribute("aria-disabled") === null);
 
+        if (scenario === "pins held") {
+          const named = (name: Parameters<typeof band>[0]) => t.calls("thread.list").find(band(name)) ?? t.request("thread.list", band(name));
+          t.ok((await named("all")).id, { items: [] });
+          t.ok((await named("archive")).id, { items: [] });
+          await named("pins"); // The saved action must not wait for this reply.
+        }
+        let releaseArchive: (() => void) | undefined;
+        if (scenario === "held list refresh") {
+          const empty = () => visibleText(el).includes(tr("threads.empty"));
+          await wait(empty);
+          const all = t.request("thread.list", band("all"));
+          const archive = t.request("thread.list", band("archive"));
+          const arrived = summary("arrived", { title: "Already on this Core" });
+          db.threads.arrived = arrived;
+          t.push({ t: "changed", thread_ids: ["arrived"], list: true, config_changed: false });
+          const held = await archive;
+          releaseArchive = () => t.ok(held.id, { items: [] });
+          t.ok((await all).id, { items: [arrived] });
+          expect(empty()).toBe(true);
+        }
         click(button(el, tr("setup.save.run")));
         await wait(() => !!(create() || button(el, tr("setup.done"))));
-        if (scenario === "existing" || scenario === "failed list" || scenario === "filtered") {
+        if (scenario === "pins held") {
+          expect(create()).toBeDefined();
+          return;
+        }
+        if (scenario === "existing" || scenario === "failed list" || scenario === "filtered" || scenario === "held list refresh") {
           const link = button(el, tr("setup.done"));
           expect(link?.getAttribute("href")).toBe("#/conversation");
+          if (releaseArchive) {
+            expect(visibleText(el)).not.toContain("Already on this Core");
+            releaseArchive();
+            await wait(() => visibleText(el).includes("Already on this Core"));
+          }
           expect(create()).toBeUndefined();
           if (scenario === "existing") {
             click(link);

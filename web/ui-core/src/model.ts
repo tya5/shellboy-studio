@@ -33,7 +33,7 @@ import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
 import type { UnreadPreferences } from "./prefs";
-import { canCreateFirstThread, firstSidebarThread, threadAncestry } from "./sidebar";
+import { firstSidebarThread, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendAtTail } from "./own-send-presentation";
@@ -1994,8 +1994,6 @@ export class AppModel {
     claim?.settle(this.failure("thread.archive", result));
     return result;
   }
-
-  canCreateFirstThread(): boolean { return canCreateFirstThread(this.source); }
 
   async createThread(): Promise<void> {
     const visit = this.selection.peek().visit;

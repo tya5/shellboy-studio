@@ -80,13 +80,6 @@ export function firstSidebarThread(data: Pick<ShellboyData, "listMembership" | "
   return first(bands.archive) ?? null;
 }
 
-export function canCreateFirstThread(data: Parameters<typeof firstSidebarThread>[0]): boolean {
-  return data.pinSetAccepted.peek() && !data.pinnedError.peek() && [data.listMembership.peek(), data.archiveMembership.peek()].every(cut => {
-    const f = cut.filter;
-    return cut.emptyAllowed && f && !f.query && !f.cwd && !f.tags?.length && !f.awaiting && !f.archived && !f.enrolledRoots;
-  });
-}
-
 /** A Thread's row and its ancestors, as far as `rowOf` knows them, nearest first. */
 export function threadAncestry<R extends Pick<ThreadSummary, "thread_id" | "parent_thread_id">>(id: string | undefined, rowOf: (id: string) => R | undefined): readonly R[] {
   const chain: R[] = [];
