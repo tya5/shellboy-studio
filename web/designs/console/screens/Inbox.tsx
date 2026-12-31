@@ -1,4 +1,5 @@
 import { QuestionBody, useQuestionBody } from "./question-body";
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { EnrolledRoute } from "../../../ui-core/src/route";
 import { countFact } from "../system/components/StableValue";
@@ -157,7 +158,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   const page = answers.state.value, permission = answers.permission.value;
   const mark = source.owners.state.value ?? (permission === "sign_in_needed" ? "sign_in_needed" : open && page?.unavailable ? "unavailable" : undefined);
   const blockedBy = mark ? markId : undefined;
-  const titleOf = (id: string) => permission ? undefined : source.owners.listedQuestionTitle(endpoint, id);
+  const titleOf = (id: string) => permission ? undefined : source.owners.listedQuestionTitle(endpoint, id, t);
   const picked = open && !permission ? answers.current.value : undefined;
   const count = answers.count.value;
   const reason = !answers.running.value && !blockedBy && answers.tooLong.value ? t("inbox.answerTooLong") : undefined;
@@ -231,95 +232,4 @@ export function InboxView({ model, view, onIntent, enrolled, locale }: { model?:
   const failed = action?.failure && !action.waiting ? action.failure : undefined;
   const field = failed && answerErrorPointer(failed.error);
   const failure = failed && { message: field ? refusalWords(t, failed.action === "withdraw" ? "message.cancel" : "message.reply", failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
-  const threadTitle = (id: string | null | undefined, sender?: string) => id ? rows.get(id)?.summary.title : sender || t("inbox.unknownSender");
-  const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} onClick={row.pick} />;
-  const renderRow = (p: typeof visible[number]) => {
-    const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
-    const title = threadTitle(p.sender && p.sender.kind !== "model" ? undefined : p.sender?.thread_id ?? p.threadId, p.sender?.label) || t("inbox.titleUnavailable");
-    const pendingCount = countFact(row?.awaiting);
-    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => { peer?.clearSelection(); onIntent({ type: "pick", id: p.id }); } });
-  };
-  const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
-  const showHumanSection = !humanEmpty || readFailed(pending.error);
-  // This message speaks for the entire Inbox, not for one owner group.
-  const showEmpty = !peer && !view.target && !localQuestion && allEmpty;
-  const retryState = (busy: boolean | undefined, label: string): ControlState => !pending.connected
-    ? { kind: "unavailable", by: CONNECTION_STATUS_ID } : busy ? { kind: "running", words: label } : READY;
-  const failureMessage = (subject: string, loaded?: boolean) => t(loaded ? "section.namedStale" : "section.namedFailure", { subject });
-  return (
-    <div class="inbox">
-      <PageHeader title={t("view.inbox")} />
-      <div class="qlist">
-        {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
-        {!directory.loaded && directory.loading && !readFailed(directory.error) ? <LoadingRows rows={1} label={t("inbox.loadingRecipients")} /> : null}
-        {readFailed(directory.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(directory.loading || directory.refreshing, t("inbox.loadingRecipients"))} onClick={() => onIntent({ type: "retryRecipients" })}>{t("action.retry")}</Button>}>
-          {failureMessage(t("inbox.readRecipients"), directory.loaded)}</Notice> : null}
-        {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")} aria-busy={reading || undefined}>
-          <ListDivider flush locale={locale} label={t("inbox.recipientYou")} count={countFact(pending.count)} />
-          {readFailed(pending.error) ? <Notice tone="bad" actions={pending.canRetry ? <Button variant="retry"
-            state={retryState(pending.loading || pending.moreBlocked === "busy", t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHuman" })}>{t("action.retry")}</Button> : undefined}>
-            <span id={failureId}>{!pending.loaded && pending.error ? refusalWords(t, "read", pending.error) : failureMessage(t("inbox.readQuestions"), pending.loaded)}</span>
-          </Notice> : null}
-          {visible.filter(p => p.recipient === "human").map(renderRow)}
-          {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
-
-          {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
-        </div> : null}
-        {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
-          <ListDivider flush locale={locale} label={row.name} count={countFact(row.pending)} />
-          {!state?.loaded && state?.loading && !state.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
-          {state && readFailed(state.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(state.loading || state.refreshing, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryGroup", name: row.name })}>{t("action.retry")}</Button>}>
-            {failureMessage(t("inbox.readQuestions"), state.loaded)}</Notice> : null}
-          {items.map(renderRow)}
-          {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
-        </div>) : null}
-        {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
-        {peer && <ThreadGroup label={peer.label} locale={locale} verbatim count={peer.count} countLoading={peer.loading}
-          lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
-          ownerState={peer.ownerState} refresh={peer.refresh} fold={{ open: peer.open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: peer.fold }}>
-          {peer.open && <div class="stack">
-            {peer.permission === "read_only" ? <Notice icon="status.readOnly" title={t("owners.readOnly")} /> : null}
-            {peer.loading ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
-            {peer.empty ? <p role="status">{t("inbox.emptyTitle")}</p> : null}
-            {peer.rows.map(row => questionRow({ ...row, current: enrolledDetail?.message_id === row.id,
-              pick: () => { row.pick(); if (view.target || local.targetStatus) onIntent({ type: "clearTarget" }); } }))}
-            {peer.more && <MoreButton block={peer.more.block} more={peer.more.busy} busyReason={t("inbox.loadingQuestions")} unavailableBy={peer.markId} failureId={peer.markId} onClick={peer.more.run}>{t("inbox.more")}</MoreButton>}
-          </div>}
-        </ThreadGroup>}
-      </div>
-      <div class="qdetail">
-        {detail.kind === "targetStatus" ? <p role="status" class="caption muted">{t(({
-          loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
-        } as const)[detail.status])}</p> : null}
-        {peer && enrolledDetail ? <QuestionCard key={peer.detailKey} id={`enrolled-${enrolledDetail.message_id}`}
-          heading={<RequestParties t={t} from={{ kind: "thread", id: enrolledDetail.thread_id, title: peer.title, destination: { route: { view: "enrolled", endpoint: peer.endpoint, threadId: enrolledDetail.thread_id }, open: peer.openConversation } }} to={{ kind: "name", name: "human" }} />}
-          label={t("inbox.waitingLabel")} waitingWord={statusLabel(t, "awaiting")} question={enrolledDetail.excerpt}
-          answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")} readOnlyNote={enrolledDetail.text_answer ? undefined : peer.readOnlyNote}
-          draft={{ value: peer.draft ? { text: peer.draft } : undefined, edit: peer.edit, refused: t("inbox.draftCapacity") }}
-          error={peer.failure} state={peer.state} reason={peer.reason} emptyReason={t("inbox.answerEmpty")} onAnswer={peer.send} /> : current ? (
-          <QuestionCard
-            key={current.id}
-            id={current.id}
-            heading={<RequestParties t={t} from={current.threadId && (!current.sender || current.sender.kind === "model") ? { kind: "thread", id: current.sender?.thread_id ?? current.threadId, title: threadTitle(current.sender?.thread_id ?? current.threadId) } : { kind: "name", name: current.sender?.label || t("inbox.unknownSender") }} to={{ kind: "name", name: current.recipient }} />}
-            label={readOnly ? undefined : t("inbox.waitingLabel")}
-            waitingWord={readOnly ? undefined : statusLabel(t, "awaiting")}
-            readOnlyNote={readOnly ? t("inbox.answeredOutside") : undefined}
-            question={model ? <QuestionBody model={model} excerpt={current.question} id={current.id} threadId={current.threadId} read={request} active={!holding} /> : current.question}
-            typed={current.answerSchema ? { schema: current.answerSchema, t, field: failure?.field } : undefined}
-            answerLabel={t("inbox.answer")}
-            submitLabel={t("inbox.answerResume")}
-            error={failure?.message}
-            draft={view.editDraft && !readOnly ? { value: view.drafts.get(current.id), edit: next => view.editDraft!(current.id, next), refused: t("inbox.draftCapacity") } : undefined}
-            state={cardState} emptyReason={t("inbox.answerEmpty")} aria-busy={handoff?.reading}
-            onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
-            extra={!readOnly && view.canCancel ? <Button variant="ghost" state={cardState} reasonSlot onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
-          />
-        ) : null}
-        {handoff?.error ? <Notice tone="bad" actions={view.canRetryHandoff ? <Button variant="retry"
-          state={retryState(handoff.reading, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryHandoff" })}>{t("action.retry")}</Button> : undefined}>
-          <span id={handoffFailureId}>{failureMessage(t("inbox.readQuestions"), true)}</span>
-        </Notice> : null}
-      </div>
-    </div>
-  );
-}
+  const threadTitle = (id: string | null | undefined, sender?: string) => id ? displayThreadTitle(t, rows.get(id)?.summary) : sender || t("inbox.unknownSender");

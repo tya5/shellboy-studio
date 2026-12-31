@@ -1007,8 +1007,8 @@ export class ShellboyData {
     return untracked(() => this.listAdmitsThread(thread));
   }
 
-  listedThreadTitle(id: string): string | undefined {
-    return this.listAdmitsThread(this.threadContext(id)) ? this.threadRows.value.get(id)?.title : undefined;
+  listedThreadTitleRow(id: string): ThreadSummary | undefined {
+    return this.listAdmitsThread(this.threadContext(id)) ? this.threadRows.value.get(id) : undefined;
   }
 
   private listAdmitsThread(thread: ThreadContext): boolean {

@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { countFact, type CountFact } from "../system/components/StableValue";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "../layout/owner-thread-selection";
@@ -113,7 +114,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
     }
     slots.onSelect?.(event);
   }} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
-    href={command ? undefined : formatRoute({ view: "conversation", threadId: id })} title={live.title}
+    href={command ? undefined : formatRoute({ view: "conversation", threadId: id })} title={displayThreadTitle(t, live) ?? id}
     status={status?.mark} statusLabel={status ? t(status.word) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(awaiting)}
     lang={lang}

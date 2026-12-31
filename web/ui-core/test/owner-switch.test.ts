@@ -1,3 +1,4 @@
+import { translator } from "../src/i18n";
 import { formatRoute, parseRoute, routeEntryState, type Route } from "../src/route";
 import type { ThreadContext } from "../../data/src";
 import { signal } from "@preact/signals-core";
@@ -195,7 +196,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     expect(target.open({ owner, threadId: "later-duty" }, true)).toBe(false);
     expect(target.route.peek().view).toBe("inbox");
     expect(target.open(data.threadContext("later-duty"), true)).toBe(true);
-    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("later-duty");
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute, translator("en")).title).toBe("later-duty");
     await exact.promise;
     expect(resumedOld).toBe(false);
     second.close();
@@ -233,10 +234,10 @@ test("the title comes from an accepted owner row, preferring the ordinary list",
     await awaiting.promise;
     expect(target.open(data.threadContext("shared"), true)).toBe(true);
     await ordinary.promise;
-    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("Renamed ordinary title");
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute, translator("en")).title).toBe("Renamed ordinary title");
     handle.close();
     target.open(model.session.peek()!.data.threadContext("shared"));
-    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute).title).toBe("Renamed ordinary title");
+    expect(model.conversationHeading(target.route.peek() as import("../src/route").EnrolledRoute, translator("en")).title).toBe("Renamed ordinary title");
   } finally {
     awaiting.dispose(); ordinary.dispose(); handle.close(); listed.close(); target.stop(); data.retireReadOwner();
   }
@@ -429,7 +430,7 @@ test("a restored history entry opens an unlisted Thread directly, but never with
     target.route.value = parseRoute(hash, routeEntryState(saved));
     expect(await signalArrival(() => model.session.value?.historyView.value.items[0]?.excerpt).promise).toBe("Saved remote text for unlisted");
     expect(reads).toBe(1);
-    expect(model.conversationHeading(saved).title).toBeUndefined();
+    expect(model.conversationHeading(saved, translator("en")).title).toBeUndefined();
   } finally { target.stop(); model.follow(null); }
 });
 
@@ -450,22 +451,22 @@ test("the enrolled title follows the existing same-owner list cut without a titl
   const enrolled = model.remote.peek()!;
   model.enableAwaiting(enrolled);
   const { data } = model.session.peek()!;
-  expect(model.listedQuestionTitle(owner.endpoint, "first")).toBeUndefined();
+  expect(model.listedQuestionTitle(owner.endpoint, "first", translator("en"))).toBeUndefined();
   expect(reads).toBe(0);
-  const appeared = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first"));
+  const appeared = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first", translator("en")));
   const demand = data.trackThreadList();
   try {
     expect(await appeared.promise).toBe("first");
-    expect(model.listedQuestionTitle("https://other.example", "first")).toBeUndefined();
+    expect(model.listedQuestionTitle("https://other.example", "first", translator("en"))).toBeUndefined();
     expect(reads).toBe(1);
     result = page("different");
-    const withdrawn = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first") === undefined ? true : undefined);
+    const withdrawn = signalArrival(() => model.listedQuestionTitle(owner.endpoint, "first", translator("en")) === undefined ? true : undefined);
     try {
       const change = watchReady(owner.endpoint, "next");
       (await poll)({ ...change, page: { ...change.page, thread_ids: ["first"] } });
       await withdrawn.promise;
       expect(reads).toBe(2);
-      expect(model.listedQuestionTitle(owner.endpoint, "first")).toBeUndefined();
+      expect(model.listedQuestionTitle(owner.endpoint, "first", translator("en"))).toBeUndefined();
     } finally { withdrawn.dispose(); }
   } finally { appeared.dispose(); demand.close(); data.retireReadOwner(); }
 });

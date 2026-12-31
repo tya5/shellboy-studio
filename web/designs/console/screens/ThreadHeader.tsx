@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { conversationMergeEntry } from "./conversation-arrangement-menu";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import type { SavedSettingsAction } from "../../../data/src";
@@ -31,7 +32,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const selected = model.selectedRow.value;
   const row = selected?.summary;
   const id = row?.thread_id;
-  const title = row?.title ?? "";
+  const title = displayThreadTitle(t, row) ?? "";
   const cwd = row?.cwd;
   // The selected Thread keys this header. Keep only its rendered text, never a row or action target.
   const shown = useRef<{ title: string; folder?: string }>();
@@ -71,7 +72,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
     ...(settingsEntry ? [settingsEntry] : []),
     ...(row && trimInstance ? [{ key: "trim", modalHandoff: true, icon: "analytics.compaction" as const, label: t("thread.trim"),
       onSelect: (opener: HTMLElement | null) => setTrim({ threadId: row.thread_id, instance: trimInstance, scope: actions.scope.key, opener }) }] : []),
-    ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, target.title, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
+    ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, displayThreadTitle(t, target) ?? target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [])];
   return <>
     <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries} phone={phone}
@@ -159,7 +160,7 @@ export function EnrolledConversationHeader({ route, owners, t, phone, settings, 
   listFailure: string | undefined; route: import("../../../ui-core/src/route").EnrolledRoute; owners?: import("../../../ui-core/src/owner-switch").OwnerSwitch; t: AppModel["t"]["value"]; phone: boolean; settings: boolean;
   onSettings(): void; onList(): void; listButtonRef: Ref<HTMLButtonElement>;
 }) {
-  const { title, category: status } = owners?.conversationHeading(route) ?? {};
+  const { title, category: status } = owners?.conversationHeading(route, t) ?? {};
   const ownerState = ownerStateView(owners ? owners.conversationState(route) : "unavailable", t);
   return <ConversationHeader label={t("thread.rowMenu")} title={<b>{title}</b>} entries={[]}
     status={ownerState ? <OwnerStateMark state={ownerState} /> : status ? <StatusMark status={status.mark} label={t(status.word)} word={!phone} /> : undefined}

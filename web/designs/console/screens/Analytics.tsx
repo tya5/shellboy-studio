@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
@@ -209,7 +210,7 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
   const found = rows.find(row => row.key === selected);
   // The rows on screen are read by ID; they are held while the ranking is complete (Studio issues 587, 612).
   const shown = useThreadRows(model.data, [...new Set([...rows.slice(0, limit), ...(found ? [found] : [])].map(row => row.key))], complete && !details);
-  const nameOf = (key: string) => shown.get(key)?.summary.title || key;
+  const nameOf = (key: string) => displayThreadTitle(t, shown.get(key)?.summary) || key;
   const detail = found && { ...found, title: nameOf(found.key) };
   useLayoutEffect(() => {
     if (selected) detailBack.current?.focus();
@@ -276,7 +277,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const rows = [...walk.groups.values()].map(g => ({ g, effective: groupEffective(g, weights) }))
     .sort((a, b) => (b.effective.value ?? -1) - (a.effective.value ?? -1)).slice(0, limit);
   const shown = useThreadRows(model.data, [...new Set([...rows.map(row => row.g.key), ...(selected ? [selected] : [])])]);
-  const nameOf = (key: string) => shown.get(key)?.summary.title ?? key.slice(0, 8);
+  const nameOf = (key: string) => displayThreadTitle(t, shown.get(key)?.summary) ?? key.slice(0, 8);
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
   const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
@@ -317,7 +318,7 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const t = model.t.value;
   const c = model.insights.compaction.value;
   const shown = useThreadRows(model.data, c.threadId ? [c.threadId] : []);
-  const name = c.threadId ? (shown.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
+  const name = c.threadId ? (displayThreadTitle(t, shown.get(c.threadId)?.summary) ?? c.threadId.slice(0, 8)) : "";
   const state = compactionState(c);
   return <>
     {c.error && <Notice tone="bad">{refusalWords(t, "read", c.error)}</Notice>}

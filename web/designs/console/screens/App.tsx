@@ -1,4 +1,5 @@
 import { HomeRecovery, KeptHome } from "./HomeSelection";
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { hasMultiplePanes } from "../../../ui-core/src/arrangement";
 import { layoutRefusalWords } from "../../../ui-core/src/layout-words";
 import { conversationArrangementMenu } from "./conversation-arrangement-menu";
@@ -331,7 +332,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const conn = model.connection.value;
   const desktop = model.data.desktop.value;
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
-  const title = route.view === "conversation" ? model.selectedTitle.value : route.view === "enrolled" ? context.owners?.conversationHeading(route).title ?? t("view.conversation") : t(`view.${route.view}`);
+  const title = route.view === "conversation" ? model.selectedTitle.value : route.view === "enrolled" ? context.owners?.conversationHeading(route, t).title ?? t("view.conversation") : t(`view.${route.view}`);
 
   // The App connection owner, including the one Quit state both Quit buttons share (#528).
   const connection = useSignal<AppConnectionState>({ wasConnected: false });
@@ -430,7 +431,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
     selection: threadSelection, unread: row => model.sidebarUnread(row),
     menu: (live, occurrence, unread) => [...(!sidebar.narrow && model.route.value.view === "conversation"
       ? conversationArrangementMenu(model, live.thread_id, run => actions.scope.admit(run)) : []), { key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
-      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: target.title, rowKey: occurrence, opener }; }, actions, { listFeedback: actions.deleteOutcome, ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener, "list") } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener, "list") } : {}) })],
+      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, title: displayThreadTitle(t, target) ?? target.thread_id, rowKey: occurrence, opener }; }, actions, { listFeedback: actions.deleteOutcome, ...(canTag ? { onEditTags: opener => editThreadTags(live.thread_id, opener, "list") } : {}), ...(data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(live.thread_id, live.title, live.parent_thread_id, opener, "list") } : {}) })],
     tree: { scope: data, instance, requestPage: ({ parent, archiveMode }, action) => data.loadMoreParentChildren(data.threadContext(parent), archiveMode, action),
       fold: (occurrence, open) => setFold("sidebarOpenParents", occurrence, open) },
     focus: { pane: setSidebarPane, remember: rememberSidebarPosition, last: lastSidebarFocus, list: sidebarListRef },

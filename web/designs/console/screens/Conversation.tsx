@@ -1,6 +1,7 @@
 import { QuestionBody, useQuestionBody } from "./question-body";
 import { ConversationHomeTrial } from "./ConversationHomeTrial";
 import type { HomeOffer } from "../../../ui-core/src/home-choice";
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
@@ -288,7 +289,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
-    const title = bundle.replyRecoveryThreadId === undefined ? undefined : model.senderTitles.values.value.get(bundle.replyRecoveryThreadId)?.title;
+    const title = bundle.replyRecoveryThreadId === undefined ? undefined : model.senderTitles.display(bundle.replyRecoveryThreadId, t)?.title;
     const display = formatWorkElementDisplay(bundle, t, title);
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
@@ -827,7 +828,7 @@ function BodyReadButton({model,nodeId,itemIdentity,typedNode,unavailable}:{model
 
 function speakerDisplay(speaker: Speaker, model: AppModel) {
   const t = model.t.value;
-  const title = speaker.kind === "model" ? model.senderTitles.values.value.get(speaker.threadId) : undefined;
+  const title = speaker.kind === "model" ? model.senderTitles.display(speaker.threadId, t) : undefined;
   return renderSpeakerFacts(speaker, title, t);
 }
 
@@ -1093,7 +1094,7 @@ function replySection({ model, side, decisions, pages, context, live, details, p
   const rows = decisions.cards[side].rows.map((reply): ListRowSpec => {
     const peer = side === "owed_by" ? reply.sender.thread_id : reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
     const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
-    const recipient = peer ? peers.get(peer)?.summary.title || peer : reply.recipient.kind === "name" ? reply.recipient.name === "human" ? t("convo.you") : reply.recipient.name : undefined;
+    const recipient = peer ? displayThreadTitle(t, peers.get(peer)?.summary) || peer : reply.recipient.kind === "name" ? reply.recipient.name === "human" ? t("convo.you") : reply.recipient.name : undefined;
     const failure = live ? panelOperationError(model, reply.message_id) : undefined;
     const cancel = live && side === "asked_by" ? panelCancel(model, reply.message_id, "reply") : undefined;
     const items: NonNullable<ListRowSpec["menu"]>["items"] = [
@@ -1103,7 +1104,7 @@ function replySection({ model, side, decisions, pages, context, live, details, p
     const waiting = side === "asked_by" && reply.recipient.kind === "name" && reply.recipient.name === "human";
     return { family: "list", id: reply.message_id, title: reply.excerpt || t("work.textUnavailable"), mark: waiting ? { kind: "thread-status", state: "awaiting" } : { kind: "icon", icon: "panel.reply_needed" }, waiting,
       selected: live && model.panelOpener.value.decisions?.id === reply.message_id,
-      line2: { left: side === "owed_by" ? { kind: "speaker", speaker: sender, title: sender.kind === "model" ? model.senderTitles.values.value.get(sender.threadId) : undefined,
+      line2: { left: side === "owed_by" ? { kind: "speaker", speaker: sender, title: sender.kind === "model" ? model.senderTitles.display(sender.threadId, t) : undefined,
           waitingOnOwnAsk: !!askedBack?.some(duty => duty.message_id === reply.message_id) } : recipient ? { kind: "party", name: recipient, relation: "recipient" } : undefined,
         right: reply.created_at ? { kind: "clock-time", iso: reply.created_at } : undefined },
       target: live ? { kind: "open", open: opener => model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true) } : { kind: "none" },
@@ -1313,8 +1314,8 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
     ? `${senderSpeaker.header.label}${senderSpeaker.header.fallbackId ? ` ${senderSpeaker.header.fallbackId}` : ""}${senderSpeaker.claim ? ` (${senderSpeaker.claim})` : ""}`
     : [senderSpeaker?.label, senderSpeaker?.claim].filter(Boolean).join(", ");
   const threadTitle = (id: string) => {
-    const resolved = model.senderTitles.values.value.get(id);
-    return replyRows.get(id)?.summary.title
+    const resolved = model.senderTitles.display(id, t);
+    return displayThreadTitle(t, replyRows.get(id)?.summary)
       || (resolved?.state === "ready" ? resolved.title : undefined);
   };
   const threadParty = (id: string): RequestParty | undefined => {
@@ -1378,7 +1379,7 @@ function PanelHumanQuestion({ model, binding, question, inScope, back }: { model
   return <div class="panel-detail" data-panel-detail="" role="region" aria-label={t("panel.requestDetail")}>
     <div class="panel-detail-head">{back}</div>
     <QuestionCard id={`panel-human-${id}`} question={closed ? (item ?? question).question : <QuestionBody model={model} excerpt={(item ?? question).question} id={id} threadId={threadId} read={saved} />}
-      heading={<RequestParties t={t} from={question.sender && question.sender.kind !== "model" ? { kind: "name", name: question.sender.label || t("inbox.unknownSender") } : { kind: "thread", id: question.sender?.thread_id ?? threadId, title: asking?.title }} to={{ kind: "name", name: "human" }} />}
+      heading={<RequestParties t={t} from={question.sender && question.sender.kind !== "model" ? { kind: "name", name: question.sender.label || t("inbox.unknownSender") } : { kind: "thread", id: question.sender?.thread_id ?? threadId, title: displayThreadTitle(t, asking) }} to={{ kind: "name", name: "human" }} />}
       waitingWord={closed ? undefined : t("status.awaiting")} readOnlyNote={closed ? t(closure) : undefined}
       typed={schema ? { schema, t, field } : undefined} answerLabel={t("inbox.answer")} submitLabel={t("inbox.answerResume")}
       draft={pending.editDraft ? { value: pending.drafts?.value.get(id), edit: next => stillOpen() && pending.editDraft!(id, next), refused: t("inbox.draftCapacity") } : undefined}

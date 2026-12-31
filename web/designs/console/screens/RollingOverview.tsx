@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { running } from "../system/connection-status";
@@ -132,15 +133,15 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
   const shown = useThreadRows(model.data, threadId !== undefined ? [threadId] : groups.slice(0, scopeOpened ? undefined : rankLimit).map(group => group.key));
   const options = [
     { value: "", label: t("analytics.allThreads") },
-    ...(!isThreadScope ? groups : []).map(group => ({ value: group.key, label: shown.get(group.key)?.summary.title ?? group.key })),
-    ...(threadId ? [{ value: threadId, label: shown.get(threadId)?.summary.title ?? threadId }] : []),
+    ...(!isThreadScope ? groups : []).map(group => ({ value: group.key, label: displayThreadTitle(t, shown.get(group.key)?.summary) ?? group.key })),
+    ...(threadId ? [{ value: threadId, label: displayThreadTitle(t, shown.get(threadId)?.summary) ?? threadId }] : []),
   ];
   const title = isThreadScope ? t("analytics.bucketModels") : t("analytics.bucketThreads");
-  const threadLabel = threadId ? shown.get(threadId)?.summary.title ?? threadId : undefined;
+  const threadLabel = threadId ? displayThreadTitle(t, shown.get(threadId)?.summary) ?? threadId : undefined;
   const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
     columns: [isThreadScope ? t("usage.model") : t("analytics.bucketThreads"), { label: t("analytics.bucketRequests"), numeric: true }],
     rows: groups.slice(0, rankLimit).map(group => ({ id: group.key, cells: [
-      { kind: "rank-bar", name: isThreadScope ? group.key : shown.get(group.key)?.summary.title ?? group.key, parts: [group.requests], max },
+      { kind: "rank-bar", name: isThreadScope ? group.key : displayThreadTitle(t, shown.get(group.key)?.summary) ?? group.key, parts: [group.requests], max },
       { kind: "rank-count", n: group.requests, href: !isThreadScope ? formatRoute({ view: "conversation", threadId: group.key }) : undefined },
     ] })),
   };

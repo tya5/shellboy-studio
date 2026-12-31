@@ -1,6 +1,6 @@
 import { AgentCommandEditor } from "./AgentConnectionSettings";
-import { useState } from "preact/hooks";
-import { CAPABILITY_CONNECTION_SETUP, DIALECTS, formatRoute, OLLAMA_CONTEXT_URL, SERVICES, type DesignContext, type MessageKey } from "../../../ui-core/src";
+import { useRef, useState } from "preact/hooks";
+import { CAPABILITY_CONNECTION_SETUP, DIALECTS, formatRoute, OLLAMA_CONTEXT_URL, SERVICES, type AppModel, type DesignContext, type MessageKey } from "../../../ui-core/src";
 import { ActionRow, Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { ChoiceList } from "../system/components/ChoiceList";
@@ -12,10 +12,28 @@ import { Rich } from "../system/InlineText";
 import { SetupEmbedding } from "./SetupEmbedding";
 import { External, FIRST_SETUP_GUIDE, RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
 import { SettingsShare } from "./SettingsShare";
-import { blocked, control } from "../system/connection-status";
+import { blocked, control, running } from "../system/connection-status";
 
 /** Longest model list drawn at once; the filter narrows the rest. */
 const MODELS_SHOWN = 50;
+
+function SavedNext({ model, secondary }: { model: AppModel; secondary: boolean }) {
+  const [first] = useState(() => model.canCreateFirstThread());
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+  const t = model.t.value;
+  const href = formatRoute({ view: "conversation" });
+  if (secondary) return <a class="nav-link" href={href}>{t("setup.done")}</a>;
+  if (!first) return <Button variant="primary" href={href}>{t("setup.done")}</Button>;
+  return <Button variant="primary" state={pending ? running(t("activity.actionPending")) : undefined} onClick={async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    const route = model.route.peek();
+    try { await model.createThread(() => model.route.peek() === route); }
+    finally { busy.current = false; setPending(false); }
+  }}>{t("action.new")}</Button>;
+}
 
 export function Setup({ context }: { context: DesignContext }) {
   const model = context.model;
@@ -81,13 +99,11 @@ export function Setup({ context }: { context: DesignContext }) {
             </Notice>}
             <div class="setup-actions">
               {embed.returning.value ? (
-                <a class="btn primary" href={formatRoute({ view: "setup", step: "embedding" })} onClick={() => embed.comeBack(save.connection)}>
+                <Button variant="primary" href={formatRoute({ view: "setup", step: "embedding" })} onClick={() => embed.comeBack(save.connection)}>
                   {t("setup.embed.back")}
-                </a>
+                </Button>
               ) : null}
-              <a class={embed.returning.value ? "btn" : "btn primary"} href={formatRoute({ view: "conversation" })}>
-                {t("setup.done")}
-              </a>
+              <SavedNext model={model} secondary={embed.returning.value} />
             </div>
           </div>
           {embed.returning.value ? null : (

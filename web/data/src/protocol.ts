@@ -438,7 +438,10 @@ export interface AttachmentDetails {
   unavailable_reason?: string;
 }
 
+export type ThreadTitleFallback = "not_sent" | "untitled" | "limited";
+
 export interface ThreadSummary {
+  title_fallback?: ThreadTitleFallback;
   /** Saved Thread-only settings revision; absent on older owners. */
   detail_revision?: number;
   thread_id: string;
@@ -500,6 +503,7 @@ export type RunStopSettlementFailure = "storage" | "invariant";
 export interface EndMessageMarker { node_id: string | null; turn_id?: string }
 
 export interface ThreadDetails {
+  title_fallback?: ThreadTitleFallback;
   detail_revision?: number;
   summarizing?: boolean;
   last_end_message?: EndMessageMarker | null;

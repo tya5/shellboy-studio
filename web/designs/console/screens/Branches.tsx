@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
 import { CountPhrase, countFact } from "../system/components/StableValue";
 import { ownedScrollport } from '../system/owned-scrollport';
@@ -231,7 +232,7 @@ export function Branches({ model }: { model: AppModel }) {
   // The family's own read names its Threads; a row another screen holds has the newer title (Studio issue 612).
   const shown = useThreadRows(model.data, [...new Set([...(family?.items ?? []), ...(graph?.lanes ?? []).map(lane => lane.item)]
     .map(item => item.threadId).concat(threadId ?? []))], false);
-  const name = (i: BranchItem) => shown.get(i.threadId)?.summary.title ?? i.title ?? branchTitle(i);
+  const name = (i: BranchItem) => displayThreadTitle(t, shown.get(i.threadId)?.summary) ?? i.title ?? branchTitle(i);
 
   const needOf = (row: LaneRow): LaneNeed | undefined => {
     const lane = graph?.byId.get(row.lane);
@@ -325,7 +326,7 @@ export function Branches({ model }: { model: AppModel }) {
     return <div class="branches"><div class="branches-main">{heldActions}<EmptyState role="empty.branches" title={t("branches.noThread")} body={t("branches.noThreadBody")} /></div></div>;
 
   const current = family?.items.find((i) => i.threadId === family.threadId);
-  const title = current ? name(current) : (shown.get(threadId)?.summary.title ?? threadId.slice(0, 8));
+  const title = current ? name(current) : (displayThreadTitle(t, shown.get(threadId)?.summary) ?? threadId.slice(0, 8));
   const lanes = graph?.lanes ?? [];
   const nameOf = (id: string) => { const i = graph?.byId.get(id)?.item; return i ? name(i) : id.slice(0, 8); };
 

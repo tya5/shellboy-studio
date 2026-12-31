@@ -1,3 +1,5 @@
+import { displayThreadTitle } from "./threads";
+import type { Translate } from "./i18n";
 import type { EnrolledRoute, Route } from "./route";
 import { threadCategory } from "./status";
 import { batch, computed, effect, signal, untracked } from "@preact/signals-core";
@@ -43,21 +45,21 @@ export class OwnerSwitch {
     return this.state.value ?? (error?.kind === "bridge" && error.code === "unavailable" ? "unavailable" : undefined);
   }
 
-  conversationHeading(route: EnrolledRoute) {
+  conversationHeading(route: EnrolledRoute, t: Translate) {
     const data = this.session.value?.data;
     if (!data || data.ownerContext.endpoint !== route.endpoint) return {};
     const rows = data.threadList.value.acceptedRows;
     const child = [...data.childMembership.value.values()].some(cut => cut.rows.some(row => row.thread_id === route.threadId));
     const row = rows?.find(row => row.thread_id === route.threadId) ?? (child ? data.threadRows.value.get(route.threadId) : undefined)
       ?? data.awaitingHuman.state.value.items.find(row => row.thread_id === route.threadId);
-    return { title: row?.title, category: threadCategory(row?.activity) };
+    return { title: displayThreadTitle(t, row), category: threadCategory(row?.activity) };
   }
 
   /** Inbox may label its asking Thread from current same-owner list evidence, without starting a list or detail read. */
-  listedQuestionTitle(endpoint: string, threadId: string): string | undefined {
+  listedQuestionTitle(endpoint: string, threadId: string, t: Translate): string | undefined {
     const data = this.session.value?.data;
     if (data?.ownerContext.endpoint !== endpoint) return undefined;
-    return data.listedThreadTitle(threadId);
+    return displayThreadTitle(t, data.listedThreadTitleRow(threadId));
   }
 
   /** Initial clicks prove the row; historical address entries authorize via the enrolled read itself. */

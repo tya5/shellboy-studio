@@ -1,3 +1,4 @@
+import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { subjectState } from "./panel-read";
 import { AppTabToolbar } from "./AppTabToolbar";
 import { useAppFrameRelay } from "./app-frame-relay";
@@ -95,7 +96,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   }, [creating, draft]);
   // A Thread without a known title is named by its id, which is machine text.
   const boundNote = (thread: string) => {
-    const title = shown.get(thread)?.summary.title;
+    const title = displayThreadTitle(t, shown.get(thread)?.summary);
     return title !== undefined ? t("apps.bound", { title }) : <Rich text={t("apps.bound", { title: `\`${thread.slice(0, 8)}\`` })} />;
   };
   const submission = model.appRequestState.value;

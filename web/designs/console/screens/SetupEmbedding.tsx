@@ -55,7 +55,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
             <p class="muted">{<Rich text={save.change === "on" ? t("setup.embed.savedOn", { connection: save.connection, model: save.model }) : t("setup.embed.savedOff")} />}</p>
             {restart}
             <div class="setup-actions">
-              <a class="btn primary" href={formatRoute({ view: "conversation" })}>{t("setup.embed.done")}</a>
+              <Button variant="primary" href={formatRoute({ view: "conversation" })}>{t("setup.embed.done")}</Button>
             </div>
           </div>
         ) : (

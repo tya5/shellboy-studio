@@ -2,7 +2,7 @@ import { refusalWords } from "../../../../../ui-core/src/refusal-words";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ThreadActions } from "../../../../../ui-core/src/branching";
 import { useMemo, useState } from "preact/hooks";
-import { rowsOf } from "../../../../../ui-core/src/threads";
+import { displayThreadTitle, rowsOf } from "../../../../../ui-core/src/threads";
 import type { AppModel, TagInvalid } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 import { ButtonGroup } from "../ButtonGroup";
@@ -44,7 +44,7 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
   return <WorkSheet t={t} open committedReturn title={t("sheet.title.tags")} close={{ placement: "compact-footer", cancel: { label: t("core.cancel"), state: pending } }}
     onClose={() => org.closeTags(draft.id)} getReturnFocusTarget={() => opener() ?? fallback()} outcome={refusal ? { kind: "refused", message: refusal } : undefined}
     confirmation={{ label: t("sheet.apply"), visible: true, variant: "primary", state: pending, reason: !draft.add.length && !draft.remove.size ? t("org.noTagChanges") : undefined, activate: apply }}>
-    <SheetParts t={t} language={model.lang.value} title={t("sheet.title.tags")} facts={[threadFact(row.title, threadId)]} />
+    <SheetParts t={t} language={model.lang.value} title={t("sheet.title.tags")} facts={[threadFact(displayThreadTitle(t, row), threadId)]} />
     <p class="muted caption">{t("org.tag.sub")}</p>
     <div class="band">
       <Field autoFocus ariaLabel={t("org.tag.add")} placeholder={t("org.tag.add")} value={text} disabled={applying} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") add(text); }} />
