@@ -18,6 +18,7 @@ import {OWN_SEND_CAPACITY, type HistoryItem, type HistoryWindowArgs} from '../..
 import type {AppModel, DesignContext} from '../../../ui-core/src';
 import type {OwnSend} from '../../../ui-core/src/model';
 import {loadPrefs} from '../../../ui-core/src/prefs';
+import {commands} from '../../../ui-core/src/commands';
 import {DESIGNS} from '../../registry';
 import {App} from '../screens/App';
 import {Conversation,OrderedHistory} from '../screens/Conversation';
@@ -445,8 +446,9 @@ it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen s
    await restored;
    expect(row('earlier-answer')).toBeNull();
    expect(f.model.binding.peek()?.longReader.peek()?.following.peek()).toBe(false);
+   const newestLabel = f.model.t.peek()(commands['conversation.newest'].name);
    const newerButton = [...host.querySelectorAll<HTMLButtonElement>('button')]
-    .find(button => button.getAttribute('aria-label') === "Jump to the newest message");
+    .find(button => button.getAttribute('aria-label') === newestLabel);
    expect(newerButton).toBeDefined();
    await act(async () => { newerButton!.click(); });
   } else {
