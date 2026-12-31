@@ -298,8 +298,10 @@ export class AppsModel {
     this.launchView.value = undefined;
   }
 
-  /** The open detail of an App route, asked again for each owner lifetime; a new route is a new scope. */
-  /** `admit`: asked at the answer, before a new tab is published; false ends the session the answer made. */
+  /**
+   * The open detail of an App route, asked again for each owner lifetime; a new route is a new scope. `admit`: asked at
+   * the answer, before a new tab is published; false ends the session the answer made.
+   */
   showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void, admit?: () => boolean): void {
     const previous = this.launchScope;
     if (previous?.name !== name || previous.query !== query || previous.malformed !== malformed) {
