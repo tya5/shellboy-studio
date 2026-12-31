@@ -70,7 +70,7 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       if (facts.detailAvailability) context.push({ name: "detail_availability", value: facts.detailAvailability });
       const shells = executionId === undefined ? facts.shells : facts.shells.filter(shell => shell.execution_id === executionId);
       const linked = facts.detailAvailability === "execution_linked" || (source.kind === "tool" && (source.executionIds?.length || source.executionId));
-      if (shells.length || (linked && name === "shell")) iconRole = "work.terminal";
+      if (name === "shell" || shells.length) iconRole = "work.terminal";
       if (shells.length) {
         parts = shells.map(shell => shell.description?.trim() ? shell.description : shell.command_excerpt?.trim() ? shell.command_excerpt : name ?? word("work.executionContentMissing"));
         const first = shells[0]!;
@@ -81,22 +81,15 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
         for (const shell of shells) {
           context.push({ name: "execution_id", value: shell.execution_id });
         }
-      } else if (facts.toolDisplay || facts.savedResult) {
-        // A delegated agent's tool (Studio #571): the same text order as a shell row, from the
-        // call's own facts. It completed when its saved result exists; no exit code was given.
+      } else {
         const shown = facts.toolDisplay;
-        parts = [shown?.description?.trim() ? shown.description : shown?.argument_excerpt?.trim() ? shown.argument_excerpt : name ?? word("work.executionContentMissing")];
+        const fallback = name === "shell" && !linked ? word("output.shellSummary")
+          : name ?? word(source.kind === "tool" && source.compressed ? "work.compressedExecutionContentMissing" : "work.executionContentMissing");
+        parts = [shown?.description?.trim() ? shown.description : shown?.argument_excerpt?.trim() ? shown.argument_excerpt : fallback];
+        // A delegated result completes the call without supplying an exit code or changing its title.
         if (facts.savedResult) {
           state = { source: "wire", value: "completed", executionStatus: "completed" };
           detail = "actual-safe-typed";
-        }
-        if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
-      } else {
-        if (name === "shell" && !linked) {
-          iconRole = "work.terminal";
-          parts = [word("output.shellSummary")];
-        } else {
-          parts = [name ?? (source.kind === "tool" && source.compressed ? word("work.compressedExecutionContentMissing") : word("work.executionContentMissing"))];
         }
         if (source.kind === "tool" && source.callId) context.push({ name: "call_id", value: source.callId });
       }
