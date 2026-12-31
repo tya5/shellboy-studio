@@ -370,7 +370,25 @@ describe("a held schedule across a change hint", () => {
     } finally { f.close(); }
   });
 
-  it("keeps the shown rows openable through hints until the answer replaces them", async () => {
+  it("takes the answer to a read that went out after the last change", async () => {
+    const f = await held();
+    try {
+      // Four other reads fill the wire, so the read for the first change is still unsent when the second one comes.
+      const other = () => f.t.calls("service.list").filter(c => (c.args as { thread_id?: string }).thread_id === "child");
+      const busy = Array.from({ length: 4 }, () => f.data.operations.definitions("service", f.data.threadContext("child")));
+      expect(other()).toHaveLength(4);
+      const before = f.schedules(), reads = f.ask();
+      f.change();
+      f.change();
+      expect(f.schedules()).toBe(before);
+      for (const { id } of other()) f.t.ok(id, { thread_id: "child", items: [] });
+      await Promise.all(busy);
+      await f.answer("new", reads);
+      expect(f.schedules() - before).toBe(1);
+    } finally { f.close(); }
+  });
+
+  it("keeps the shown rows, openable, until the answer to the last change replaces them", async () => {
     const f = await held();
     try {
       const first = f.ask();
@@ -378,12 +396,11 @@ describe("a held schedule across a change hint", () => {
       const overtaken = await first.schedule;
       const next = f.ask();
       f.change();
-      const interim = f.outcome("schedule", v => v.rows[0]?.id === "interim");
-      try {
-        f.t.ok(overtaken.id, { thread_id: "lead", items: [enabled("interim", today)] });
-        expect(await interim.promise).toMatchObject({ canOpen: true });
-      } finally { interim.dispose(); }
+      f.t.ok(overtaken.id, { thread_id: "lead", items: [enabled("overtaken", today)] });
       f.t.ok((await first.service).id, { thread_id: "lead", items: [] });
+      // The queued read goes out once the overtaken answer has been handled.
+      await next.schedule;
+      expect(f.home.view.value[0]).toMatchObject({ canOpen: true, rows: [{ id: "old" }] });
       await f.answer("new", next);
     } finally { f.close(); }
   });

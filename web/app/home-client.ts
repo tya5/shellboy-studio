@@ -4,13 +4,14 @@ import {
 } from "../ui-core/src/home-choice";
 import { MAX_HOME_PROFILE_BYTES, parseHomeProfile } from "../ui-core/src/home-profile";
 
-const selectionPath = "/home-selection";
+// Every request names the directory the page was admitted to; the bridge compares it before anything else.
+const selectionPath = (directory: string) => `/home-selection?${new URLSearchParams({ directory })}`;
 // The largest response embeds the serialized kept record in a stale refusal.
 const maxResponseBytes = MAX_HOME_SELECTION_BYTES + 64
   + '{"kind":"refused","reason":"stale","current":{"kind":"kept","revision":"","record":}}'.length;
 const status: Record<HomeRefusal, number> = {
   unauthorized: 401, forbidden: 403, invalid_slug: 400, missing: 404, too_large: 413,
-  invalid_format: 422, invalid_digest: 422, invalid_thread: 422, unavailable: 503, busy: 503,
+  invalid_format: 422, invalid_digest: 422, invalid_thread: 422, unavailable: 503, busy: 503, other_directory: 409,
 };
 const refused = <R extends HomeRefusal>(reason: R) => ({ kind: "refused", reason } as const);
 const readValue = <T>(value: T) => ({ kind: "read", value } as const);
@@ -70,9 +71,9 @@ function choice(value: unknown): HomeChoice | undefined {
 
 export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
   const request = (path: string, init: RequestInit) => fetcher(path, { ...init, cache: "no-store", mode: "same-origin", redirect: "error" });
-  const read = async (signal?: AbortSignal): Promise<HomeRead<HomeChoice>> => {
+  const read = async (directory: string, signal?: AbortSignal): Promise<HomeRead<HomeChoice>> => {
     try {
-      const response = await request(selectionPath, { signal });
+      const response = await request(selectionPath(directory), { signal });
       const value = await json(response);
       if (!response.ok) return responseRefusal(value, response.status) ?? refused("unavailable");
       const current = choice(value);
@@ -96,10 +97,10 @@ export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
         return result.ok ? readValue({ slug, digest: expected, source: decode(bytes), profile: result.profile }) : refused(result.reason);
       } catch (error) { return refused(error instanceof BodyTooLarge ? "too_large" : "unavailable"); }
     },
-    async write(write, signal) {
+    async write({ directory, ...write }, signal) {
       if (signal?.aborted) return refused("unavailable");
       try {
-        const response = await request(selectionPath, {
+        const response = await request(selectionPath(directory), {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(write), signal,
         });
         const value = await json(response);
@@ -114,7 +115,7 @@ export function createHomeClient(fetcher: typeof fetch = fetch): HomeClient {
           if (refusal) return refusal;
         }
       } catch { /* The write may already have committed. */ }
-      return { kind: "observed", read: await read() };
+      return { kind: "observed", read: await read(directory) };
     },
   };
 }

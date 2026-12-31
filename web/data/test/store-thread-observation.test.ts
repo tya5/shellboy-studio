@@ -84,21 +84,22 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
-  it("admits a held nonempty definition for display but keeps actions stale until a fresh successor", () => {
-    const observing = transitionObservation(opened(), "observeDefinitions");
-    const issued = beginDefinition(observing, "service", scope)!;
-    const hinted = transitionObservation(issued.state, "invalidateReads");
+  it.each(["answer", "refusal"] as const)("ends only the attempt on an %s from before a change, and settles on the current one", kind => {
     const row = { id: "held", enabled: true, cwd: "/fixture", command: "echo test" };
-    const held = new Map([[row.id, row]]);
-    const interim = settleDefinition(hinted, issued.receipt, scope, { ok: true, value: held })!;
-    expect(interim.display).toBe(true);
-    expect(interim.state.definitions.service).toMatchObject({ value: held, stale: true });
-    const followup = beginDefinition(interim.state, "service", scope)!;
-    expect(followup.state.definitions.service.stale).toBe(true);
+    const observing = transitionObservation(opened(), "observeDefinitions");
+    const first = beginDefinition(observing, "service", scope)!;
+    const shown = settleDefinition(first.state, first.receipt, scope, { ok: true, value: new Map([[row.id, row]]) })!.state;
+    const issued = beginDefinition(shown, "service", scope)!;
+    const hinted = transitionObservation(issued.state, "invalidateReads");
+    const late = settleDefinition(hinted, issued.receipt, scope, kind === "answer" ? { ok: true, value: new Map() } : refusal)!;
+    expect(late).toMatchObject({ display: false, state: { definitions: { service: { loading: false } } } });
+    expect(late.state.definitions.service).toEqual(shown.definitions.service);
+    expect(definitionsNeeded(late.state)).toContain("service");
+    const followup = beginDefinition(late.state, "service", scope)!;
     const fresh = new Map([[row.id, { ...row, enabled: false }]]);
     const settled = settleDefinition(followup.state, followup.receipt, scope, { ok: true, value: fresh })!;
-    expect(settled.display).toBe(true);
-    expect(settled.state.definitions.service).toMatchObject({ value: fresh, stale: false });
+    expect(settled).toMatchObject({ display: true, state: { definitions: { service: { value: fresh, stale: false } } } });
+    expect(definitionsNeeded(settled.state)).not.toContain("service");
   });
 
   it("preserves refresh order and distinguishes resync from live epoch retirement", () => {

@@ -131,7 +131,7 @@ pub(crate) fn status(reason: Refusal) -> StatusCode {
         Refusal::InvalidFormat | Refusal::InvalidDigest | Refusal::InvalidThread => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
-        Refusal::Stale => StatusCode::CONFLICT,
+        Refusal::Stale | Refusal::OtherDirectory => StatusCode::CONFLICT,
         Refusal::Busy | Refusal::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

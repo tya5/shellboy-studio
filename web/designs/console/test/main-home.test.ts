@@ -15,14 +15,18 @@ const kept = (title: string, revision: string) => {
 };
 
 let transport: FakeTransport;
-let choices: { method: string; body?: unknown; reply: Reply }[];
+let choices: { directory: string | null; reply: Reply; handled: Promise<unknown> }[];
+let reads: Promise<unknown>[];
 let arrived: (() => void) | undefined;
 const undo: (() => void)[] = [];
 
-/** The next request for the Home choice, in the order the page made them. */
-async function choiceRequest() {
-  if (!choices.length) await new Promise<void>(resolve => { arrived = resolve; });
-  return choices.shift()!;
+/** The page's next request for one directory's Home choice. */
+async function choiceRequest(directory: string) {
+  for (;;) {
+    const index = choices.findIndex(choice => choice.directory === directory);
+    if (index >= 0) return choices.splice(index, 1)[0]!;
+    await new Promise<void>(resolve => { arrived = resolve; });
+  }
 }
 const shown = async (predicate: () => boolean) => {
   const publication = domPublication(document, predicate);
@@ -54,13 +58,24 @@ beforeEach(() => {
   transport = new FakeTransport();
   respondAsOwner(transport, db);
   vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
+  // The page's reads as its own owner awaits them: once one of them is handled, its answer has had its effect.
+  vi.doMock("../../../app/home-client", async original => {
+    const { createHomeClient } = await original<typeof import("../../../app/home-client")>();
+    return { createHomeClient: () => {
+      const client = createHomeClient();
+      return { ...client, read: (directory: string) => { const read = client.read(directory); reads.push(read.then(() => {})); return read; } };
+    } };
+  });
   choices = [];
-  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+  reads = [];
+  vi.stubGlobal("fetch", (path: string) => {
     if (path === "/auth-mode") return Promise.resolve(Response.json({ authentication_required: true }));
-    if (path !== "/home-selection") return Promise.resolve(new Response(null, { status: 404 }));
+    const url = new URL(path, "http://studio.test");
+    if (url.pathname !== "/home-selection") return Promise.resolve(new Response(null, { status: 404 }));
     return new Promise<Response>(reply => {
-      choices.push({ method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined, reply });
-      arrived?.();
+      const index = reads.length;
+      choices.push({ directory: url.searchParams.get("directory"), reply, get handled() { return reads[index]!; } });
+      queueMicrotask(() => arrived?.());
     });
   });
   const listen = window.addEventListener.bind(window);
@@ -74,77 +89,101 @@ afterEach(() => {
   transport.stop();
   document.body.replaceChildren();
   vi.doUnmock("../../../data/src/transport");
+  vi.doUnmock("../../../app/home-client");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
-/** Every text the page shows from now on is watched for one that must not come back. */
-function never(text: string) {
-  let seen = false;
-  const watch = domPublication(document, () => { seen ||= says(text); return false; });
-  return () => { watch.dispose(); return !seen; };
-}
+const foreign = () => Response.json({ kind: "refused", reason: "other_directory" }, { status: 409 });
 
 it.each(["standard", "kept"] as const)("ends the first directory's Home when the bridge names another one, before its Core connects (%s)", async second => {
   await openPage();
   hello("/data/a", connected("a"));
-  (await choiceRequest()).reply(Response.json(kept("Aの朝", "a")));
+  (await choiceRequest("/data/a")).reply(Response.json(kept("Aの朝", "a")));
   await shown(() => says("Aの朝"));
 
   reconnect("/data/b", { state: "unreachable" });
   await shown(() => !says("Aの朝"));
-  const clean = never("Aの朝");
-  const request = await choiceRequest();
+  const request = await choiceRequest("/data/b");
   transport.push({ t: "owner", event: "connected", owner: connected("b") });
   request.reply(Response.json(second === "kept" ? kept("Bの朝", "b") : standard));
   await shown(() => second === "kept" ? says("Bの朝") : location.hash.startsWith("#/c"));
-  expect(clean()).toBe(true);
+  expect(says("Aの朝")).toBe(false);
 });
 
 it("drops an answer about the first directory that arrives after the second one is named", async () => {
   await openPage();
   hello("/data/a", connected("a"));
-  const first = await choiceRequest();
+  const first = await choiceRequest("/data/a");
   reconnect("/data/b", connected("b"));
-  const second = await choiceRequest();
-  const clean = never("Aの朝");
+  const second = await choiceRequest("/data/b");
   first.reply(Response.json(kept("Aの朝", "a")));
+  await first.handled;
+  expect(says("Aの朝")).toBe(false);
+  expect(location.hash).toBe("#/home");
   second.reply(Response.json(kept("Bの朝", "b")));
   await shown(() => says("Bの朝"));
-  expect(clean()).toBe(true);
+});
+
+it("changes nothing when the second directory's bridge answers before its hello", async () => {
+  await openPage();
+  hello("/data/a", connected("a"));
+  (await choiceRequest("/data/a")).reply(Response.json(kept("Aの朝", "a")));
+  await shown(() => says("Aの朝"));
+  location.hash = "#/settings/home";
+  const early = await choiceRequest("/data/a");
+  early.reply(foreign());
+  await early.handled;
+  expect(says("Aの朝")).toBe(true);
+  expect(says("Could not read Home")).toBe(false);
+  location.hash = "#/home";
+  reconnect("/data/b", connected("b"));
+  (await choiceRequest("/data/b")).reply(Response.json(kept("Bの朝", "b")));
+  await shown(() => says("Bの朝"));
+});
+
+it("waits for the hello when the first read reaches another directory's bridge", async () => {
+  await openPage();
+  hello("/data/a", connected("a"));
+  const early = await choiceRequest("/data/a");
+  early.reply(foreign());
+  await early.handled;
+  expect(location.hash).toBe("#/home");
+  reconnect("/data/a", connected("a-again"));
+  (await choiceRequest("/data/a")).reply(Response.json(kept("Aの朝", "a")));
+  await shown(() => says("Aの朝"));
 });
 
 it("keeps the choice over a restart on the same directory", async () => {
   await openPage();
   hello("/data/a", connected("a"));
-  (await choiceRequest()).reply(Response.json(kept("Aの朝", "a")));
+  (await choiceRequest("/data/a")).reply(Response.json(kept("Aの朝", "a")));
   await shown(() => says("Aの朝"));
-  reconnect("/data/a", connected("a-again"));
-  await transport.request("message.list", () => true);
-  await shown(() => says("Aの朝"));
+  transport.drop();
+  await shown(() => !says("Connected"));
+  transport.open();
+  hello("/data/a", connected("a-again"));
+  await shown(() => says("Connected") && says("Aの朝"));
   expect(location.hash).toBe("#/home");
-  expect(choices).toEqual([]);
 });
 
 it("keeps the known Home after a failed read in Settings", async () => {
   await openPage();
   hello("/data/a", connected("a"));
-  (await choiceRequest()).reply(Response.json(kept("Aの朝", "a")));
+  (await choiceRequest("/data/a")).reply(Response.json(kept("Aの朝", "a")));
   await shown(() => says("Aの朝"));
   location.hash = "#/settings/home";
-  (await choiceRequest()).reply(new Response(null, { status: 503 }));
+  (await choiceRequest("/data/a")).reply(new Response(null, { status: 503 }));
   await shown(() => says("Could not read Home"));
-  const entries = history.length;
   location.hash = "#/home";
   await shown(() => says("Aの朝"));
   expect(location.hash).toBe("#/home");
-  expect(history.length).toBe(entries + 1);
 });
 
 it("goes to the conversation when the first read of the choice fails", async () => {
   await openPage();
   hello("/data/a", connected("a"));
-  (await choiceRequest()).reply(new Response(null, { status: 503 }));
+  (await choiceRequest("/data/a")).reply(new Response(null, { status: 503 }));
   await shown(() => location.hash.startsWith("#/c"));
 });

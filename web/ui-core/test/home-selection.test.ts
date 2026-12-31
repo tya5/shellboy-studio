@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals-core";
 import { expect, it, vi } from "vitest";
 import { HomeSelection } from "../src/home-selection";
-import type { HomeChoice, HomeClient, HomeWrite } from "../src/home-choice";
+import type { HomeChoice, HomeClient, HomeRead, HomeWrite, HomeWriteResult } from "../src/home-choice";
 
 const record = { version: 1, slug: "daily", digest: "a".repeat(64), source: "{}" } as const;
 const keep = { kind: "keep", directory: "/data/a", revision: "standard", record } satisfies HomeWrite;
@@ -71,3 +71,35 @@ it.each([[standard, undefined], [broken, "home.unconfirmed"], [other, "home.unco
     expect(owner.choice.value).toEqual(value);
     expect(send).toHaveBeenCalledOnce();
   });
+
+it("ends a write waiting on its read when the hello names another directory", async () => {
+  const directory = signal("/data/a");
+  let answer!: (read: HomeRead<HomeChoice>) => void;
+  const read = vi.fn<HomeClient["read"]>().mockResolvedValueOnce({ kind: "refused", reason: "unavailable" })
+    .mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+  const write = vi.fn<HomeClient["write"]>();
+  const owner = new HomeSelection({ read, write, tryOffer: vi.fn() }, directory);
+  await owner.read();
+  const saved = vi.fn(), pressed = owner.write(keep, saved);
+  directory.value = "/data/b";
+  answer({ kind: "read", value: standard });
+  await pressed;
+  expect(write).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
+  expect(owner.choice.value).toBeUndefined();
+  expect(owner.action.value).toBeUndefined();
+});
+
+it.each([
+  { kind: "refused", reason: "other_directory" }, { kind: "observed", read: { kind: "refused", reason: "other_directory" } },
+] satisfies HomeWriteResult[])("changes nothing when another directory's bridge answers a write: %o", async result => {
+  const owner = new HomeSelection({ read: vi.fn<HomeClient["read"]>().mockResolvedValue({ kind: "read", value: kept }), tryOffer: vi.fn(),
+    write: vi.fn<HomeClient["write"]>().mockResolvedValue(result) }, signal("/data/a"));
+  await owner.read();
+  const saved = vi.fn();
+  await owner.write(reset, saved);
+  expect(owner.choice.value).toEqual(kept);
+  expect(owner.failed.value).toBe(false);
+  expect(owner.action.value).toMatchObject({ busy: false, feedback: undefined });
+  expect(saved).not.toHaveBeenCalled();
+});
