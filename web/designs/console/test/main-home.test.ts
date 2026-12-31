@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 // The page entry itself: which directory's Home the person sees (Studio issue 720).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../data/test/harness";
-import { domPublication } from "../test-support/dom-publication";
-import type { OwnerState } from "../data/src/protocol";
+import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
+import type { OwnerState } from "../../../data/src/protocol";
 
 type Reply = (response: Response) => void;
 const connected = (instance: string): OwnerState => ({ state: "connected", info: { protocol_version: 5, instance_id: instance, operation_epoch: instance,
@@ -36,7 +36,7 @@ async function openPage(hash = "#/home") {
   history.replaceState(null, "", `/${hash}`);
   const start = transport.start.bind(transport);
   const started = new Promise<void>(resolve => { transport.start = handlers => { start(handlers); resolve(); }; });
-  await import("./main");
+  await import("../../../app/main");
   await started;
   transport.open();
 }
@@ -53,7 +53,7 @@ beforeEach(() => {
   db.details.t = details("t");
   transport = new FakeTransport();
   respondAsOwner(transport, db);
-  vi.doMock("../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
+  vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
   choices = [];
   vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
     if (path === "/auth-mode") return Promise.resolve(Response.json({ authentication_required: true }));
@@ -73,7 +73,7 @@ afterEach(() => {
   for (const remove of undo.splice(0)) remove();
   transport.stop();
   document.body.replaceChildren();
-  vi.doUnmock("../data/src/transport");
+  vi.doUnmock("../../../data/src/transport");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
