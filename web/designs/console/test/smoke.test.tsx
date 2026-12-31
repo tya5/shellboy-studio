@@ -3566,7 +3566,7 @@ it("continues a cut question only through Show the full message", async () => {
   try {
     const first = t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
     const page = draw(model);
-    const showAll = () => [...page.querySelectorAll(".qdetail button")].find(button => button.textContent === model.t.value("convo.fullMessage"));
+    const showAll = () => [...page.querySelectorAll<HTMLButtonElement>(".qdetail button")].find(button => button.textContent === model.t.value("convo.fullMessage"));
     const cut = domPublication(page, () => !!showAll());
     try {
       await act(async () => { t.okRaw((await first).id, { node_id: id, kind: "user", text: "Long question", next_cursor: "next-page" }); });
