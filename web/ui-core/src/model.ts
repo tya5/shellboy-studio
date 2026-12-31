@@ -346,7 +346,8 @@ export class AppModel {
   });
   /**
    * The surface rendered as current, independent of the address and retained pane geometry: the current pane, and the
-   * pane of the current Thread, which alone has the composer, status, inspector and Thread commands.
+   * pane of the current Thread, which alone has the inspector and the Thread commands. Every visible Thread pane keeps its
+   * own composer, status and held rows.
    */
   conversationView(narrow: boolean) {
     const projection = narrow ? undefined : this.conversationProjection.value;
