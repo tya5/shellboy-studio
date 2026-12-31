@@ -755,7 +755,8 @@ export function StepView({ model, binding, step, display, readOnly = false, open
   const command = fullCommand ?? step.command;
   // The full command fills its slot in place; the excerpt and its note show only once the read has failed.
   const commandPending = needCommand && readable && !!threadContext && !settled;
-  const summary = [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && (!open || candidate.trim() !== command.trim()))?.trim() ?? step.toolName ?? t("output.shellSummary");
+  const summary = step.savedCall && formatted.iconRole === "work.terminal" ? formatted.contentLabel
+    : [step.description, formatted.contentLabel].find(candidate => candidate?.trim() && candidate.trim() !== step.command.trim() && (!open || candidate.trim() !== command.trim()))?.trim() ?? step.toolName ?? t("output.shellSummary");
   const duration = elapsed && step.status === "running" ? t("output.durationSoFar", { duration: elapsed }) : elapsed;
   return <HistoryWork toolBubble={{ commandLifetime: owner, command: visible => needCommand ? readCommand() ?? Promise.resolve(undefined) : visible }} execution={execution(summary)} display={{...formatted, contentLabel: summary, visibleContext: []}} anchorKey={step.executionId} detailPolicy={display.detailPolicy} open={open} onToggle={next => {
     if (binding && next !== open) binding.toolStepChoices.value = new Map(binding.toolStepChoices.peek()).set(step.executionId, next);

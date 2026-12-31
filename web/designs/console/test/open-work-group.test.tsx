@@ -58,6 +58,8 @@ it("keeps the running Turn's opened group open, with the same rows, while the Tu
     // Its result is saved before a different tool is called.
     const saved = [ask, started, call("a1", "c1"), result("r1", "c1")];
     await m.save(saved, () => !!row(m.host, "a1")?.querySelector('[data-status="completed"]'));
+    expect(row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent).toBe("Shell execution");
+    expect(terminal()).toBe(true);
     const read = call("a2", "c2", "Read");
     await m.save([...saved, read], () => row(m.host, "a2")?.querySelector(".work-element-row__content")?.textContent === "Read");
     expect(m.group()!.open).toBe(true);
@@ -67,9 +69,6 @@ it("keeps the running Turn's opened group open, with the same rows, while the Tu
     // The answer arrives.
     await m.save([...saved, read, answer], () => m.host.textContent!.includes("All checks passed."));
     expect(m.group()!.open).toBe(true);
-    // A saved link can be present before its execution details; it is not a pending call.
-    await m.save([ask, started, call("a1", "c1", "shell", ["exec-check"]), result("r1", "c1"), read, answer],
-      () => terminal() && row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent === "shell");
     await m.save([ask, started, linked, result("r1", "c1"), read, answer],
       () => row(m.host, "a1")?.querySelector(".work-element-row__content")?.textContent === "Check the report");
     expect(terminal()).toBe(true);
