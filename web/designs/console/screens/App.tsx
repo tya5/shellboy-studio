@@ -1,3 +1,4 @@
+import { nextHumanQuestion } from "./inbox-state";
 import { listenForShortcuts } from "./shortcut-keys";
 import { HomeRecovery, KeptHome } from "./HomeSelection";
 import { displayThreadTitle } from "../../../ui-core/src/threads";
@@ -201,7 +202,15 @@ function AppSurface({ context }: { context: DesignContext }) {
   const togglePanel = () => { if (panelKind === "sheet-closed") openPanelSheet(); else if (panelKind === "docked") model.togglePanel(); };
   const currentPane = () => Array.from(appRef.current?.querySelectorAll<HTMLElement>("[data-conversation-thread]") ?? [])
     .find(pane => pane.dataset.conversationThread === model.binding.peek()?.threadId);
+  const nextQuestion = useRef<() => boolean>();
   useEffect(() => listenForShortcuts(model, () => ({
+    openNext: () => {
+      if (model.route.peek().view === "inbox") return nextQuestion.current?.() ?? false;
+      const id = nextHumanQuestion(model.pending.confirmed?.peek(), model.pending.items.peek());
+      if (!id) return false;
+      model.navigate({ view: "inbox", messageId: id });
+      return true;
+    },
     showView: view => model.showView(view),
     showHome: () => model.homeSelection?.choice.peek()?.kind === "kept" ? model.showView("home") : false,
     toggleNav: appWidth >= 900 ? toggleNav : undefined,
@@ -372,7 +381,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const shell: AppShellFacts = { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems,
     threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView: activePanel, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags,
     moveThread, title, appAlone, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move,
-    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel };
+    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel, nextQuestion };
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
@@ -461,7 +470,7 @@ type AppShellFacts = {
   moveOpener: AppModel["threadActions"]["value"]["moveOpener"]; visibleSidebarTarget(target: HTMLElement | null | undefined): HTMLElement | null;
   move: AppModel["threadActions"]["value"]["move"]["value"];
   deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
-  toggleNav(): void; togglePanel(): void;
+  toggleNav(): void; togglePanel(): void; nextQuestion: MutableRef<(() => boolean) | undefined>;
   appWidth: number; shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
 };
 
@@ -469,7 +478,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
   const { context, model, surface, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, homeNav, moreItems, threadSelection, layout,
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, appAlone, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
-    shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel } = shell;
+    shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel, nextQuestion } = shell;
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const [sidebarPreview, setSidebarPreview] = useState<number>();
@@ -517,7 +526,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
           {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation sidebarAvailable={appWidth >= 900} surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
-          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} context={context} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} sidebarAvailable={appWidth >= 900} />}
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} owners={context.owners} context={context} nextQuestion={nextQuestion} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} sidebarAvailable={appWidth >= 900} />}
         </section>
         </ConsoleRegion>
         <nav class="tabbar" aria-label={t("nav.views")}>

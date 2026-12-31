@@ -10,6 +10,7 @@ import { PageHeader } from "../system/components/PageHeader";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec } from "../system/section/spec";
 import { matchesShortcut, shortcutAvailable, shortcutCaption, shortcutRows } from "../../../ui-core/src/shortcut-map";
+import { nextHumanQuestion } from "./inbox-state";
 import "./shortcuts-settings.css";
 
 const icons: Record<CommandId, IconRole> = {
@@ -61,7 +62,7 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
 export function ShortcutRows({ model, sidebarAvailable, pressed, trial }: { model: AppModel; sidebarAvailable: boolean; pressed?: KeyFacts; trial?: boolean }) {
   const t = model.t.value;
   const available = (id: CommandId) => shortcutAvailable(id, { sidebar: sidebarAvailable,
-    apps: !model.apps.list.value.unavailable, home: model.homeSelection?.choice.value?.kind === "kept" });
+    apps: !model.apps.list.value.unavailable, nextQuestion: !!nextHumanQuestion(model.pending.confirmed?.value, model.pending.items.value), home: model.homeSelection?.choice.value?.kind === "kept" });
   const rows = shortcutRows(model.shortcuts?.active.value ?? [], !!trial).filter(({ row, custom }) => !pressed || matchesShortcut(row, pressed, custom)).map(entry => {
     const { command, scope, keys } = entry.row;
     const all = entry.winners;

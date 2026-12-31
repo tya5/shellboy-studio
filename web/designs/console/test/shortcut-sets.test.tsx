@@ -4,7 +4,7 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { createKeysClient } from "../../../app/keys-client";
-import { details, summary } from "../../../data/test/harness";
+import { details, pendingReply, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "../../../test/mounted-render";
 import { loadPrefs, type DesignContext } from "../../../ui-core/src";
@@ -129,4 +129,53 @@ it("does not admit a held offer after leaving its conversation", async () => {
     expect(m.button(m.t("home.reset"))).toBeDefined();
     expect(m.root.textContent).not.toContain(m.t("shortcuts.custom"));
   } finally { m.close(); }
+});
+
+
+it.each([true, false])("opens the addressed waiting question and cycles only the confirmed Inbox (waiting: %s)", async waiting => {
+  const first = "Choose a release name", second = "Choose a launch date";
+  const keys = createKeysClient(async () => Response.json(chosen({ version: 1, slug: "questions", digest, source: JSON.stringify({
+    version: 1, bindings: [{ command: "request.open-next", scope: "everywhere", keys: ["j"] }], without: [],
+  }) })));
+  const addresses: string[] = [];
+  const f = await fixtureModel({ route: "settings", section: "shortcuts", keys, realPending: true, ownerResponds: () => true,
+    onNavigate: address => addresses.push(address), configure(db) {
+      db.replies = waiting ? [pendingReply("first", "lead", { kind: "name", name: "human" }, first),
+        pendingReply("second", "lead", { kind: "name", name: "human" }, second)] : [];
+    } });
+  const root = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: "console", themes: [{ name: "light" }] }]));
+  const context: DesignContext = { model: f.model, prefs, designs: [], submitToken: async () => false, updatePrefs: () => {} };
+  const t = f.model.t.value;
+  const press = () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true })); };
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const ready = domPublication(root, predicate);
+    try { act(action); await ready.promise; } finally { ready.dispose(); }
+  };
+  const row = () => [...root.querySelectorAll("dt")].find(el => el.textContent === t("commands.nextRequest"))?.parentElement;
+  const detail = () => root.querySelector(".qdetail");
+  try {
+    await when(() => row()?.textContent?.includes(t(waiting ? "shortcuts.custom" : "shortcuts.unavailable")) === true,
+      () => render(<App context={context} />, root));
+    await when(() => !!root.querySelector("textarea"), () => f.model.navigate({ view: "conversation", threadId: "lead" }));
+    if (!waiting) {
+      act(press);
+      expect(root.querySelector("textarea")).not.toBeNull();
+      expect(addresses.at(-1)).not.toContain("inbox");
+      return;
+    }
+    await when(() => detail()?.textContent?.includes(first) === true, press);
+    expect(addresses.at(-1)).toBe("#/inbox/request/first");
+    const draft = () => detail()!.querySelector("textarea")!;
+    act(() => {
+      draft().value = "Proposed name";
+      draft().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await when(() => detail()?.textContent?.includes(second) === true, press);
+    expect(document.activeElement?.textContent).toContain(second);
+    expect(draft().value).toBe("");
+    await when(() => detail()?.textContent?.includes(first) === true, press);
+    expect(document.activeElement?.textContent).toContain(first);
+    expect(draft().value).toBe("Proposed name");
+  } finally { act(() => render(null, root)); root.remove(); f.model.dispose(); }
 });

@@ -9,7 +9,7 @@ import { ownerStateView } from "../system/components/StatusMark";
 import { formatAge } from "../../../ui-core/src/format";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
-import { useEffect, useId, useLayoutEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRef } from "preact/hooks";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
 import { statusLabel, type AppModel, type DesignContext } from "../../../ui-core/src";
@@ -30,7 +30,7 @@ import { QuestionItem } from "../system/components/QuestionItem";
 import { computed, useSignal } from "@preact/signals";
 import type { ShownRows } from "../../../ui-core/src/threads";
 import { useThreadRows } from "./thread-rows";
-import { dispatchInboxAction, inboxAges, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
+import { dispatchInboxAction, inboxAges, nextHumanQuestion, transitionInbox, type InboxIntent, type InboxState } from "./inbox-state";
 import { ownerScope, peekOwnerScope } from "../../../ui-core/src/owner-connection";
 import { answerErrorPointer } from "../../../data/src/typed-answer";
 import { openFailureKey } from "../../../ui-core/src/reply-failure";
@@ -55,7 +55,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
     exact, target, t: model.t.value, directory,
     human: {
       items: pending.items.value.map(item => ({ ...item, recipient: "human" })),
-      loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
+      confirmed: pending.confirmed?.value, loaded: pending.loaded?.value, loading: pending.loading?.value, error: pending.error?.value, canAct: pending.canAct.value,
       // The status bar's fact: whether the connection is lost is shown there, never repeated here (Studio issue 590).
       connected: model.connection.value === "connected",
       hasMore: pending.hasMore?.value, moreBlocked: pending.moreBlocked?.value, loadingMore: pending.loadingMore?.value, canRetry: !!pending.retry,
@@ -75,7 +75,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
 export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { exact?: ReturnType<typeof inboxFacts>["exact"]; target?: ReturnType<typeof inboxFacts>["target"] }
   & { local: InboxState; ages: ReadonlyMap<string, string>; rows: ShownRows };
 
-export function Inbox({ model, owners, context }: { model: AppModel; owners: OwnerSwitch | undefined; context?: DesignContext }) {
+export function Inbox({ model, owners, context, nextQuestion }: { model: AppModel; owners: OwnerSwitch | undefined; context?: DesignContext; nextQuestion?: MutableRef<(() => boolean) | undefined> }) {
   const inbox = useMemo(() => model.createNamedInbox(), [model]);
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
@@ -126,7 +126,7 @@ export function Inbox({ model, owners, context }: { model: AppModel; owners: Own
       default: await dispatchInboxAction(pending, action); return;
     }
   };
-  return <InboxView model={model} context={context} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
+  return <InboxView model={model} context={context} nextQuestion={nextQuestion} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route) }} locale={model.lang.value} />;
 }
 
@@ -181,7 +181,7 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   };
 }
 
-export function InboxView({ model, context, view, onIntent, enrolled, locale }: { model?: AppModel; context?: DesignContext | undefined; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
+export function InboxView({ model, context, view, onIntent, enrolled, locale, nextQuestion }: { model?: AppModel; context?: DesignContext | undefined; nextQuestion?: MutableRef<(() => boolean) | undefined> | undefined; view: InboxViewState; onIntent(action: InboxIntent): void; enrolled?: EnrolledInput | undefined; locale?: string }) {
   const { t, directory, human: pending, groups, rows, local, ages } = view;
   const peer = useEnrolledQuestions(enrolled, t, locale ?? "en");
   const failureId = useId();
@@ -235,12 +235,30 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale }: 
   const field = failed && answerErrorPointer(failed.error);
   const failure = failed && { message: field ? refusalWords(t, failed.action === "withdraw" ? "message.cancel" : "message.reply", failed.error) : t(openFailureKey(failed.action === "withdraw" ? "withdraw" : "answer", failed.error)), field };
   const threadTitle = (id: string | null | undefined, sender?: string) => id ? displayThreadTitle(t, rows.get(id)?.summary) : sender || t("inbox.unknownSender");
-  const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} onClick={row.pick} />;
+  const humanButtons = useRef(new Map<string, HTMLButtonElement>());
+  const detailRef = useRef<HTMLDivElement>(null);
+  const pick = (id: string) => { peer?.clearSelection(); onIntent({ type: "pick", id }); };
+  useLayoutEffect(() => {
+    if (!nextQuestion) return;
+    nextQuestion.current = () => {
+      const id = nextHumanQuestion(pending.confirmed, pending.items, current?.id);
+      if (!id) return false;
+      pick(id);
+      humanButtons.current.get(id)?.focus();
+      return true;
+    };
+    return () => { nextQuestion.current = undefined; };
+  });
+  useLayoutEffect(() => {
+    const route = model?.route.peek();
+    if (current && route?.view === "inbox" && route.messageId === current.id) { humanButtons.current.get(current.id)?.focus({ preventScroll: true }); detailRef.current?.scrollIntoView({ block: "start" }); }
+  }, [model, current?.id]);
+  const questionRow = (row: InboxRow) => <QuestionItem locale={locale} key={row.id} title={row.title} count={row.count} age={row.age} question={row.question} current={row.current} blockedBy={row.blockedBy} buttonRef={node => { if (node) humanButtons.current.set(row.id, node); else humanButtons.current.delete(row.id); }} onClick={row.pick} />;
   const renderRow = (p: typeof visible[number]) => {
     const row = p.threadId && p.recipient === "human" ? rows.get(p.threadId) : undefined;
     const title = threadTitle(p.sender && p.sender.kind !== "model" ? undefined : p.sender?.thread_id ?? p.threadId, p.sender?.label) || t("inbox.titleUnavailable");
     const pendingCount = countFact(row?.awaiting);
-    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => { peer?.clearSelection(); onIntent({ type: "pick", id: p.id }); } });
+    return questionRow({ id: p.id, title, count: pendingCount, age: ages.get(p.id), question: p.question, current: p.id === current?.id, pick: () => pick(p.id) });
   };
   const { humanEmpty, allEmpty } = inboxEmptiness(pending.count, directory, groups);
   const showHumanSection = !humanEmpty || readFailed(pending.error);
@@ -290,7 +308,7 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale }: 
           </div>}
         </ThreadGroup>}
       </div>
-      <div class="qdetail">
+      <div class="qdetail" ref={detailRef}>
         {detail.kind === "targetStatus" ? <p role="status" class="caption muted">{t(({
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
         } as const)[detail.status])}</p> : null}
