@@ -110,7 +110,7 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
 }
 
 export type CutReceipt = { epoch: number; hint: number; filter: Readonly<ListFilter> };
-type CutScope = { epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
+type CutScope = { epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
 
 function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
   return scope.leased && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
@@ -129,10 +129,9 @@ export function startList(cut: Cut<IndexValue> | undefined, filter: Readonly<Lis
   return { sameScope, append, limit: append !== undefined || !sameScope ? 1 : (cut?.depth ?? 1) + Number(intent === "replan") };
 }
 
-/** `keepsHint`: a change during the read neither discards nor replaces it; it is accepted with its older hint (Studio issue 587). */
-export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>, keepsHint = false) {
+/** A hint does not end a list read. The page retains its receipt; the newer hint still owes a read. */
+export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
   if (!currentCut(receipt, scope)) return { kind: "obsolete" } as const;
-  if (!keepsHint && receipt.hint !== scope.hint) return { kind: "superseded" } as const;
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return {

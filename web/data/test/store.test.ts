@@ -8,11 +8,13 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
+import { PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter, type StoreListKind } from "../src/store";
 import { Cancel } from "../src/operations";
 import { INDEX_RETENTION_REFUSAL } from "../src/store-index";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
+import { capable, endpoint, fixture as enrolledFixture, ready } from "./enrolled-tree-fixture";
+import { watchReady } from "../../test-support/enrolled-watch";
 import { activeBaseline, activeCursor, connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
 
 /** The 1000-row bound the pin and list reads once had. */
@@ -82,6 +84,113 @@ const indexBand = (band: IndexBand) => (call: ReturnType<FakeTransport["calls"]>
 };
 const reserveIndex = (t: FakeTransport, band: IndexBand, cursor?: string) =>
   t.request("thread.list", call => indexBand(band)(call) && (call.args as { cursor?: string }).cursor === cursor);
+
+const childRead = (call: { args?: unknown }) => {
+  const args = call.args as Pick<ThreadListArgs, "parent"> & { count_only?: boolean };
+  return args.parent === "parent" && !args.count_only;
+};
+const childKey = childPageKey("parent", "exclude");
+const firstChild = summary("child", { parent_thread_id: "parent", state: "running" });
+const notifyChild = (t: FakeTransport) => t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["child"] });
+
+type ListWitness = (data: ShellboyData, t: FakeTransport) => {
+  read: () => ReturnType<FakeTransport["request"]>;
+  shown: () => boolean;
+  open?: () => { close(): void };
+  args?: Partial<ThreadListArgs>;
+};
+const cases = {
+  all: (d, t) => ({ read: () => reserveIndex(t, "main"), shown: () => d.threadList.value.items.some(r => r.thread_id === "row"), args: { roots: true } }),
+  archive: (d, t) => ({ read: () => reserveIndex(t, "archive"), shown: () => d.archivedList.value.items.some(r => r.thread_id === "row"), args: { roots: true, archived: "only" } }),
+  pinned: (d, t) => ({ read: () => reserveIndex(t, "pinned"), shown: () => d.pinnedThreads.value.some(r => r.thread_id === "row"), args: { tags: ["pin"] } }),
+  filtered: (d, t) => {
+    d.setListFilter({ query: "Venue" });
+    return { read: () => t.request("thread.list", c => indexBand("main")(c) && (c.args as ThreadListArgs).query === "Venue"),
+      shown: () => d.threadList.value.items.some(r => r.thread_id === "row"), args: { query: "Venue" } };
+  },
+  children: (d, t) => ({ read: () => t.request("thread.list", childRead), shown: () => d.childLists.value.get(childKey)?.items.includes("child") === true,
+    open: () => d.trackParentChildren(d.threadContext("parent"), "exclude"), args: { parent: "parent" } }),
+  active: (d, t) => ({ read: () => t.request("thread.active", () => true), shown: () => d.activeThreadIds.value.includes("row") }),
+  enrolled: async () => {
+    const f = enrolledFixture();
+    const row = summary("row", { title: "Venue" });
+    try {
+      (await f.awaitCall("changes")).reply(capable("opening"));
+      const first = await f.tree("roots");
+      let watch = await f.awaitCall("changes", 1);
+      for (const cursor of ["first", "second", "third"]) {
+        const result = watchReady(endpoint, cursor);
+        const next = f.awaitCall("changes", f.calls.indexOf(watch) + 1);
+        watch.reply({ ...result, page: { ...result.page, thread_ids: ["child"] } });
+        watch = await next;
+      }
+      const next = f.tree("roots", f.calls.indexOf(first) + 1);
+      first.reply(ready({ ...first.body, items: [row] }));
+      await next;
+      expect(f.data.threadList.value.items.map(r => r.thread_id)).toEqual(["row"]);
+    } finally { f.close(); }
+  },
+} satisfies Record<Exclude<StoreListKind, "enrolled">, ListWitness> & Record<"enrolled", () => Promise<void>>;
+
+it.each(Object.keys(cases) as StoreListKind[])("accepts the first %s read while committed changes arrive faster than the reply", async kind => {
+  if (kind === "enrolled") return cases.enrolled();
+  const { t, data, db } = await setup({ owner: false });
+  respondAsOwner(t, db);
+  const witness: ListWitness = cases[kind];
+  const { read, shown, open, args } = witness(data, t);
+  const first = read();
+  const list = data.trackThreadList();
+  const lease = open?.();
+  t.push({ t: "hello", bridge_version: "0.1.0", enrolled_owner: null,
+    owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["thread.tags"] } } });
+  try {
+    const request = await first;
+    if (args) expect(request.args).toMatchObject(args);
+    const next = read();
+    const row = kind === "children" ? firstChild : summary("row", { title: "Venue", ...(kind === "archive" && { archived_at: createdAt(0) }), ...(kind === "pinned" && { tags: ["pin"] }) });
+    for (const title of ["Working", "Still working", "Almost done"]) {
+      db.threads.child = { ...firstChild, title };
+      notifyChild(t);
+    }
+    t.ok(request.id, kind === "active" ? activeBaseline([row]) : { items: [row] });
+    const follow = await next;
+    expect(shown()).toBe(true);
+    t.ok(follow.id, kind === "active" ? activeBaseline([row], 3) : { items: [row] });
+  } finally { lease?.close(); list.close(); data.stop(); }
+});
+
+it.each(["reply first", "disconnect", "close"])("settles a child page after %s", async order => {
+  const { t, data, db } = await setup({ owner: false });
+  respondAsOwner(t, db);
+  const hello = () => t.push({ t: "hello", bridge_version: "0.1.0", enrolled_owner: null, owner: connected });
+  const open = () => data.trackParentChildren(data.threadContext("parent"), "exclude");
+  const first = t.request("thread.list", childRead);
+  const list = data.trackThreadList();
+  let lease = open();
+  hello();
+  const rows = () => data.childLists.value.get(childKey)?.rows;
+  const named = (title: string) => signalArrival(() => rows()?.find(row => row.title === title));
+  const shown = named("Current child");
+  try {
+    const request = await first;
+    const next = t.request("thread.list", childRead);
+    const currentChild = { ...firstChild, title: "Current child" };
+    if (order === "reply first") {
+      const initial = named(firstChild.title);
+      try { t.ok(request.id, { items: [firstChild] }); await initial.promise; } finally { initial.dispose(); }
+      db.threads.child = currentChild;
+      notifyChild(t);
+      expect(rows()?.[0]?.thread_id).toBe("child");
+    } else if (order === "disconnect") {
+      t.drop(); t.open(); hello();
+    } else {
+      lease.close(); lease = open();
+    }
+    const fresh = await next;
+    t.ok(fresh.id, { items: [currentChild] });
+    await shown.promise;
+  } finally { shown.dispose(); lease.close(); list.close(); data.stop(); }
+});
 
 it("coalesces a hint burst behind held Thread detail and Running Work replies", async () => {
   const { data, t, db } = await setup();
@@ -3695,14 +3804,10 @@ it.each([false, true])("transfers shown placement during an unfinished source re
     const before = t.request("thread.list", parent("b"));
     const b = data.trackParentChildren(data.threadContext("b"), "exclude");
     try {
-      const obsoleted = await before;
+      const entering = await before;
       const source = t.request("thread.list", parent("a"));
-      const destination = t.request("thread.list", parent("b"));
       t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
       const awaiting = await source;
-      // The initial B call cannot accept across the hint; its coalesced replacement can.
-      t.ok(obsoleted.id, { items: [] });
-      const entering = await destination;
       const moved = { ...old, parent_thread_id: "b" };
       const snapshots: string[] = [];
       const stop = effect(() => {

@@ -263,6 +263,11 @@ threadCreate(args, opId?) messageSend({thread_id,text,deliver?}, opId?) runStop(
 threadArchive(ids, {descendants?}, opId?)
 ```
 
+A change hint never replaces an in-flight Thread list read for the same filter.
+The reply is accepted with its own receipt, then one coalesced read follows if
+another hint arrived. A changed filter, owner generation, or ended list lease
+still retires the old read.
+
 ## Live text (E3)
 
 Behind the capability `live.text` (`ui-core/src/livetext.ts`), which the bridge advertises only
