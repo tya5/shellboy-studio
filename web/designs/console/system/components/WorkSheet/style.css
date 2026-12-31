@@ -35,7 +35,7 @@
 .work-sheet-note{margin-inline-end:auto;min-inline-size:0;font:var(--type-caption);color:var(--muted)}
 @container app (width < 900px){.work-sheet-note{flex-basis:100%}}
 /* The body owns the one gap between its blocks; paragraphs and lists bring none, and a text action stands at the start. */
-.work-sheet-body :is(p, ul, ol, blockquote):not(:where(.message-markdown *)){margin-block:0}
+.work-sheet-body :is(p, ul, ol, blockquote):not(:where([data-reading-body] *)){margin-block:0}
 .work-sheet-body :is(.work-sheet-body, .stack, .work-sheet-region) > .btn{align-self:flex-start}
 .work-sheet-region:not([hidden]){display:flex;flex-direction:column;gap:var(--space-12)}
 /* One rhythm for every sheet: heading, body, failure and footer stand space-12 apart, and the body's text starts at the
