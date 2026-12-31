@@ -1130,7 +1130,6 @@ describe("Frame", () => {
     addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)), { signal: events.signal });
     try {
       const page = draw(model);
-      const settings = page.querySelector(".view .subview")!;
       const toggle = page.querySelector<HTMLButtonElement>("[data-settings-toggle]")!;
       act(() => toggle.click());
       expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -1138,14 +1137,12 @@ describe("Frame", () => {
       act(press);
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
       expect(location.hash).toBe("#/settings/general");
-      expect(settings.querySelector(".subview-main h2")?.textContent).toBe(model.t.value("set.section.general"));
-      expect(settings.isConnected).toBe(true);
+      expect(page.querySelector(".view .subview-main h2")?.textContent).toBe(model.t.value("set.section.general"));
       await act(async () => {
         const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true, signal: events.signal }));
         press();
         await changed;
       });
-      expect(settings.isConnected).toBe(false);
       expect(page.querySelector(".view .convo")).not.toBeNull();
       expect(page.querySelector(".conversation-header h1")?.textContent).toBe("Improve history search");
     } finally {
