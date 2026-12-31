@@ -67,7 +67,7 @@ it("opens an App by its address as a tab beside its Thread, shows it through a s
 
     const pressAlt = (digit: number) => {
       const e = altChord({ key: String(digit), code: `Digit${digit}`, bubbles: true, cancelable: true });
-      act(() => doc.body.dispatchEvent(e));
+      act(() => { doc.body.dispatchEvent(e); });
       return e.defaultPrevented;
     };
     (doc.activeElement as HTMLElement)?.blur();
