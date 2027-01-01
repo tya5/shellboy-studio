@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from '@preact/signals-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { showAuthMode, team, teamOidc } from './auth-mode';
+import { personal, showAuthMode, teamOidc } from './auth-mode';
 const probe = () => showAuthMode(signal('en' as const));
 
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; document.body.className = ''; });
@@ -39,11 +39,14 @@ it('does not duplicate the indicator and only clears it on explicit authenticati
   await probe(); expect(document.querySelector('.studio-no-auth')).toBeNull();
 });
 
-it.each([[{ authentication_required: true }, false], [{ authentication_required: true, team: true, team_oidc: false }, true]])('knows a Team front from %o', async (body, served) => {
+it.each([[{ authentication_required: true }, true], [{ authentication_required: false }, true], [{ authentication_required: true, team: true, team_oidc: false }, false]])('knows from %o whether the page is one person\'s, and keeps that over a read without an answer', async (body, own) => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => body }));
   await probe();
-  expect(team.value).toBe(served);
+  expect(personal.value).toBe(own);
   expect(teamOidc.value).toBe(false);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('synthetic')));
+  await probe();
+  expect(personal.value).toBe(own);
 });
 
 it('withdraws OIDC confirmation when a read is unknown without creating a no-auth warning', async () => {

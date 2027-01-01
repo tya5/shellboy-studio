@@ -43,6 +43,8 @@ export const arrangementIds = (state: Arrangement | undefined) => state ? panesO
  */
 const APPS = "#/apps/";
 export const appDocument = (appName: string, appQuery?: string): string => APP_DOCUMENT + formatRoute({ view: "conversation", appName, appQuery }).slice(APPS.length);
+/** The App's document key that an address names, if it names one. */
+export const routeDocument = (route: Route): string | undefined => route.appName === undefined ? undefined : appDocument(route.appName, route.appQuery);
 /** The address that shows a document key. */
 export const documentRoute = (key: string): Route => isThreadDocument(key) ? { view: "conversation", threadId: key } : parseRoute(APPS + key.slice(APP_DOCUMENT.length));
 export const isThreadDocument = (key: string): boolean => !key.startsWith(APP_DOCUMENT);
