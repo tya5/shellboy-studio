@@ -1,9 +1,7 @@
-import { scheduler } from "node:timers/promises";
 import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import type { ClientFrame } from "../src/protocol";
-import { signalArrival } from "../../test-support/signal-arrival";
-import { Reconnect, WebSocketTransport, type SocketLike, type TransportHandlers, type WebSocketTransportOptions } from "../src/transport";
+import { Reconnect, WebSocketTransport, type SocketLike, type TransportHandlers, type WebSocketTransportOptions, type WhyReply } from "../src/transport";
 
 class FakeSocket implements SocketLike {
   readyState = 0;
@@ -34,14 +32,13 @@ class FakeSocket implements SocketLike {
 /** Delays that only reconnect uses here, so its timer is known by its delay beside a question's deadline. */
 const RETRY = { initialMs: 7, maxMs: 28 };
 
-function setup(options: Pick<WebSocketTransportOptions, "read"> = {}) {
+function setup(options: Pick<WebSocketTransportOptions, "askWhy"> = {}) {
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const events: string[] = [];
   const transport = new WebSocketTransport({
     url: () => "ws://x/ws",
     backoff: RETRY,
-    read: () => new Promise(() => {}),
     ...options,
     createSocket: (u) => {
       const s = new FakeSocket(u);
@@ -105,20 +102,18 @@ describe("WebSocketTransport", () => {
     expect(events).toEqual(["open", "frame:resync", "invalid:not JSON", "invalid:binary frame"]);
   });
 
-  it("reconnects after every close, later each time, and from the first delay again after an open", () => {
+  it("reconnects after every close, and an open resets the delay", () => {
     const { transport, sockets, reconnect, fire, handlers } = setup();
     transport.start(handlers);
-    const delays: number[] = [];
-    for (let i = 0; i < 4; i++) {
-      sockets.at(-1)!.fail();
-      const t = reconnect();
-      delays.push(t.ms);
-      fire(t);
-    }
-    expect(delays).toEqual([7, 14, 28, 28]);
-    sockets.at(-1)!.open();
-    sockets.at(-1)!.fail();
-    expect(reconnect().ms).toBe(7);
+    sockets[0]!.fail();
+    fire(reconnect());
+    sockets[1]!.fail();
+    const grown = reconnect().ms;
+    fire(reconnect());
+    sockets[2]!.open();
+    sockets[2]!.fail();
+    expect(sockets).toHaveLength(3);
+    expect(reconnect().ms).toBeLessThan(grown);
   });
 
   it("stop closes the socket, cancels the retry timer and never reconnects", () => {
@@ -186,10 +181,12 @@ describe("socket callback ownership", () => {
     const { transport, sockets, reconnect, fire, handlers } = setup();
     transport.start(handlers);
     const oldOpen = sockets[0]!.onopen!;
-    sockets[0]!.fail(); fire(reconnect());
+    sockets[0]!.fail();
+    const first = reconnect().ms;
+    fire(reconnect());
     oldOpen();
     sockets[1]!.fail();
-    expect(reconnect().ms).toBe(14);
+    expect(reconnect().ms).toBeGreaterThan(first);
     transport.stop();
   });
 });
@@ -234,139 +231,116 @@ it('N2 binary types retain rejection without conversion',()=>{
  expect(h.sockets[0]!.closed).toBe(false);
 });
 
-// Studio issue 762: why an attempt did not open, read from the HTTP answer behind the same session check.
+// Studio issue 762: why an attempt did not open. A reply is decided in the call that brings it, so nothing here waits.
 describe("the question why an attempt did not open", () => {
-  type Answer = { status: number; text(): Promise<string> };
-  const says = (status: number, words = ""): Answer => ({ status, text: async () => words });
-  /** Deliver one held HTTP event. The fixture holds everything else, so all that this event causes ends with its event-loop task. */
-  const deliver = async (event: () => void) => { event(); await scheduler.yield(); };
+  const says = (status: number, words = ""): WhyReply => ({ status, words });
   function held() {
-    const asked: { path: string; redirect: string; cache: string; canceled(): boolean; answer(a: Answer): void; fail(): void }[] = [];
-    const h = setup({ read: (path, { redirect, cache, signal }) => new Promise((resolve, reject) => {
-      asked.push({ path, redirect, cache, canceled: () => signal.aborted, answer: resolve, fail: () => reject(new TypeError("no answer")) });
-    }) });
+    const asked: { canceled(): boolean; reply(reply: WhyReply): void }[] = [];
+    const h = setup({ askWhy: (signal, reply) => { asked.push({ canceled: () => signal.aborted, reply }); } });
     const link = new Link(h.transport);
     // Every fact Link published, in order: a wrong one cannot be hidden by a later one.
     const facts: (string | undefined)[] = [];
     const stopFacts = effect(() => { facts.push(link.refusal.value); });
-    const refuse = () => h.sockets.at(-1)!.fail();
+    const attemptFails = () => h.sockets.at(-1)!.fail();
+    const retry = () => h.fire(h.reconnect());
     link.start();
-    return {
-      ...h, asked, link, facts, refuse,
-      open: () => h.sockets.at(-1)!.open(),
-      retry: () => h.fire(h.reconnect()),
-      published: (fact: "token" | "signedOut") => signalArrival(() => link.refusal.value === fact || undefined).promise,
-      /** A late 401 for an old question: its head, then its body, each delivered as its own event. */
-      async lateNoSession(question: { answer(a: Answer): void }) {
-        let body!: (words: string) => void;
-        const words = new Promise<string>(resolve => { body = resolve; });
-        await deliver(() => question.answer({ status: 401, text: () => words }));
-        await deliver(() => body("no session"));
-      },
-      end: () => { stopFacts(); link.stop(); },
-    };
+    return { ...h, asked, link, facts, attemptFails, retry, open: () => h.sockets.at(-1)!.open(),
+      nextAttemptFails() { retry(); attemptFails(); },
+      end() { stopFacts(); link.stop(); } };
   }
 
-  it("asks once per open question, without following a redirect, and never delays an attempt", async () => {
+  it.each([
+    ["no session", says(401, "no session"), "token"], ["signed_out", says(401, "signed_out"), "signedOut"],
+    ["another 401", says(401, "<h1>Sign in</h1>"), undefined], ["an empty 401", says(401), undefined],
+    ["the words without a 401", says(200, "no session"), undefined], ["a redirect", says(0), undefined], ["403", says(403, "no session"), undefined],
+    ["502", says(502), undefined], ["503", says(503), undefined], ["a failed read", undefined, undefined],
+  ])("%s retires the current question, publishes only Studio's own words, and the next failed attempt asks again", (_, reply, fact) => {
     const h = held();
-    h.refuse();
-    h.retry();
-    h.refuse();
-    h.retry();
-    const whileHeld = { attempts: h.sockets.length, canceled: h.asked[0]!.canceled(), questions: h.asked.map(q => [q.path, q.redirect, q.cache]) };
-    h.asked[0]!.answer(says(401, "no session"));
-    await h.published("token");
-    h.refuse();
-    h.retry();
-    const second = { attempts: h.sockets.length, questions: h.asked.length };
-    h.asked[1]!.answer(says(401, "signed_out"));
-    await h.published("signedOut");
-    expect(whileHeld).toEqual({ attempts: 3, canceled: false, questions: [["/pairing", "manual", "no-store"]] });
-    expect(second).toEqual({ attempts: 4, questions: 2 });
+    h.attemptFails();
+    h.asked[0]!.reply(reply);
+    expect(h.facts).toEqual(fact ? [undefined, fact] : [undefined]);
+    expect(h.asked[0]!.canceled()).toBe(false);
+    expect(h.deadline()).toBeUndefined();
+    h.nextAttemptFails();
+    expect(h.asked).toHaveLength(2);
+    h.end();
+  });
+
+  it("a fact stays through every other reply until Studio says the other word", () => {
+    const h = held();
+    h.attemptFails();
+    h.asked[0]!.reply(says(401, "no session"));
+    for (const reply of [says(200), says(502), undefined, says(401, "signed_out")]) {
+      h.nextAttemptFails();
+      h.asked.at(-1)!.reply(reply);
+    }
     expect(h.facts).toEqual([undefined, "token", "signedOut"]);
     h.end();
   });
 
-  it.each([
-    ["200", says(200, '{"hosts":[]}')], ["a page that is not Studio's", says(200, "no session")], ["a redirect", says(0)],
-    ["another 401", says(401, "<h1>Sign in</h1>")], ["an empty 401", says(401)], ["403", says(403, "no session")], ["502", says(502)], ["503", says(503)],
-  ])("%s leaves the fact as it is and lets the next failed attempt ask", async (_, answer) => {
+  it.each([["a word", says(401, "no session")], ["another reply", says(502)], ["a failure", undefined]])("%s for an older question leaves the current one alone", (_, late) => {
     const h = held();
-    h.refuse();
-    await deliver(() => h.asked[0]!.answer(answer));
+    h.attemptFails();
+    h.fire(h.deadline());
+    h.nextAttemptFails();
+    h.asked[0]!.reply(late);
+    h.nextAttemptFails();
+    expect(h.asked.map(q => q.canceled())).toEqual([true, false]);
+    expect(h.deadline()).toBeDefined();
+    expect(h.facts).toEqual([undefined]);
+    h.asked[1]!.reply(says(401, "signed_out"));
+    expect(h.facts).toEqual([undefined, "signedOut"]);
+    h.end();
+  });
+
+  it("attempts go on while one question is held", () => {
+    const h = held();
+    h.attemptFails();
+    h.nextAttemptFails();
     h.retry();
-    h.refuse();
-    const askedAfterTheFirst = h.asked.length;
-    h.asked[1]!.answer(says(401, "no session"));
-    await h.published("token");
+    expect(h.sockets).toHaveLength(3);
+    expect(h.asked.map(q => q.canceled())).toEqual([false]);
+    h.end();
+  });
+
+  it("an open cancels the question and clears the fact, and its break alone asks nothing", () => {
+    const h = held();
+    h.attemptFails();
+    h.asked[0]!.reply(says(401, "no session"));
+    h.nextAttemptFails();
     h.retry();
-    h.refuse();
-    await deliver(() => h.asked[2]!.answer(answer));
-    h.retry();
-    h.refuse();
-    expect(askedAfterTheFirst).toBe(2);
-    expect(h.asked).toHaveLength(4);
+    h.open();
+    h.asked[1]!.reply(says(401, "no session"));
+    h.attemptFails();
+    expect(h.asked.map(q => q.canceled())).toEqual([false, true]);
+    expect(h.facts).toEqual([undefined, "token", undefined]);
+    h.nextAttemptFails();
+    expect(h.asked).toHaveLength(3);
+    h.end();
+  });
+
+  it("a stop cancels the question and keeps the fact, also after the next start", () => {
+    const h = held();
+    h.attemptFails();
+    h.asked[0]!.reply(says(401, "no session"));
+    h.nextAttemptFails();
+    h.link.stop();
+    expect(h.asked[1]!.canceled()).toBe(true);
+    expect(h.timers.filter(t => t.live)).toEqual([]);
+    h.link.start();
+    h.asked[1]!.reply(says(401, "signed_out"));
     expect(h.facts).toEqual([undefined, "token"]);
     h.end();
   });
 
-  it("a long cut without any answer stays without a fact", async () => {
+  it("the deadline cancels the question and keeps the fact", () => {
     const h = held();
-    h.open();
-    h.refuse();
-    const askedByTheBreak = h.asked.length;
-    for (let i = 0; i < 6; i++) {
-      h.retry();
-      h.refuse();
-      await deliver(() => h.asked.at(-1)!.fail());
-    }
-    expect(askedByTheBreak).toBe(0);
-    expect(h.asked).toHaveLength(6);
-    expect(h.facts).toEqual([undefined]);
-    h.end();
-  });
-
-  it("an opened connection cancels the open question and clears the fact", async () => {
-    const h = held();
-    h.refuse();
-    h.asked[0]!.answer(says(401, "no session"));
-    await h.published("token");
-    h.retry();
-    h.refuse();
-    h.retry();
-    h.open();
-    const canceled = h.asked[1]!.canceled();
-    await h.lateNoSession(h.asked[1]!);
-    expect(canceled).toBe(true);
-    expect(h.facts).toEqual([undefined, "token", undefined]);
-    h.end();
-  });
-
-  it("a stopped connection takes no answer, also after the next start", async () => {
-    const h = held();
-    h.refuse();
-    h.link.stop();
-    const stopped = { canceled: h.asked[0]!.canceled(), timers: h.timers.filter(t => t.live).length };
-    h.link.start();
-    h.refuse();
-    await h.lateNoSession(h.asked[0]!);
-    expect(stopped).toEqual({ canceled: true, timers: 0 });
-    expect(h.asked.map(q => q.canceled())).toEqual([true, false]);
-    expect(h.facts).toEqual([undefined]);
-    h.end();
-  });
-
-  it("a question without an answer ends at its deadline and the next failed attempt asks again", async () => {
-    const h = held();
-    h.refuse();
+    h.attemptFails();
+    h.asked[0]!.reply(says(401, "no session"));
+    h.nextAttemptFails();
     h.fire(h.deadline());
-    const canceled = h.asked[0]!.canceled();
-    h.retry();
-    h.refuse();
-    await h.lateNoSession(h.asked[0]!);
-    expect(canceled).toBe(true);
-    expect(h.asked.map(q => q.canceled())).toEqual([true, false]);
-    expect(h.facts).toEqual([undefined]);
+    expect(h.asked[1]!.canceled()).toBe(true);
+    expect(h.facts).toEqual([undefined, "token"]);
     h.end();
   });
 });

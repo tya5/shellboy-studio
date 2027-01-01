@@ -22,7 +22,7 @@ import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
 import { batch, computed, effect } from "@preact/signals-core";
-import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
+import { askPairing, DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
 import { AppModel, parseRoute, Preferences, sameEntry, type DesignContext, type PrefStore } from "../ui-core/src";
 
@@ -93,7 +93,7 @@ async function main(): Promise<void> {
       get pick() { return (globalThis as { showSaveFilePicker?: PageFileEffects["pick"] }).showSaveFilePicker?.bind(globalThis); },
     },
     retainedBudget: new RetainedBudget(),
-    connect: endpoint => new WebSocketTransport({ url: endpoint }),
+    connect: endpoint => new WebSocketTransport({ url: endpoint, askWhy: askPairing }),
     schedule: liveFrameBatch(scheduler.frame),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));

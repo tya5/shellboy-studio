@@ -47,13 +47,16 @@ export interface TimerApi {
   clear(handle: unknown): void;
 }
 
-/** The page's HTTP read, as `fetch` gives it. */
-export type PageRead = (path: string, init: { cache: "no-store"; redirect: "manual"; signal: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
+/** What came back to the question why an attempt did not open; undefined when the read failed. */
+export type WhyReply = { status: number; words: string } | undefined;
+/** Asks over HTTP, where the browser shows the answer a WebSocket hides. Only reads; the transport decides what a reply means. */
+export type AskWhy = (signal: AbortSignal, reply: (reply: WhyReply) => void) => void;
 
 export interface WebSocketTransportOptions {
   url: string | (() => string);
   createSocket?: (url: string) => SocketLike;
-  read?: PageRead;
+  /** Only the page's own connection asks; without it a failed attempt says nothing more. */
+  askWhy?: AskWhy;
   timers?: TimerApi;
   /** Reconnect delay doubles from `initialMs` to `maxMs` (limits, not latency claims). */
   backoff?: { initialMs: number; maxMs: number };
@@ -68,7 +71,6 @@ interface BrowserGlobals {
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (h: unknown) => void;
   location?: { protocol: string; host: string };
-  fetch?: PageRead;
 }
 const g = globalThis as unknown as BrowserGlobals;
 
@@ -114,17 +116,6 @@ export function defaultBridgeUrl(): string {
   return `${g.location.protocol === "https:" ? "wss" : "ws"}://${g.location.host}/ws`;
 }
 
-/**
- * The browser hides why a WebSocket did not open, so `/pairing`, behind the same session check, is read instead.
- * Only Studio's own words count: any other answer (a proxy's sign-in page, a redirect, 5xx) says nothing.
- */
-async function readRefusal(read: PageRead, signal: AbortSignal): Promise<ConnectionRefusal | undefined> {
-  const answer = await read("/pairing", { cache: "no-store", redirect: "manual", signal });
-  if (answer.status !== 401) return undefined;
-  const words = await answer.text();
-  return words === "no session" ? "token" : words === "signed_out" ? "signedOut" : undefined;
-}
-
 export class WebSocketTransport implements Transport {
   private handlers: TransportHandlers | undefined;
   private socket: SocketLike | undefined;
@@ -165,26 +156,30 @@ export class WebSocketTransport implements Transport {
   }
 
   private ask(): void {
-    if (this.question) return;
-    const timers = this.opts.timers ?? browserTimers;
+    const { askWhy, timers = browserTimers } = this.opts;
+    if (!askWhy || this.question) return;
     const abort = new AbortController();
     const question = { abort, deadline: timers.set(() => { if (this.question === question) this.dropQuestion(); }, QUESTION_MS) };
     this.question = question;
-    const read = this.opts.read ?? ((path, init) => g.fetch!(path, init));
-    const settle = (refusal?: ConnectionRefusal) => {
+    askWhy(abort.signal, reply => {
       if (this.question !== question) return;
-      this.dropQuestion();
+      this.retireQuestion();
+      // Only Studio's own words count: any other answer (a proxy's sign-in page, a redirect, 5xx) says nothing.
+      const refusal = reply?.status !== 401 ? undefined : reply.words === "no session" ? "token" : reply.words === "signed_out" ? "signedOut" : undefined;
       if (refusal) this.handlers?.onRefused(refusal);
-    };
-    void readRefusal(read, abort.signal).then(settle, () => settle());
+    });
   }
 
-  private dropQuestion(): void {
+  private retireQuestion(): typeof this.question {
     const question = this.question;
     this.question = undefined;
-    if (!question) return;
-    (this.opts.timers ?? browserTimers).clear(question.deadline);
-    question.abort.abort();
+    if (question) (this.opts.timers ?? browserTimers).clear(question.deadline);
+    return question;
+  }
+
+  /** Retire it unanswered. */
+  private dropQuestion(): void {
+    this.retireQuestion()?.abort.abort();
   }
 
   private connect(): void {
