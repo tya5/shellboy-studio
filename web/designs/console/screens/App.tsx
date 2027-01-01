@@ -430,10 +430,11 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
     firstSidebarRow, sidebarSelected, setFold, setDrawer, actions, canTag, editThreadTags, moveThread, instance } = sidebar;
   const data = model.data;
   const availability = data.availability.value;
-  const unavailable = availability === "ownerDown" || availability === "authNeeded" || !!list.error;
+  const signIn = availability === "token" || availability === "signedOut";
+  const unavailable = availability === "ownerDown" || signIn || !!list.error;
   const shown = !!list.members?.length || !!archive.members?.length || data.pinnedMembership.value.length > 0;
   // Without a row to keep, an unreachable owner's list is its note (the connection says why).
-  const note = unavailable && !shown ? availability === "authNeeded" ? "sign-in" as const : "unavailable" as const : undefined;
+  const note = unavailable && !shown ? signIn ? "sign-in" as const : "unavailable" as const : undefined;
   const pinError = data.pinnedError.value;
   const value: OwnerListValue = { t, lang: model.lang.value, present: model.sidebarRow, selected: sidebarSelected, leading: firstSidebarRow, clock: model.coarseNow,
     status: { note, loading: !note && !list.loaded && list.loading, empty: !note && panelPageState(list, false) === "empty", filtered: !!(query || activeFilters.length),
@@ -526,8 +527,8 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={appPage === undefined ? title : appTab(model, appPage).name}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
-          <AppsHost context={context} covered={conn === "authNeeded"} />
-          {conn === "authNeeded" ? <div class="auth-view"><AuthPrompt context={context} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation sidebarAvailable={appWidth >= 900} surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
+          <AppsHost context={context} covered={conn === "token"} />
+          {conn === "token" ? <div class="auth-view"><AuthPrompt context={context} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation sidebarAvailable={appWidth >= 900} surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} narrow={narrow} owners={context.owners} context={context} nextQuestion={nextQuestion} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} sidebarAvailable={appWidth >= 900} />}

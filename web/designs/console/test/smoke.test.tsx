@@ -1251,15 +1251,16 @@ describe("Frame", () => {
     expect(text(el.querySelector("footer.status")!)).toContain(model.t.value("conn.guidance.disconnected"));
     expect(text(el)).not.toContain("shellboy serve");
   });
-  it("shows a token prompt when the bridge keeps refusing the browser", async () => {
+  it("keeps a half-typed token through later attempts", async () => {
     const { model, t } = await fixtureModel();
     const el = draw(model);
-    act(() => {
-      t.drop();
-      t.handlers!.onClose();
-    });
+    act(() => { t.drop(); t.refuse("token"); });
     expect(text(el.querySelector(".view")!)).toContain("Connect to Studio");
-    expect(el.querySelector('.view .auth-view input[type="password"]')).toBeTruthy();
+    const field = el.querySelector<HTMLInputElement>('.view .auth-view input[type="password"]')!;
+    act(() => { field.value = "half"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { t.drop(); t.refuse("token"); });
+    expect(el.querySelector('.view .auth-view input[type="password"]')).toBe(field);
+    expect(field.value).toBe("half");
   });
 });
 

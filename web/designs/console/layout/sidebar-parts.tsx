@@ -31,9 +31,9 @@ function OwnerSection({ owner, context, stateId, children }: { owner: OwnerConte
   // else its Loading status; the bands and any machine level arrive together with the hello.
   const enrolled = context.owners ? context.owners.remote.value : null;
   if (enrolled === undefined) {
-    const availability = model.data.availability.value;
-    return <div class="sidebar-owner-section">{availability === "ownerDown" || availability === "authNeeded"
-      ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div>
+    const availability = model.data.availability.value, signIn = availability === "token" || availability === "signedOut";
+    return <div class="sidebar-owner-section">{availability === "ownerDown" || signIn
+      ? <div class="side-note" role="status">{t(signIn ? "owners.signIn" : "owners.unavailable")}</div>
       : <LoadingRows label={t("common.loading")} rows={2} />}</div>;
   }
   if (!enrolled) return <div class="sidebar-owner-section">{children}</div>;

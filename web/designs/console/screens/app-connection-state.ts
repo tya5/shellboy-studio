@@ -46,7 +46,7 @@ export function projectAppConnection(state: AppConnectionState, { connection, ow
   const refusal = failure ? (failure.kind === "protocol_mismatch" ? failure.message : undefined)
     : ownerRefusal(owner);
   const status: "connected" | "mismatch" | "disconnected" | "reconnecting" | "connecting" = connection === "connected" ? "connected" : refusal ? "mismatch"
-    : connection === "ownerDown" || connection === "authNeeded" ? "disconnected" : state.wasConnected ? "reconnecting" : "connecting";
+    : connection === "ownerDown" || connection === "token" || connection === "signedOut" ? "disconnected" : state.wasConnected ? "reconnecting" : "connecting";
   const trouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
   const startup = managedDesktop && !state.managedShellShown && connection !== "connected" && launcher
     ? trouble ? { kind: "trouble", launcher } as const : launcher.phase === "starting" ? { kind: "progress" } as const : undefined

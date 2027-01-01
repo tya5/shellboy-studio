@@ -17,7 +17,7 @@ function fixture() {
     calls.push({ path, body, signal, reply }); changed();
   }), () => record("denied"), reachable => record(reachable ? "reachable" : "lost"), clock);
   transport.start({ onOpen: () => record("open"), onClose: () => record("close"),
-    onFrame: frame => record(frame.t), onInvalidFrame() {}, onEnrolledChanges: () => record("hint") });
+    onFrame: frame => record(frame.t), onRefused() {}, onInvalidFrame() {}, onEnrolledChanges: () => record("hint") });
   return { clock, calls, events, transport, until, watch: (list: boolean, named?: { grant: string }) => transport.send({ t: "watch", thread_ids: [], list, named }) };
 }
 

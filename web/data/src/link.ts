@@ -4,7 +4,7 @@ import type { NamedWatch } from "./named-request-cut";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { fromBridgeError, type OpError } from "./errors";
 import type { ClientFrame, OwnerResponse, ServerFrame } from "./protocol";
-import type { EnrolledChanges, Transport } from "./transport";
+import type { ConnectionRefusal, EnrolledChanges, Transport } from "./transport";
 
 /**
  * Calls on the wire at once. Equals the bridge's per-session running bound
@@ -94,7 +94,7 @@ export class Link implements BridgeActions {
   private waiting = new Set<number>();
   private listeners = new Set<(e: LinkEvent) => void>();
   private readonly conn = signal<ConnectionState>("closed");
-  private readonly failed = signal(0);
+  private readonly refused = signal<ConnectionRefusal | undefined>(undefined);
   private started = false;
 
   constructor(private readonly transport: Transport) {}
@@ -103,9 +103,9 @@ export class Link implements BridgeActions {
   get connection(): ReadonlySignal<ConnectionState> {
     return this.conn;
   }
-  /** Consecutive closes without an open in between; a presentation may show a token prompt. */
-  get failedAttempts(): ReadonlySignal<number> {
-    return this.failed;
+  /** What Studio said this browser needs. Only an opened connection clears it. */
+  get refusal(): ReadonlySignal<ConnectionRefusal | undefined> {
+    return this.refused;
   }
 
   subscribe(listener: (e: LinkEvent) => void): () => void {
@@ -120,10 +120,11 @@ export class Link implements BridgeActions {
     this.transport.start({
       onOpen: () => {
         this.conn.value = "open";
-        this.failed.value = 0;
+        this.refused.value = undefined;
         this.emit({ kind: "open" });
       },
       onClose: () => this.onClose(),
+      onRefused: refusal => { this.refused.value = refusal; },
       onEnrolledChanges: changes => this.emit({ kind: "enrolled_changes", changes }),
       onInvalidFrame: (reason, call) => {
         if (call !== undefined) this.onUnreadableResult(call, reason);
@@ -341,7 +342,6 @@ export class Link implements BridgeActions {
 
   private onClose(): void {
     this.conn.value = this.started ? "connecting" : "closed";
-    this.failed.value += 1;
     const lost = [...this.inFlight.values()];
     const queued = this.queue;
     this.inFlight.clear();

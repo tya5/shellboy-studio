@@ -53,8 +53,8 @@ it.each([
     // The socket has not opened: a hello is expected.
     expect(loading()).toEqual([t("common.loading")]);
     expect([notes(), levels(), bands()]).toEqual([[], [], 0]);
-    // The bridge refuses the socket twice (signed out): its note, not Loading, and still no level or band.
-    await act(async () => { f.t.handlers!.onClose(); f.t.handlers!.onClose(); await flush(); });
+    // Studio answers that the browser has no session: its note, not Loading, and still no level or band.
+    await act(async () => { f.t.handlers!.onClose(); f.t.refuse("token"); await flush(); });
     expect(notes()).toEqual([t("owners.signIn")]);
     expect([loading(), levels(), bands()]).toEqual([[], [], 0]);
     // The first hello brings the final form at once.

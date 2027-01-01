@@ -15,7 +15,7 @@ Do not insert a banner into the mounted Console for a managed Core outage. Keep 
 
 ## Placement
 
-Never mount a notice strip between the main column header and the view (#552). The Studio release notice, the setup warning, the desktop diagnostic and App action errors without a nearer owner are not Notices: they share the bottom band's AppConnection slot (see [AppConnection](../../../screens/AppConnection.README.md)). The token prompt is the view content while authNeeded, and a refused Thread open fills the conversation body. A Thread list action failure is one bad Notice at the foot of the list, with Dismiss (Studio 653/685). A failed Work action in an open panel sheet uses that sheet's outcome; the bottom band takes a late or undismissed failure after close. Other notices retain their existing tone and wrapping inside their own region.
+Never mount a notice strip between the main column header and the view (#552). The Studio release notice, the setup warning, the desktop diagnostic and App action errors without a nearer owner are not Notices: they share the bottom band's AppConnection slot (see [AppConnection](../../../screens/AppConnection.README.md)). The token prompt is the view content while Studio answers that this browser has no session (#762), and a refused Thread open fills the conversation body. A Thread list action failure is one bad Notice at the foot of the list, with Dismiss (Studio 653/685). A failed Work action in an open panel sheet uses that sheet's outcome; the bottom band takes a late or undismissed failure after close. Other notices retain their existing tone and wrapping inside their own region.
 
 A trailing Dismiss icon sits at the inline end of the message's first line, its box centered on that line.
 

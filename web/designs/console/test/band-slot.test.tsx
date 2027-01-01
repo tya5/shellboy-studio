@@ -129,11 +129,13 @@ describe('header-to-view invariant and the always-present band slot', () => {
     }
   });
 
-  it('makes the token prompt the view content while authNeeded', async () => {
+  it('makes the token prompt the view content once Studio says the browser has no session, never for a long cut', async () => {
     const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
     const { host, step } = await mount(f);
-    await step(() => { f.t.drop(); f.t.handlers!.onClose(); });
-    expect(f.model.connection.value).toBe('authNeeded');
+    await step(() => { for (let i = 0; i < 5; i++) f.t.drop(); });
+    expect(host.querySelector('.auth-view')).toBeNull();
+    expect(host.querySelector('.view .convo')).not.toBeNull();
+    await step(() => f.t.refuse('token'));
     const view = host.querySelector('.view')!;
     expect(view.querySelector('.auth-view input[type="password"]')).not.toBeNull();
     expect(view.querySelector('.convo')).toBeNull();

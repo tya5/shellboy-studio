@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ClientFrame } from "../src/protocol";
-import { WebSocketTransport, type SocketLike, type TransportHandlers } from "../src/transport";
+import { flush } from "./harness";
+import { WebSocketTransport, type PageRead, type SocketLike, type TransportHandlers } from "../src/transport";
 
 class FakeSocket implements SocketLike {
   readyState = 0;
@@ -28,12 +29,13 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function setup() {
+function setup(read?: PageRead) {
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const events: string[] = [];
   const transport = new WebSocketTransport({
     url: () => "ws://x/ws",
+    ...(read && { read }),
     createSocket: (u) => {
       const s = new FakeSocket(u);
       sockets.push(s);
@@ -53,6 +55,7 @@ function setup() {
   const handlers: TransportHandlers = {
     onOpen: () => events.push("open"),
     onClose: () => events.push("close"),
+    onRefused: (r) => events.push(`refused:${r}`),
     onFrame: (f) => events.push(`frame:${f.t}`),
     onInvalidFrame: (r) => events.push(`invalid:${r}`),
   };
@@ -202,4 +205,95 @@ it('N2 binary types retain rejection without conversion',()=>{
  for(const data of [new ArrayBuffer(1),new Blob(['x'])])h.sockets[0]!.onmessage?.({data});
  expect(h.events.filter(e=>e==='invalid:binary frame')).toHaveLength(2);
  expect(h.sockets[0]!.closed).toBe(false);
+});
+
+// Studio issue 762: why an attempt did not open, read from the HTTP answer behind the same session check.
+describe("the question why an attempt did not open", () => {
+  type Answer = { status: number; text(): Promise<string> };
+  const says = (status: number, words = ""): Answer => ({ status, text: async () => words });
+  function held() {
+    const asked: { path: string; init: Parameters<PageRead>[1]; answer(a: Answer): Promise<void>; fail(): Promise<void> }[] = [];
+    const h = setup((path, init) => new Promise((resolve, reject) => {
+      asked.push({ path, init, answer: a => { resolve(a); return flush(); }, fail: () => { reject(new TypeError("no answer")); return flush(); } });
+    }));
+    const link = new Link(h.transport);
+    link.start();
+    // A close asks first and schedules the next attempt last.
+    const retry = () => { const t = h.timers.filter(t => t.live).at(-1)!; t.live = false; t.fn(); };
+    const deadline = () => h.timers.find(t => t.live && t.ms === 10000);
+    return { ...h, asked, link, retry, deadline, fact: () => link.refusal.value, last: () => h.sockets.at(-1)! };
+  }
+
+  it("asks once per open question, without following a redirect, and never delays an attempt", async () => {
+    const h = held();
+    h.last().fail(); h.retry(); h.last().fail(); h.retry();
+    expect(h.sockets).toHaveLength(3);
+    expect(h.asked.map(q => [q.path, q.init.redirect, q.init.cache])).toEqual([["/pairing", "manual", "no-store"]]);
+    await h.asked[0]!.answer(says(401, "no session"));
+    expect(h.fact()).toBe("token");
+    h.last().fail(); h.retry();
+    expect(h.asked).toHaveLength(2);
+    expect(h.sockets).toHaveLength(4);
+    await h.asked[1]!.answer(says(401, "signed_out"));
+    expect(h.fact()).toBe("signedOut");
+    h.link.stop();
+  });
+
+  it.each([
+    ["200", says(200, '{"hosts":[]}')], ["a page that is not Studio's", says(200, "no session")], ["a redirect", says(0)],
+    ["another 401", says(401, "<h1>Sign in</h1>")], ["an empty 401", says(401)], ["403", says(403, "no session")], ["502", says(502)], ["503", says(503)],
+  ])("%s leaves the fact as it is", async (_, answer) => {
+    const h = held();
+    h.last().fail();
+    await h.asked[0]!.answer(answer);
+    expect(h.fact()).toBeUndefined();
+    h.retry(); h.last().fail();
+    await h.asked[1]!.answer(says(401, "no session"));
+    h.retry(); h.last().fail();
+    await h.asked[2]!.answer(answer);
+    expect(h.fact()).toBe("token");
+    h.link.stop();
+  });
+
+  it("a long cut without any answer stays without a fact", async () => {
+    const h = held();
+    h.last().open(); h.last().fail();
+    expect(h.asked).toHaveLength(0);
+    for (let i = 0; i < 6; i++) { h.retry(); h.last().fail(); await h.asked[i]!.fail(); }
+    expect(h.fact()).toBeUndefined();
+    h.link.stop();
+  });
+
+  it("an opened connection drops the open question and clears the fact", async () => {
+    const h = held();
+    h.last().fail(); await h.asked[0]!.answer(says(401, "no session"));
+    h.retry(); h.last().fail(); h.retry(); h.last().open();
+    expect(h.fact()).toBeUndefined();
+    expect(h.asked[1]!.init.signal.aborted).toBe(true);
+    await h.asked[1]!.answer(says(401, "no session"));
+    expect(h.fact()).toBeUndefined();
+    expect(h.deadline()).toBeUndefined();
+    h.link.stop();
+  });
+
+  it("a stopped connection takes no answer, also after the next start", async () => {
+    const h = held();
+    h.last().fail(); h.link.stop();
+    expect(h.timers.filter(t => t.live)).toEqual([]);
+    h.link.start();
+    await h.asked[0]!.answer(says(401, "no session"));
+    expect(h.fact()).toBeUndefined();
+    h.link.stop();
+  });
+
+  it("a question without an answer ends at its deadline and the next failed attempt asks again", async () => {
+    const h = held();
+    h.last().fail(); h.deadline()!.fn();
+    expect(h.asked[0]!.init.signal.aborted).toBe(true);
+    await h.asked[0]!.answer(says(401, "no session"));
+    expect(h.fact()).toBeUndefined();
+    h.retry(); h.last().fail();
+    expect(h.asked).toHaveLength(2);
+    h.link.stop();
+  });
 });

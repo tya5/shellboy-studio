@@ -35,7 +35,7 @@
 .top{box-sizing:border-box;flex:none;height:var(--header-fit-wide);min-height:var(--header-fit-wide);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
 .crumb{margin:0;min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
-/* While authNeeded the token prompt is the view content (Studio 552); nothing mounts between the header and the view. */
+/* While Studio asks for the token, its prompt is the view content (Studio 552); nothing mounts between the header and the view. */
 .auth-view{flex:1 1 auto;min-block-size:0;display:flex;flex-direction:column;justify-content:center;padding:var(--space-24)}
 
 .layout-container{min-inline-size:0;min-block-size:0;display:flex;flex:1;gap:var(--space-8)}
