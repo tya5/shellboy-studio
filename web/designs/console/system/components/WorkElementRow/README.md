@@ -64,3 +64,7 @@ The saved reply recovery-wait notice (#711) uses one noninteractive notification
 row, the same as Recovery resumed. Its optional title is supplied by Conversation
 from the existing sender-title read. For unavailable titles use the generic label,
 never an ID. Do not use the row to indicate current recovery state or offer Retry.
+
+The start of an agent session (#768) uses the same notification row. Its words
+tell a first session, a session started over, and an older record that does not
+say which.

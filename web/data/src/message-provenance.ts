@@ -69,6 +69,10 @@ export function admitNotificationDescriptor(value:unknown):NotificationDescripto
    if(identifiedStart&&!admitInputOperationId(value.input_operation_id))return;
    break;
   case 'recovery_resumed': allowed=['kind'];break;
+  case 'agent_session_started_fresh':
+   allowed=['kind','start'];
+   if(Object.hasOwn(value,'start')&&!['fresh','handoff'].includes(value.start as string))return;
+   break;
   case 'reply_recovery_wait':
    allowed=['kind','thread_id'];
    if(typeof value.thread_id!=='string'||!value.thread_id.trim()||bytes.encode(value.thread_id).length>1024)return;

@@ -103,6 +103,9 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       switch (notification.kind) {
         case "turn_started": parts = [word("work.turnStarted")]; break;
         case "recovery_resumed": parts = [word("work.recoveryResumed")]; break;
+        case "agent_session_started_fresh":
+          parts = [word(notification.start === "fresh" ? "work.agentSessionFresh" : notification.start === "handoff" ? "work.agentSessionHandoff" : "work.agentSessionStarted")];
+          break;
         case "reply_recovery_wait":
           replyRecoveryThreadId = notification.thread_id;
           parts = [word("work.replyRecoveryWait")];

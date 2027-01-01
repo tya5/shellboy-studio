@@ -26,18 +26,20 @@ it('keeps the relation of a form within Core\'s limits whose numbers grow when w
 import {admitNotificationDescriptor} from '../src/message-provenance';
 const notifications=[
  {kind:'turn_started'}, {kind:'recovery_resumed'},
+ {kind:'agent_session_started_fresh'}, ...['fresh','handoff'].map(start=>({kind:'agent_session_started_fresh',start})),
  ...['first_seen','updated','removed'].map(observation=>({kind:'instructions_observed',observation})),
  {kind:'thread_settings_changed',changed_fields:['cwd','connection','model','effort']},
  ...['exited','failed','stopped'].map(state=>({kind:'shell_ended',execution_id:'exact-exec',state})),
  {kind:'shell_ended',execution_id:'exact-exec',state:'exited',exit_code:-2147483648},
  {kind:'shell_ended',execution_id:'exact-exec',state:'exited',exit_code:2147483647},
 ];
-it.each(notifications)('302 admits only public five-variant structure %j',value=>{
+it.each(notifications)('302 admits only the public structure of %j',value=>{
  expect(admitNotificationDescriptor(value)).toEqual(value);
 });
 it.each([
  null,{}, {kind:'future'}, {kind:'turn_started',body:'PRIVATE'},
  {kind:'instructions_observed',observation:'future'},
+ {kind:'agent_session_started_fresh',start:'resumed'},
  {kind:'thread_settings_changed',changed_fields:[]},
  {kind:'thread_settings_changed',changed_fields:['cwd','cwd']},
  {kind:'thread_settings_changed',changed_fields:['secret_value']},
