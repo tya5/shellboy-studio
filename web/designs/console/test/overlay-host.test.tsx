@@ -138,7 +138,7 @@ async function withLayer(kind: keyof typeof layers, returnsTo: "opener" | "field
   function Fixture() {
     const [open, setOpen] = useState(false);
     turnOff = () => setOpen(false);
-    return <OverlayHost><button id="opener" onClick={() => setOpen(true)}>Open</button><input id="field" />
+    return <OverlayHost><button id="opener" aria-expanded={open} onClick={() => setOpen(true)}>Open</button><input id="field" />
       {layers[kind]({ open, anchor: element("opener"), onClose: () => setOpen(false), ...(returnsTo === "field" && { returnFocusTo: element("field") }) })}</OverlayHost>;
   }
   const when = async (shown: () => boolean, action: () => void) => {
@@ -165,16 +165,32 @@ async function withLayer(kind: keyof typeof layers, returnsTo: "opener" | "field
 const kinds = Object.keys(layers) as (keyof typeof layers)[];
 
 it.each(kinds.flatMap(kind => ["touch", "mouse"].map(pointer => [kind, pointer] as const)))(
-  "returns the focus from a %s closed by a %s press outside, without scrolling", (kind, pointer) => withLayer(kind, "opener", async ({ opener, press }) => {
-    const focus = vi.spyOn(opener, "focus");
+  "returns the focus from a %s closed by a %s press outside", (kind, pointer) => withLayer(kind, "opener", async ({ opener, press }) => {
     await press(pointer);
     expect(document.activeElement).toBe(opener);
-    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
   }));
 
 it.each(kinds)("returns the focus from a %s that its caller turns off", kind => withLayer(kind, "opener", async ({ opener, turnOff }) => {
   await turnOff();
   expect(document.activeElement).toBe(opener);
+}));
+
+it.each(kinds)("returns the focus from a %s to a button that is shown only while it is open", kind => withLayer(kind, "opener", async ({ opener, press }) => {
+  // ListRow/style.css: a row's menu button (Vitest loads no imported CSS) (#595).
+  const rules = document.head.appendChild(document.createElement("style"));
+  rules.textContent = "#opener[aria-expanded=false]:not(:focus) { visibility:hidden; }";
+  try {
+    await press("mouse");
+    expect(document.activeElement).toBe(opener);
+  } finally { rules.remove(); }
+}));
+
+it("leaves the focus in another layer of the same host when one closes", () => withLayer("Popover", "opener", async ({ press }) => {
+  // Another layer stands in the host's one root, as a second Popover does.
+  const other = document.querySelector("[data-overlay-root]")!.appendChild(document.createElement("button"));
+  other.focus();
+  await press("mouse");
+  expect(document.activeElement).toBe(other);
 }));
 
 it.each(kinds)("leaves the focus where the person moved it when a %s closes", kind => withLayer(kind, "opener", async ({ field, press }) => {

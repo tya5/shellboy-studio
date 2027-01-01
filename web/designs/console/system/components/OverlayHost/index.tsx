@@ -6,7 +6,8 @@ import { tabStops, visibleFocusTarget } from "../../focus";
 import { followVisibleViewport } from "../../visible-viewport";
 import "./style.css";
 
-type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElement | null };
+/** `slot`: where the layer is mounted, shared with others. `surface`: the layer's own box, for whether it holds the focus. */
+type Child = { slot: HTMLElement; surface: () => HTMLElement | null; close: () => void; returnFocus: () => HTMLElement | null };
 const modalSelector = 'dialog[data-overlay-modal][open]';
 
 const keyboardLayerSelector = 'dialog[open], [role="dialog"][aria-modal="true"]:not(dialog):not([hidden]), [data-keyboard-layer]';
@@ -63,7 +64,7 @@ function createOwner() {
       const giveBack = () => restore(entry, node => !opensKeyboard(node));
       return {
         dismiss() {
-          const owned = nowhere() || entry.slot.contains(document.activeElement);
+          const owned = nowhere() || !!entry.surface()?.contains(document.activeElement);
           entry.close();
           if (owned) giveBack();
         },
@@ -106,16 +107,16 @@ export function ModalSurface({ children }: { children: ComponentChildren }) {
 
 export function useOverlayOwner() { return useContext(Host)?.owner; }
 
-export function useFloatingSurface(open: boolean, anchor: HTMLElement | null, close: () => void, returnFocus: () => HTMLElement | null) {
+export function useFloatingSurface(open: boolean, anchor: HTMLElement | null, surface: () => HTMLElement | null, close: () => void, returnFocus: () => HTMLElement | null) {
   const host = useContext(Host);
   const owner = host?.owner;
   const slot = host?.root ? host.owner.slot(host.root, anchor) : null;
-  const latest = useRef({ close, returnFocus });
+  const latest = useRef({ surface, close, returnFocus });
   const layer = useRef<{ dismiss(): void }>();
-  latest.current = { close, returnFocus };
+  latest.current = { surface, close, returnFocus };
   useLayoutEffect(() => {
     if (!open || !slot || !owner) return;
-    const registered = owner.register({ slot, close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() });
+    const registered = owner.register({ slot, surface: () => latest.current.surface(), close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() });
     layer.current = registered;
     return registered.retire;
   }, [open, slot, owner]);

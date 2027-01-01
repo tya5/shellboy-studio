@@ -37,7 +37,7 @@ export function EffortRow({ value, label, labels, disabled, disabledReason, onSe
   const refocus = useRef(false);
   const leave = () => { refocus.current = !!row.current?.contains(document.activeElement); setDraft(undefined); };
   // Escape leaves the field first; the popup is the next layer.
-  useFloatingSurface(editing, row.current, leave, () => null);
+  useFloatingSurface(editing, row.current, () => row.current, leave, () => null);
   useLayoutEffect(() => {
     if (editing) row.current?.querySelector("input")?.focus();
     else if (refocus.current) row.current?.querySelector<HTMLElement>("button:last-of-type")?.focus();
