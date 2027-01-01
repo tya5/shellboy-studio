@@ -83,7 +83,7 @@ export interface ThreadWorkInputs {
 }
 
 export interface WorkSubject {
-  /** Exact only on a complete accepted cut; a retained cut keeps its count after a disconnect or failure. */
+  /** Not exact only where the owner said there are more; a retained cut keeps its count after a disconnect or failure. */
   readonly count: CountEvidence;
   readonly state: SubjectState;
 }
@@ -105,7 +105,7 @@ export interface ThreadWork extends WorkRegions, WorkSubject {
 export function threadWork({ read, shells, shellSummary, savedMessageIds, messageBodies, connected, calls, modelStep: step }: ThreadWorkInputs): ThreadWork {
   const regions = workRegions(read?.value, shells, shellSummary, savedMessageIds, messageBodies);
   const open = calls?.calls ?? [], omitted = calls?.omitted ?? 0, callsExact = calls?.exact ?? true;
-  const modelStep = open.length ? undefined : step;
+  const modelStep = open.length + omitted ? undefined : step;
   if (open.length) {
     regions.running.push(...open.map((call): WorkRow => ({ id: call.id, state: "running", call: true, startedAt: call.received_at,
       label: toolLabel(call.display?.description, call.display?.argument_excerpt, call.name),
@@ -115,15 +115,16 @@ export function threadWork({ read, shells, shellSummary, savedMessageIds, messag
     regions.running.sort((a, b) => -compareSendKeys(sendKey(a.startedAt), sendKey(b.startedAt)));
   }
   const loaded = read?.value !== undefined;
-  const pageComplete = loaded && regions.coverage === "complete";
-  const subject = (rows: number, complete: boolean): WorkSubject => ({
-    count: loaded || rows ? { count: rows, exact: complete } : undefined,
+  const pageExact = regions.coverage !== "partial";
+  // `exact` is false only where the owner said there are more; a first read under way is the state's to say.
+  const subject = (rows: number, exact: boolean): WorkSubject => ({
+    count: loaded || rows ? { count: rows, exact } : undefined,
     // A lost connection keeps the shown rows in their state; only a read that failed while connected is stale (#603).
     state: readFailed(read?.error) ? loaded || rows ? "stale" : "failed"
       : !connected && !loaded && !rows ? "unavailable"
-      : rows ? "ready" : complete ? "empty" : loaded ? "partial" : "loading",
+      : rows ? "ready" : !loaded ? "loading" : exact ? "empty" : "partial",
   });
   const running = regions.running.length + omitted;
   const rows = running + regions.pending.length + (modelStep ? 1 : 0);
-  return { ...regions, runningCount: { count: running, exact: regions.coverage !== "partial" && callsExact }, ...(modelStep ? { modelStep } : {}), ...subject(rows, pageComplete && callsExact), held: { rows: regions.pending, ...subject(regions.pending.length, pageComplete) } };
+  return { ...regions, runningCount: { count: running, exact: pageExact && callsExact }, ...(modelStep ? { modelStep } : {}), ...subject(rows, pageExact && callsExact), held: { rows: regions.pending, ...subject(regions.pending.length, pageExact) } };
 }

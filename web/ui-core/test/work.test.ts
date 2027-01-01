@@ -35,6 +35,12 @@ describe("bounded conversation work", () => {
     expect(work({ calls })).toMatchObject({ running: [{ label: "Bash", call: true }], count: { count: 1, exact: true }, runningCount: { count: 1, exact: true } });
     expect(work({ calls }).modelStep).toBeUndefined();
     expect(work({ calls, read: { value: { items: [], next_cursor: "more" } } }).runningCount).toEqual({ count: 1, exact: false });
+    // Calls run although none of them fit in the list: the step is theirs, not the model's.
+    const unlisted = work({ calls: { calls: [], omitted: 2, exact: true } });
+    expect(unlisted).toMatchObject({ running: [], count: { count: 2, exact: true }, runningCount: { count: 2, exact: true } });
+    expect(unlisted.modelStep).toBeUndefined();
+    // A call before the first Work page: nobody said there are more.
+    expect(work({ calls, read: undefined })).toMatchObject({ state: "ready", count: { count: 1, exact: true }, held: { state: "loading", count: undefined } });
     // The owner left this Thread out of its list: no call is known, and there may be one.
     const unknown = { calls: [], omitted: 0, exact: false };
     expect(work({ calls: unknown })).toMatchObject({ modelStep: {}, count: { count: 1, exact: false }, runningCount: { count: 0, exact: false }, held: { count: { count: 0, exact: true } } });

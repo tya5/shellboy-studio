@@ -798,6 +798,7 @@ impl Hub {
             return false;
         }
         inner.owner = OwnerState::Unreachable;
+        Self::retire_open_calls(&mut inner);
         for session in inner.sessions.values_mut() {
             Self::supersede_with_resync(session);
             session.pending.owner = Some(OwnerEvent::Unreachable);
@@ -805,6 +806,15 @@ impl Hub {
         }
         self.losses.send_modify(|losses| *losses += 1);
         true
+    }
+
+    /// A lost owner's list goes with the state that says so: no later tab and no undelivered frame gets it.
+    /// A tab keeps the calls it was told, as it keeps its running shells (#603).
+    fn retire_open_calls(inner: &mut Inner) {
+        inner.open_calls = None;
+        for session in inner.sessions.values_mut() {
+            session.pending.open_calls = None;
+        }
     }
 
     pub(crate) fn owner_unreachable(
@@ -819,6 +829,7 @@ impl Hub {
         });
         let announce = announce || inner.owner != next;
         inner.owner = next;
+        Self::retire_open_calls(&mut inner);
         #[cfg(unix)]
         {
             inner.owner_observed = true;
@@ -1199,8 +1210,6 @@ impl Hub {
     pub fn live_clear(&self) {
         let mut inner = self.lock();
         inner.live.clear();
-        // A tab keeps the calls it shows, as it keeps its running shells (#603).
-        inner.open_calls = None;
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
@@ -1943,12 +1952,24 @@ mod tests {
             capped("z:5"),
             "a capped first list of another Core"
         );
-        hub.live_clear();
-        assert_eq!(
-            told(&tab),
-            None,
-            "a lost connection leaves what the tab shows"
-        );
+        // Either way a loss is found, it retires the held list and a frame no tab was sent yet.
+        for found_by_a_call in [true, false] {
+            apply(None, Some((vec![calls("z", &["6"])], false)));
+            if found_by_a_call {
+                assert!(hub.report_no_core(hub.waits(), Some("two")));
+            } else {
+                hub.owner_unreachable(None, None, true);
+            }
+            let (late, _) = hub.register().unwrap();
+            for tab in [&tab, &late] {
+                assert_eq!(told(tab), None);
+            }
+            apply(
+                Some(("two", OwnerEvent::Connected)),
+                Some((vec![calls("z", &["7"])], false)),
+            );
+            assert_eq!(told(&tab), whole("z:7"));
+        }
         apply(connect, Some((vec![], false)));
         assert_eq!(told(&tab), whole(""));
     }

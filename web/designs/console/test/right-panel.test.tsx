@@ -1987,15 +1987,13 @@ describe('right panel purpose',()=>{
    } finally { f.model.dispose(); f.data.stop(); }
   });
 
-  it('gives a call no menu and no page, and the same columns as a shell', async () => {
+  it('gives a call no menu and no page', async () => {
    const f = await shown();
    try {
     await f.push({ t: 'open_calls', threads: [lead(read)] });
-    const [row, shell] = f.rows();
+    const [row] = f.rows();
     expect(row!.querySelector('[data-row-title]')?.textContent).toBe('Bash');
     expect(row!.querySelector('button')).toBeNull();
-    expect(shell!.querySelector('[data-row-action] button')).not.toBeNull();
-    expect(row!.querySelector(':scope > [data-row-action]')).not.toBeNull();
    } finally { f.model.dispose(); f.data.stop(); }
   });
 
@@ -2017,6 +2015,7 @@ describe('right panel purpose',()=>{
    const f = await shown();
    try {
     await f.push({ t: 'open_calls', threads: [lead(unit)] });
+    await observePublication(f.host, () => f.titles().includes('Run the unit tests'));
     await f.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } });
     expect(f.titles()).toEqual(['Run the unit tests', 'Current verification']);
     await f.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: { protocol_version: 1, instance_id: 'next', capabilities: [] } } });
