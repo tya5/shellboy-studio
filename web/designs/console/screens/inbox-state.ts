@@ -1,13 +1,12 @@
 import { formatAge } from "../../../ui-core/src/format";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
-import type { InboxRow } from "../../../ui-core/src/route";
 import { countFromCut, type CountCut } from "../../../ui-core/src/accepted-page";
 
 export type InboxAction =
   | { type: "answer"; id: string; input: Parameters<PendingAdapter["answer"]>[1] }
   | { type: "cancel"; id: string };
-export type InboxIntent = InboxAction | { type: "pick"; id: string; recipient?: string } | { type: "openEnrolled"; row: Extract<InboxRow, { endpoint: string }> }
+export type InboxIntent = InboxAction | { type: "pick"; id: string; recipient?: string }
   | { type: "clearTarget" | "moreHuman" | "retryHuman" | "retryHandoff" | "moreRecipients" | "retryRecipients" } | { type: "moreGroup" | "retryGroup"; name: string };
 export type InboxState = {
   owner?: OwnerScope;
@@ -15,11 +14,10 @@ export type InboxState = {
   directory?: string | undefined;
   picked?: string | undefined;
   current?: string | undefined;
-  targetStatus?: TargetStatus | undefined;
 };
-type TargetStatus = "loading" | "partial" | "failed" | "unavailable";
-type TargetRead = { id: string; humanIds: readonly string[]; status: TargetStatus };
-type Event = { type: "visible"; ids: readonly string[]; target?: TargetRead | undefined } | { type: "pick"; id: string };
+type OpenStatus = "loading" | "partial" | "failed" | "unavailable";
+/** `open`: the question to the person that the history entry names; the desktop's pick stays on it when the entry goes. */
+type Event = { type: "visible"; ids: readonly string[]; open?: string | undefined } | { type: "pick"; id: string };
 
 export function nextHumanQuestion(loaded: boolean | undefined, items: readonly { id: string }[], shown?: string) {
   if (!loaded || !items.length) return;
@@ -33,7 +31,7 @@ export function nextHumanQuestion(loaded: boolean | undefined, items: readonly {
  * one in this visit, so the entry names nothing. The first pages alone prove nothing: `partial`. A question that was shown
  * and then left the list is `unavailable`.
  */
-export type RowStatus = "shown" | TargetStatus | "absent";
+export type RowStatus = "shown" | OpenStatus | "absent";
 export function rowStatus(list: CountCut, failed: boolean, held: boolean, seen: boolean): RowStatus {
   if (held) return "shown";
   if (seen) return "unavailable";
@@ -56,15 +54,10 @@ export function transitionInbox(previous: InboxState, owner: OwnerScope, directo
     : { owner, directory };
   switch (event.type) {
     case "visible": {
-      const { ids, target } = event;
-      if (target) {
-        const current = target.humanIds.includes(target.id) ? target.id : undefined;
-        const targetStatus = current === undefined ? target.status : undefined;
-        return current === state.current && targetStatus === state.targetStatus ? state : { ...state, current, targetStatus };
-      }
-      const current = state.picked !== undefined && ids.includes(state.picked) ? state.picked
-        : state.current !== undefined && ids.includes(state.current) ? state.current : ids[0];
-      return current === state.current && state.targetStatus === undefined ? state : { ...state, current, targetStatus: undefined };
+      const { ids, open } = event;
+      const current = open ?? (state.picked !== undefined && ids.includes(state.picked) ? state.picked
+        : state.current !== undefined && ids.includes(state.current) ? state.current : ids[0]);
+      return current === state.current ? state : { ...state, current };
     }
     case "pick": return { ...state, picked: event.id };
   }

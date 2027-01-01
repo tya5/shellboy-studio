@@ -5,8 +5,8 @@ export const SETTINGS_SECTIONS = ["general", "home", "connections", "storage", "
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
-/** A question of an Inbox list that has no address of its own, with the evidence that names it: the data directory, or the endpoint and its grant. */
-export type InboxRow = { messageId: string } & ({ recipient: string; directory: string | undefined } | { endpoint: string; grant: string });
+/** A question of an Inbox list that has no address of its own, with what names its list: the recipient, or the endpoint and its grant. */
+export type InboxRow = { messageId: string } & ({ recipient: string } | { endpoint: string; grant: string });
 /** The row of an Inbox list that opened a question: its list (`human`, a recipient or an endpoint) and its question. */
 export type InboxOpener = { list: string; id: string };
 interface LocalRoute {
@@ -48,9 +48,9 @@ export const sameEntry = (a: Route, b: Route) => formatRoute(a) === formatRoute(
 
 function inboxEntry(entryState: unknown): Pick<LocalRoute, "inboxRow" | "fromList"> {
   const held = (entryState as { inbox?: { row?: Record<string, unknown>; fromList?: Record<string, unknown> } } | null)?.inbox;
-  const { messageId, recipient, directory, endpoint, grant } = held?.row ?? {};
+  const { messageId, recipient, endpoint, grant } = held?.row ?? {};
   const row: InboxRow | undefined = typeof messageId !== "string" ? undefined
-    : typeof recipient === "string" ? { messageId, recipient, directory: typeof directory === "string" ? directory : undefined }
+    : typeof recipient === "string" ? { messageId, recipient }
     : typeof endpoint === "string" && typeof grant === "string" ? { messageId, endpoint, grant } : undefined;
   const { list, id } = held?.fromList ?? {};
   return { ...row && { inboxRow: row }, ...typeof list === "string" && typeof id === "string" && { fromList: { list, id } } };

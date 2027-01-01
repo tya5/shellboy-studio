@@ -231,13 +231,50 @@ it("keeps another recipient's question and its way back through a reload, withou
     act(() => again.press(again.back()!));
     expect(again.browser.asked).toBe(1);
   } finally { again.close(); }
-  // Another data directory holds no such row, whatever its lists name.
-  const moved = { ...state as object, inbox: { row: { messageId: "c1", recipient: "claude", directory: "/temp/owner-b" }, fromList: { list: "claude", id: "c1" } } };
-  const other = await inbox({ start: "#/inbox", state: moved });
+  // A row that its whole list does not hold.
+  const gone = { ...state as object, inbox: { row: { messageId: "c9", recipient: "claude" }, fromList: { list: "claude", id: "c9" } } };
+  const other = await inbox({ start: "#/inbox", state: gone });
   try {
     await other.when(() => other.list() && !!other.row("Review the outline."));
     await other.open("Review the outline.");
   } finally { other.close(); }
+});
+
+it.each(["Question 7.", "Review the outline."])("keeps an open question over a new Core of the same data directory, and shows the list of another one: %s", async question => {
+  const p = await inbox();
+  const announce = (instance_id: string, data_dir: string) => p.f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir,
+    owner: { state: "connected", info: { protocol_version: 5, instance_id, operation_epoch: instance_id, capabilities: ["history.window", "events.named_request_fence"] } } });
+  try {
+    await p.open(question);
+    const read = p.f.t.request("message.recipients", () => true);
+    act(() => announce("i2", "/temp/owner-a"));
+    await read;
+    expect(p.alone(question)).toBe(true);
+    // The other directory has a question of the same ID.
+    await p.when(() => p.list() && !!p.row(question), () => announce("i3", "/temp/owner-b"));
+    expect(p.browser.hash).toBe("#/inbox");
+    expect(p.focused().textContent).toBe("Inbox");
+  } finally { p.close(); }
+});
+
+it("goes to the heading, not to the row before, when the last question is answered", async () => {
+  const p = await inbox();
+  try {
+    await p.open("Question 12.");
+    await p.write();
+    const sent = await p.send(), left = p.step();
+    act(() => p.accept(sent));
+    await left;
+    await p.when(p.list, () => p.browser.deliver());
+    p.closes("q12");
+    await p.when(() => !p.row("Question 12."));
+    expect(p.focused().textContent).toBe("Inbox");
+    // A row that goes with the focus on it, without an answer, leaves it to the one before.
+    act(() => p.row("Question 11.")!.focus());
+    p.closes("q11");
+    await p.when(() => !p.row("Question 11."));
+    expect(p.focused()).toBe(p.row("Question 10."));
+  } finally { p.close(); }
 });
 
 it("walks the questions to you from the list and from an open one, in one step of history", async () => {
@@ -264,13 +301,16 @@ it("leaves with the answer that was sent alone, whatever the width is when it is
     await p.write();
     const sent = await p.send();
     await p.when(() => p.text().includes("Question 2.") && !p.back(), () => p.resize(false));
+    // The answered question goes first, then one before it.
+    p.closes("q7");
+    await p.when(() => !p.row("Question 7."));
+    p.closes("q3");
+    await p.when(() => !p.row("Question 3."));
     const left = p.step();
     act(() => p.accept(sent));
     await left;
     await p.when(() => p.focused() === p.row("Question 8."), () => p.browser.deliver());
     expect(p.browser.hash).toBe("#/inbox");
-    p.closes("q7");
-    await p.when(() => !p.row("Question 7."));
     expect(p.focused()).toBe(p.row("Question 8."));
   } finally { p.close(); }
   const wide = await inbox();

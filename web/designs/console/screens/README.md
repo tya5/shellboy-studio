@@ -104,17 +104,18 @@ At desktop width the list and one question stand side by side. At phone width th
 alone, without a marked row, or one question alone under `SidePanelBack`. The history entry, and nothing else, says
 which question is open: a question to the person by its address, a read-only row or a row of another Core by the
 entry's own state (`routeEntryState`), which also names the row that opened it from the list; the next question in its
-place keeps that row. A row is named with its data directory, or its endpoint and grant, and names nothing anywhere
-else. Only a complete list without it ends the entry; the first pages alone show `Partial` with
-that list's own Show more. The list's own first
-selection is never an open question.
+place keeps that row. `InboxView` works out the open question once per render: its row, its list, its status and whether
+it stands alone. Only a complete list without the row ends the entry; the first pages alone show `Partial` with that
+list's own Show more. Another data directory ends it too: the model puts `#/inbox` in its place, as does an endpoint or
+grant that is no longer the connected one. The list's own first selection is never an open question.
 
 Back steps back when the list opened the question, and otherwise puts the list in its place. Only the accepted
 outcome of the person's own answer or withdrawal makes the same movement, and only in the visit it was sent from, when it
 was pressed on a question that stood alone; the width at the outcome decides nothing. A question that somebody else closes
-stays with its status. `useInboxTurns` owns the list's position and the focus:
-the row that opened the question, after the person's own answer the row now in the answered one's place, or the heading. Nothing
-else moves the focus except the loss of the focused control. A list's failure and Retry stand under the question
+stays with its status. `useInboxTurns` owns the list's position and the focus, by two rules. A return goes to the row that
+opened the question, or after the person's own answer to the row now at exactly the answered one's place; without one, to
+the heading. Recovery serves only a control that goes with the focus on it: Back on a question, in the list the row now in
+its place or the one before. A list's failure and Retry stand under the question
 they block as a Notice, so they never move it.
 
 ## Activity panel

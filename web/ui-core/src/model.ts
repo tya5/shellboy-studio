@@ -756,6 +756,9 @@ export class AppModel {
         if (moved) {
           for (const id of this.slots.peek().keys()) this.retireBinding(id, "removed");
           this.resetConversationPanel();
+          // An open question of the directory before names nothing in this one; another Core's question is not this owner's.
+          const open = this.route.peek();
+          if (open.view === "inbox" && (open.messageId !== undefined || open.inboxRow && "recipient" in open.inboxRow)) this.navigate({ view: "inbox" }, "replace");
         }
         this.arrangementDirectory = directory;
         const selection = this.selection.peek();
