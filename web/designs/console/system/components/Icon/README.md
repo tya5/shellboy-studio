@@ -131,7 +131,7 @@ Styles: style.css in this directory
 
 Sidebar and shared state roles (Orca sidebar and Lucide semantics):
 - `status.running`: in-progress Thread or shell (open rotating arc; stationary when motion is reduced).
-- `status.error`: Thread recovery or failure (circle and exclamation).
+- `status.error`: Thread recovery or failure, or an App with errors (circle and exclamation).
 - `status.waiting`: a Run inside its own wait (circle and center dot).
 - `status.awaiting`: needs a human answer (circle help; same outer diameter as every StatusMark).
 - `status.complete`: completed (circle check), and `status.failed`: failed (circle alert); all use the same outer diameter.

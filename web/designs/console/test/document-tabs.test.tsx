@@ -25,3 +25,20 @@ it('Delete on a focused deleted face leaves the live tab open', () => {
     expect(host.querySelector('[aria-selected=true]')?.textContent).toBe('Live');
   } finally { act(() => render(null, host)); host.remove(); }
 });
+
+it('an App tab shows the Apps grid, and the error mark instead while the App has errors', () => {
+  const host = document.body.appendChild(document.createElement('div'));
+  const draw = (errors?: string) => act(() => render(<DocumentTabs tabs={[{ id: 'board', name: 'Board', app: true, ...(errors && { mark: 'error' as const, description: errors }) }]}
+    selected="board" label="Open tabs" panel="conversation" identify={id => id} select={() => {}} close={() => {}} focus={() => {}}
+    closeLabel="Close tab" rowMenuLabel="Tab actions" closeName={name => `Close ${name}`} />, host));
+  const seen = () => ({ name: host.querySelector('[role=tab]')!.getAttribute('aria-label'), error: !!host.querySelector('.document-tab [data-status=error]'),
+    marks: host.querySelectorAll('.document-tab-mark svg').length });
+  try {
+    draw();
+    expect(seen()).toEqual({ name: 'Board', error: false, marks: 1 });
+    draw('Errors in this app: 2');
+    expect(seen()).toEqual({ name: 'Board, Errors in this app: 2', error: true, marks: 1 });
+    draw();
+    expect(seen()).toEqual({ name: 'Board', error: false, marks: 1 });
+  } finally { act(() => render(null, host)); host.remove(); }
+});

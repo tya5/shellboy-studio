@@ -2833,7 +2833,7 @@ describe("Apps", () => {
       model.apps.report("board", { kind: "script", message: "<b>boom</b>", where: "app.js:3" }, "");
     });
     const copy = model.t.value;
-    // The grid mark and the tab's name carry the count; the tab menu holds the last error and Send.
+    // The tab's name carries the count; the tab menu holds the last error and Send.
     expect(el.querySelector(`[role="tab"][aria-label="Board, ${copy("apps.errors", { n: 1 })}"]`)).toBeTruthy();
     const send = await tabMenu(el, "Send to the bound Thread");
     expect(text(send.closest("[role=menu]")!)).toContain("<b>boom</b>");

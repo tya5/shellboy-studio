@@ -1,4 +1,4 @@
-import type { JSX } from "preact";
+import type { JSX, Ref } from "preact";
 import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
@@ -10,7 +10,8 @@ type RowMenuOptions = { label: string; entries: MenuEntry[]; captureIntent?: boo
 type RowMenuControl = {
   label: string; triggerId: string; menuId: string; anchor: HTMLElement | null; returnFocusTo: HTMLElement | null; entries: MenuEntry[];
   openMethod: "pointer" | "keyboard"; pointerPosition: { x: number; y: number } | null;
-  toggle(event: JSX.TargetedMouseEvent<HTMLButtonElement>): void; close(): void; tabExit(backward: boolean): HTMLElement | undefined;
+  /** `trigger`: the menu's own button, when another control was pressed. */
+  toggle(event: JSX.TargetedMouseEvent<HTMLButtonElement>, trigger?: HTMLButtonElement | null): void; close(): void; tabExit(backward: boolean): HTMLElement | undefined;
 };
 export type RowMenuState = { open: boolean; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; control?: RowMenuControl };
 
@@ -57,9 +58,9 @@ export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
         if ("capture" in entry && entry.capture) return old ? [old] : [];
         return options.captureIntent && "establish" in entry ? [{ ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false }] : [entry];
       }) : options.entries,
-      toggle: (event) => {
+      toggle: (event, trigger) => {
         if (open) setOpen(false);
-        else { setOpenMethod(event.detail === 0 ? "keyboard" : "pointer"); setPointerPosition(null); show(event.currentTarget, event.currentTarget); }
+        else { setOpenMethod(event.detail === 0 ? "keyboard" : "pointer"); setPointerPosition(null); const button = trigger ?? event.currentTarget; show(button, button); }
       },
       close: () => setOpen(false),
     } : undefined,
@@ -67,9 +68,9 @@ export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
 }
 
 /** The row's menu button; renders nothing when the row has no menu. */
-export function RowMenuTrigger({ menu }: { menu: RowMenuState }) {
+export function RowMenuTrigger({ menu, buttonRef }: { menu: RowMenuState; buttonRef?: Ref<HTMLButtonElement> }) {
   const control = menu.control;
-  return control ? <span class="row-menu-trigger"><Button variant="ghost" icon label={control.label} id={control.triggerId} aria-controls={control.menuId} aria-haspopup="menu" aria-expanded={menu.open} onClick={control.toggle}><Icon role="row.menu" size="small" /></Button></span> : null;
+  return control ? <span class="row-menu-trigger"><Button variant="ghost" icon label={control.label} id={control.triggerId} {...(buttonRef && { buttonRef })} aria-controls={control.menuId} aria-haspopup="menu" aria-expanded={menu.open} onClick={control.toggle}><Icon role="row.menu" size="small" /></Button></span> : null;
 }
 
 /** The row's menu panel; Menu renders nothing while it is closed. */

@@ -174,3 +174,30 @@ it("ends the open menu and its list when the header changes between phone and de
     expect(document.querySelector("[role=menuitem]")).toBeNull();
   } finally { close(); }
 });
+
+it("shows an App's errors beside the page's menu, which they open, and goes with the last one", async () => {
+  const { f, when, named, page, focused, press, close } = await phone();
+  const sign = (n: number) => named(`Errors in this app: ${n}`, "header.top button");
+  const headerMenus = () => [...document.querySelectorAll("header.top button[aria-haspopup=menu]")].map(button => button.textContent);
+  const report = (n: number) => { for (let i = 0; i < n; i++) f.model.apps.report("board", { kind: "script", message: "The packing list did not load", where: "app.js:3" }, ""); };
+  const opened = () => !!named("Clear errors", "[role=menuitem]");
+  try {
+    await when(page, () => f.model.navigate(parseRoute("#/apps/board?")));
+    expect(headerMenus()).toEqual([""]);
+    await when(() => !!sign(1), () => report(1));
+    expect(headerMenus()).toEqual(["1", ""]);
+    await when(() => !!sign(12), () => report(11));
+    expect(headerMenus()).toEqual(["12", ""]);
+
+    const overflow = named("Thread row menu", "header.top button")!;
+    await when(opened, () => press(sign(12)!));
+    expect(document.querySelector("[role=menu]")?.textContent).toContain("The packing list did not load");
+    await when(() => !opened() && document.activeElement === overflow, () => document.querySelector("[role=menu]")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+
+    act(() => sign(12)!.focus());
+    await when(() => !sign(12) && headerMenus().length === 1, () => f.model.apps.dismissErrors("board", ""));
+    expect(document.activeElement).toBe(overflow);
+    expect(focused()).toBe("Thread row menu");
+  } finally { close(); }
+});
