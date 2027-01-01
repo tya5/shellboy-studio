@@ -139,6 +139,13 @@ export type ThreadExecution = {
   recovery_reason?: string;
 };
 
+/** One call an external agent runs now; `id` only tells two calls apart, `received_at` is Core's clock. */
+export type OpenCall = { id: string; name: string; display?: { description?: string; argument_excerpt?: string }; received_at: string };
+/** One Thread's part of the latest list. `exact` is false when the list left a Thread out and does not name this one. */
+export type ThreadOpenCalls = { readonly calls: readonly OpenCall[]; readonly omitted: number; readonly exact: boolean };
+/** One Thread's open calls, oldest first; `omitted` more did not fit. */
+export type OpenCalls = { thread_id: string; attempt_id: string; calls: OpenCall[]; omitted?: number };
+
 /** `model_name` is the agent's own name for `model` when it reported; present only with `model`. */
 export type ReportedSelection = { model?: string; model_name?: string; effort?: string };
 
@@ -152,6 +159,9 @@ export type ServerFrame =
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; history_unchanged?: string[] }
   | { t: "pending_hold"; thread_id: string; update: unknown }
   | { t: "pending_hold_lost"; thread_ids: string[] }
+  /** The calls external agents run now, as a whole (#765). `incomplete`: a Thread was left out, so one that is not in
+   * `threads` may have calls. */
+  | { t: "open_calls"; threads: OpenCalls[]; incomplete?: boolean }
   | { t: "execution_selection"; selection: number; owned: boolean }
   | { t: "execution"; selection: number; execution: ThreadExecution | null }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; position_superseded?: boolean; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
@@ -181,6 +191,13 @@ const optionalString = (v: unknown) => v === undefined || typeof v === "string";
 export const validReportedSelection = (v: unknown): v is ReportedSelection =>
   isObject(v) && optionalString(v.model) && optionalString(v.model_name) && optionalString(v.effort)
   && (v.model_name === undefined || v.model !== undefined);
+
+const validOpenCall = (v: unknown): v is OpenCall => isObject(v) && typeof v.id === "string" && !!v.id && typeof v.name === "string"
+  && typeof v.received_at === "string" && (v.display === undefined || (isObject(v.display)
+    && optionalString(v.display.description) && optionalString(v.display.argument_excerpt)));
+const validOpenCalls = (v: unknown): v is OpenCalls => isObject(v) && typeof v.thread_id === "string" && !!v.thread_id
+  && typeof v.attempt_id === "string" && Array.isArray(v.calls) && v.calls.every(validOpenCall)
+  && (v.omitted === undefined || (Number.isSafeInteger(v.omitted) && (v.omitted as number) >= 0));
 
 function validProtocolRefusal(v: unknown): v is ProtocolRefusal {
   const version = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
@@ -265,6 +282,10 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean"
         || (v.history_unchanged !== undefined && (!isStrings(v.history_unchanged)
           || !v.history_unchanged.every(id => (v.thread_ids as string[]).includes(id))))) return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    case "open_calls":
+      if (!Array.isArray(v.threads) || !v.threads.every(validOpenCalls)
+        || (v.incomplete !== undefined && typeof v.incomplete !== "boolean")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "execution_selection":
       if (!Number.isSafeInteger(v.selection) || typeof v.owned !== "boolean") return bad("bad fields");

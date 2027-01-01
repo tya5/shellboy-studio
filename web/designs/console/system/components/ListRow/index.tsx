@@ -151,7 +151,7 @@ function Row({ check, description, target, execution, trailingValue, storage, le
       : <div class="panel-list-main" {...tip.handlers}>{primary}</div>}
     {endCount && <><span class="panel-list-end-count" aria-hidden="true"><CompactCountBadge count={endCount.count} /></span><span hidden id={countId}>{endCount.label}</span></>}
     <TooltipBubble {...tip.bubble} />
-    {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
+    {options || execution ? <span class="list-row-action" data-row-action="" aria-hidden={options ? undefined : true}>{options ? <RowMenuTrigger menu={menu} /> : null}</span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />
   </div>{error ? <div role="alert" data-section-slot={sectionFamily ? "feedback" : undefined}>{error}</div> : null}{feedback ? <div class="list-row-feedback" data-section-slot={sectionFamily ? "feedback" : undefined}>{feedback}</div> : null}</>;
 }

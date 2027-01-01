@@ -197,6 +197,7 @@ async fn issuer<O: Owner>(
         outputs_thread_ids: Vec::new(),
         include_text: false,
         include_reasoning_activity: false,
+        include_calls: false,
         include_output: false,
     });
     let read = async {
