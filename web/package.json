@@ -9,7 +9,8 @@
     "tokens": "node designs/console/system/gen-tokens.mjs",
     "build": "vite build",
     "dev": "vite",
-    "check:badge-layout": "node test-support/stable-badges.mjs"
+    "check:badge-layout": "node test-support/stable-badges.mjs",
+    "check:sidebar-rows": "node designs/console/test/browser/sidebar-rows.mjs"
   },
   "dependencies": {
     "@preact/signals": "2.11.3",
