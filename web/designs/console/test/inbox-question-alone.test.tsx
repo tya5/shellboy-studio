@@ -19,7 +19,7 @@ const human = { kind: "name", name: "human" } as const, claude = { kind: "name",
 const asks = (n: number) => Array.from({ length: n }, (_, i) => ({ ...pendingReply(`q${i + 1}`, "lead", human, `Question ${i + 1}.`), order_key: ["2026-12-13T01:00:00Z", String(i).padStart(3, "0")] }));
 
 /** The Inbox of a tab that came from Home, or started at `start`; its questions, and one that asks claude. */
-async function inbox({ start, state, width = "phone", hold = () => false, keys, paged, count = 12 }: { /** That list comes one row at a time. */ paged?: "claude" | "recipients"; /** Questions to the person. */ count?: number; start?: string; state?: unknown; width?: "phone" | "desktop"; hold?: (command: string) => boolean; keys?: ReturnType<typeof createKeysClient> } = {}) {
+async function inbox({ start, state, width = "phone", hold = () => false, keys, paged, count = 12 }: { /** That list comes one row at a time. */ paged?: "claude" | "recipients"; /** Questions to the person. */ count?: number; start?: string; state?: unknown; width?: "phone" | "desktop"; hold?: (command: string, args: unknown) => boolean; keys?: ReturnType<typeof createKeysClient> } = {}) {
   const browser: BrowserHistory = new BrowserHistory(start ?? "#/conversation/lead", () => act(() => { entries.arrive(); f.model.applyRoute(parseRoute(browser.hash, browser.state)); }));
   if (state) browser.replaceState(state, "");
   const entries = new HistoryEntries(browser, hash => browser.replace(hash));
@@ -27,7 +27,7 @@ async function inbox({ start, state, width = "phone", hold = () => false, keys, 
   /** Studio's own next step back. */
   let stepped = () => {};
   const step = () => new Promise<void>(resolve => { stepped = resolve; });
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", realPending: true, capabilities: ["history.window"], keys, ownerResponds: call => !hold(call.command),
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", realPending: true, capabilities: ["history.window"], keys, ownerResponds: call => !hold(call.command, call.args),
     onNavigate: (hash, route, mode) => { if (browser.hash !== hash || !sameEntry(parseRoute(browser.hash, browser.state), route)) entries.write(route, hash, mode); },
     back: () => { const went = entries.back(); stepped(); return went; }, configure(db) {
       db.replies = [...asks(count), pendingReply("c1", "lead", claude, "Review the outline."), pendingReply("c2", "lead", claude, "Confirm the appendix."), ...paged === "recipients" ? [pendingReply("b1", "lead", { kind: "name", name: "builder" }, "Order the paper.")] : []];
@@ -374,16 +374,17 @@ it("draws the same question in two columns at desktop width and alone again, and
 });
 
 it("shows the question that history opens beside the list, never the card before it while its text is read", async () => {
-  let reading = false;
-  const p = await inbox({ width: "desktop", hold: command => reading && command === "history.read" });
+  const named = (args: unknown) => (args as { node_id?: string }).node_id === "c1";
+  const p = await inbox({ width: "desktop", hold: (command, args) => command === "history.read" && named(args) });
   const card = () => p.view().querySelector(".question-card-text")?.textContent ?? "";
   try {
     await p.when(() => card().includes("Question 1.") && !!p.button("Answer and resume"));
-    reading = true;
-    const read = p.f.t.request("history.read", () => true);
+    const read = p.f.t.request("history.read", call => named(call.args));
     const state = { inbox: { row: { messageId: "c1", recipient: "claude" } } };
-    await p.when(() => card().includes("Review the outline."), () => p.f.model.applyRoute(parseRoute("#/inbox", state)));
+    act(() => p.f.model.applyRoute(parseRoute("#/inbox", state)));
+    // Its text is still held: nothing answers this read.
     await read;
+    expect(card()).toContain("Review the outline.");
     expect(card()).not.toContain("Question 1.");
     expect(p.button("Answer and resume")).toBeUndefined();
   } finally { p.close(); }
