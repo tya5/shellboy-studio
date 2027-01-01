@@ -3097,14 +3097,6 @@ describe("Settings", () => {
     const { el } = await open("storage");
     expect(el.querySelector('a[href="#/analytics/storage"]')).toBeTruthy();
   });
-  it("shows the Studio access guidance without developer source labels", async () => {
-    const { el } = await open("studio");
-    expect(text(el)).toContain("HTTPS reverse proxy or VPN");
-    expect(text(el)).toContain("shellboy-studio guide user");
-    expect(text(el)).not.toContain("tailscale serve");
-    expect(text(el)).toContain("--allow-host");
-    expect(text(el)).not.toContain("Source:");
-  });
   it("opens Connections from an old Settings Compaction link without listing the retired page", () => {
     const route = parseRoute("#/settings/compaction");
     expect(route).toEqual({ view: "settings", section: "connections" });

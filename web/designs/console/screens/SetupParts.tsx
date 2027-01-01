@@ -4,17 +4,7 @@ import { Notice } from "../system/components/Notice";
 import { Rich } from "../system/InlineText";
 import { ownerInfo } from "../../../ui-core/src/owner-connection";
 
-export const FIRST_SETUP_GUIDE = "https://github.com/tya5/shellboy/blob/v0.16.0/docs/guides/configuration.md#first-setup-without-an-owner";
-
 export type T = DesignContext["model"]["t"]["value"];
-
-export function External({ href, children }: { href: string; children: string }) {
-  return (
-    <a class="nav-link" href={href} target="_blank" rel="noreferrer noopener">
-      {children}
-    </a>
-  );
-}
 
 export function Unavailable({ t }: { t: T }) {
   return (

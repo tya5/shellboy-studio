@@ -11,7 +11,9 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Rich } from "../system/InlineText";
 import { SetupEmbedding } from "./SetupEmbedding";
-import { External, FIRST_SETUP_GUIDE, RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
+import { External } from "../system/components/External";
+import { CORE_SETTINGS_GUIDE } from "../../../ui-core/src/guide-links";
+import { RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
 import { SettingsShare } from "./SettingsShare";
 import { blocked, control, running } from "../system/connection-status";
 
@@ -68,7 +70,7 @@ export function Setup({ context }: { context: DesignContext }) {
           {head}
           {probe.state === "unreadable" ? <Notice tone="bad" actions={<>
             <Button variant="retry" onClick={() => void s.readFile()}>{t("action.retry")}</Button>
-            <External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External>
+            <External href={CORE_SETTINGS_GUIDE}>{t("setup.guide")}</External>
           </>}>
             {t("setup.fileRepair")}{probe.path ? <div class="mono">{probe.path}</div> : null}
             {probe.message ? <div class="caption">{probe.message}</div> : null}

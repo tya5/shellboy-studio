@@ -199,7 +199,7 @@ it('offers connection setup from a rejected send without sending again', async (
   await mounted(f, 'conversation', async (host, step) => {
     await step(() => { void f.model.send(f.model.binding.peek(), 'Hello'); });
     expect(host.querySelector('a[href="#/setup"]')?.textContent).toBe('Open connection setup');
-    expect(host.querySelector('a[href*="first-setup-without-an-owner"]')).not.toBeNull();
+    expect(host.querySelector('a[href$="user-guide.md#connect-a-model"]')).not.toBeNull();
     expect(f.t.calls('message.send')).toHaveLength(1);
   });
 });

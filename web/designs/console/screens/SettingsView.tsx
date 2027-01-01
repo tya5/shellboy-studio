@@ -21,6 +21,8 @@ import { Icon, type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
+import { External } from "../system/components/External";
+import { userGuide } from "../../../ui-core/src/guide-links";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
 import { admissionControl, connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, configTextEditor, draftConflictFeedback, settingFeedbackSpec, receiptLabel, settledReceipt, type ConnectionConfirmation } from "./SettingsConfig";
@@ -70,7 +72,11 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
     if (presented) model.config.closeConnectionAction(presented.intent);
     setConfirmation(undefined);
   }, [section]);
-  useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
+  // What this Studio is comes with its first message and stays; a card of another installation is not shown (Studio #761).
+  const known = model.data.bridgeVersion.value !== undefined;
+  const desktop = model.data.desktop.value, team = model.data.team.value;
+  const phone = known && !desktop && !team;
+  useEffect(() => { if (section === "studio" && phone) void model.loadPairingHosts(); }, [section, model, phone]);
   // What is shown is the last accepted snapshot, kept over a loss, a new instance and a refusal; whether anything may act on
   // it is the owner's write authority, never a reason to hide it (Studio issue 676).
   const facts = model.config.read.value.value;
@@ -282,9 +288,12 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
         rows.set(section, appearanceSearchRows(context));
         return <AppearanceChoices context={context} searchable />;
       case "studio": {
+        if (!known) return null;
         const info = ownerInfo(model.data);
-        const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retainedHelp"]);
-        search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
+        const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retained.searchWords"]);
+        const login = model.data.loginStartup.value;
+        if (login) search("studio.startup", "studio.startup.open", ["studio.startup.searchWords"]);
+        if (model.data.releaseNotice.value) search("studio.updates", "studio.updates.check", ["studio.updates.searchWords"]);
         const pairing = model.pairing.value;
         const infoRow = (key: string, label: MessageKey, value: PropertyValue | undefined): PropertyRowSpec => ({
           family: "property", id: key, ...search(key, label), value: value ?? { kind: "scope", name: missing },
@@ -294,44 +303,34 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
           infoRow("studio.fact.version", "studio.version", name(model.data.bridgeVersion.value)),
           infoRow("studio.fact.ownerVersion", "studio.ownerVersion", name(info?.owner_version)),
           infoRow("studio.fact.coreProtocol", "studio.coreProtocol", info?.protocol_version !== undefined ? { kind: "exact", n: info.protocol_version } : undefined),
-          ...(model.data.desktop.value ? [infoRow("studio.fact.servicesVersion", "studio.servicesVersion", name(model.data.bundledServicesVersion.value))] : []),
+          ...(desktop ? [infoRow("studio.fact.servicesVersion", "studio.servicesVersion", name(model.data.bundledServicesVersion.value))] : []),
           { family: "property", id: "data", label: t("studio.ownerDataFolder"), value: model.data.dataDir.value ? { kind: "path", path: model.data.dataDir.value } : { kind: "scope", name: missing } } satisfies PropertyRowSpec,
         ];
         return <>
-          <LoginStartup t={t} desktop={model.data.desktop.value} linkOpen={bridgeOpen(model.data)} />
+          {desktop && <LoginStartup t={t} login={login} linkOpen={bridgeOpen(model.data)} />}
           <StudioUpdates context={context} t={t} />
-          {pairing.error && pairing.hosts.length > 0 && <Notice tone="bad">{t("pair.error")}</Notice>}
-          {pairing.hosts.length ? pairing.hosts.map((host, index) => {
+          {phone && pairing.error && pairing.hosts.length > 0 && <Notice tone="bad">{t("pair.error")}</Notice>}
+          {!phone ? null : pairing.hosts.length ? pairing.hosts.map((host, index) => {
             const link = pairing.links[host];
             return <Fragment key={host}>
               <TypedSection t={t} subject={`studio-pairing:${host}`} spec={{ title: t("pair.title"), state: subjectState({ loaded: true, firstLoading: false, error: pairing.error, readiness: "ready" }),
-                settingId: index === 0 ? search("studio.pair", "pair.title", ["pair.help"]).settingId : undefined,
+                settingId: index === 0 ? search("studio.pair", "pair.title", ["pair.searchWords"]).settingId : undefined,
                 headingAction: { kind: "action", label: t(link ? "pair.reissue" : "pair.create"), run: () => void model.createPairing(host) },
-                rows: [{ family: "property", id: "host", label: host, value: link ? { kind: "expiry", ms: link.expires } : { kind: "unreported-resource" },
+                rows: [{ family: "property", id: "host", label: host, value: link ? { kind: "expiry", ms: link.expires } : { kind: "text", text: "" },
                   editor: link ? { kind: "copy", label: t("pair.copy"), text: link.url } : undefined }],
               }} />
               {link && <TypedSection t={t} subject={`studio-pairing-qr:${host}`} spec={{ title: t("pair.qr"), state: SUBJECT_READY, view: { kind: "qr-code", url: link.url, label: t("pair.qr") } }} />}
             </Fragment>;
           }) : <TypedSection t={t} subject="studio-pairing" spec={{ title: t("pair.title"),
-            settingId: search("studio.pair", "pair.title", ["pair.help"]).settingId,
+            settingId: search("studio.pair", "pair.title", ["pair.searchWords"]).settingId,
             state: subjectState({ loaded: false, firstLoading: !pairing.error && !!pairing.pending?.has(undefined), error: pairing.error, emptyAllowed: true, readiness: "ready" }), rows: [],
           }} />}
-          <p class="muted caption">{t("pair.help")}</p>
-          <TypedSection t={t} subject="studio-remote" spec={{ title: t("studio.remote"),
-            settingId: search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId,
+          {!team && <TypedSection t={t} subject="studio-remote" spec={{ title: t("studio.remote"),
+            settingId: search("studio.remote", "studio.remote", ["studio.remote.searchWords"]).settingId,
+            headingAction: { kind: "external", label: t("userGuide.section"), href: userGuide(model.lang.value, "otherDevice") },
             state: subjectState({ loaded: !!model.data.listen.value, firstLoading: false, error: model.data.listen.value ? undefined : "studio-not-listening", readiness: "ready" }),
             rows: [infoRow("studio.fact.listen", "studio.listen", model.data.listen.value ? { kind: "command", command: model.data.listen.value } : undefined)],
-          }} />
-          <div class="stack">
-            <p>{t("studio.remoteGuide")}</p>
-            <p><code>shellboy-studio guide user</code></p>
-            <p><code>shellboy-studio --allow-host HOSTNAME</code></p>
-            <p>{t("studio.hostGuide")}</p>
-          </div>
-          <div class="stack" data-setting-id={search("studio.token", "studio.token", ["studio.tokenGuide"]).settingId}>
-            <h3>{t("studio.token")}</h3>
-            <p>{t("studio.tokenGuide")}</p>
-          </div>
+          }} />}
           <TypedSection t={t} language={model.lang.value} subject="studio-information" spec={{
             title: t("studio.info"), settingId: search("studio.info", "studio.info").settingId, state: SUBJECT_READY, rows: infoRows,
           }} />
@@ -380,7 +379,8 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
   }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.filter(s => s !== "home" || model.homeSelection).map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: s === "home" ? undefined : t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return s === "home" ? [translate("set.section.home")] : [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" && section !== "connections" && section !== "instructions" && section !== "shortcuts" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)} /> : null}
+    {section !== "core" && section !== "connections" && section !== "instructions" && section !== "shortcuts" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)}
+      actions={section === "studio" ? <External href={userGuide(model.lang.value)}>{t("userGuide.title")}</External> : undefined} /> : null}
     {bodies.get(section)}
   </SubView>;
 }
@@ -400,12 +400,12 @@ function RetainedBudgetSetting({ context, settingId }: { context: DesignContext;
     if (next !== bytes) context.updatePrefs(() => ({ retainedDataBudgetBytes: next }));
     setDraft(undefined);
   };
-  return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: SUBJECT_READY, rows: [
+  return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: SUBJECT_READY,
+    headingAction: { kind: "external", label: t("userGuide.section"), href: userGuide(context.model.lang.value, "retainedData") }, rows: [
     { family: "property", id: "limit", label, settingId, value: { kind: "memory", bytes },
-      help: { id: "retained-budget-help", text: t("studio.retainedHelp") },
       feedback: invalid ? { kind: "error", message: t("studio.retainedInvalid") } : undefined,
       editor: { kind: "integer-entry", draft: draft ?? shown, input: setDraft, commit, discard: () => setDraft(undefined) }, },
-    { family: "property", id: "used", label: t("studio.retainedUsed"), value: { kind: "memory", bytes: used, limitBytes: bytes } },
+    { family: "property", id: "used", label: t("studio.retainedUsed"), value: { kind: "bounded-bytes", used, limit: bytes } },
     { family: "property", id: "pinned", label: t("studio.retainedPinned"), value: { kind: "memory", bytes: pinned } },
   ] }} />;
 }
