@@ -12,10 +12,11 @@ uses the document body. While open, it consumes Escape before the dialog default
 closes itself, and restores focus. Tab dismissal remains in the bubble phase so Menu can
 handle custom Tab and Shift+Tab destinations first; dialog Escape remains native when no Popover is open.
 It stores a separate optional focus-return target
-when opened; placement anchor and Escape target need not be the same element. Any close
-that leaves the focus nowhere (Escape, a choice, the caller turning it off or clearing
-its anchor) returns it to that target, or else to the anchor the panel hung from; Tab
-closes and lets focus move naturally. The panel opens below its anchor when it fits there or when
+when opened; placement anchor and return target need not be the same element. Without one,
+the target is the anchor the panel hung from, also when the caller closes it by clearing the anchor.
+Whether a close (Escape, a press outside, a choice, the caller) returns the focus to it is the
+[OverlayHost focus policy](../OverlayHost/README.md)'s decision. Do not count on a text field getting it back:
+on a touch device only Escape returns the focus to one. Tab closes and lets focus move naturally. The panel opens below its anchor when it fits there or when
 below has more room, otherwise above, and is never higher than the room on that side:
 taller content scrolls inside it. It hangs from the anchor edge it opens at, so a height
 change moves only its far edge. `align` picks the anchor edge the panel lines up with
