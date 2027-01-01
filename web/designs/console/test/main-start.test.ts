@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // The page entry itself: what opens when Studio starts (Studio issue 764).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FakeOwnerDb, FakeTransport, details, respondAsOwner, settle, summary } from "../../../data/test/harness";
+import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import type { OwnerState } from "../../../data/src/protocol";
+import type { StartSelection } from "../../../ui-core/src/start-selection";
 
 type Reply = (response: Response) => void;
 const connected = (instance: string): OwnerState => ({ state: "connected", info: { protocol_version: 5, instance_id: instance, operation_epoch: instance,
@@ -108,6 +109,15 @@ const tabs = () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab
 const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
 const title = () => document.querySelector("header.top h1")?.textContent?.trim();
 const frame = () => document.querySelector(".app-frames iframe:not(.off)");
+/** The page's own start choice, from its first read on. */
+async function startOwner() {
+  const { StartSelection } = await import("../../../ui-core/src/start-selection");
+  const read = vi.spyOn(StartSelection.prototype, "read");
+  return () => read.mock.contexts[0] as StartSelection;
+}
+const reaches = <T,>(fact: { subscribe(fn: (value: T) => void): () => void }, wanted: (value: T) => boolean) => new Promise<void>(resolve => {
+  const stop = fact.subscribe(value => { if (wanted(value)) { resolve(); queueMicrotask(() => stop()); } });
+});
 const opened = (command: string) => transport.sent.filter(sent => sent.t === "call" && sent.command === command).length;
 const back = async (predicate: () => boolean) => { history.back(); await shown(predicate); };
 
@@ -261,15 +271,18 @@ it("waits for Core, also when the same one leaves and comes back first", async (
 });
 
 it("opens nothing from an earlier read while the one after a reconnect is out, nor when it fails, and Settings keeps the App", async () => {
+  const start = await startOwner();
   await openPage();
   hello("/data/a", { state: "unreachable" });
   await answer(kept("today", "Today"));
-  await settle(transport, db);
+  await reaches(start().choice, choice => choice?.kind === "kept");
   reconnect("/data/a", connected("a"));
   const again = await choiceRequest("/data/a");
   await shown(() => says("Connected") && says("Release 2.4"));
   expect(opened("apps.launch.spec")).toBe(0);
   again.reply(new Response(null, { status: 503 }));
+  await reaches(start().newest, newest => newest === "failed");
+  expect(start().starting.value).toBe(false);
   await shown(() => title() === "Release 2.4" && !!document.querySelector("[data-conversation-composer]"));
   expect(opened("apps.launch.spec")).toBe(0);
   location.hash = "#/settings/general";

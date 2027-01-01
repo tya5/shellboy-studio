@@ -21,7 +21,6 @@ class Held {
   readonly failed = signal(false);
   readonly busy = signal(false);
   order = 0;
-  connection = 0;
 }
 
 export class StartSelection {
@@ -68,25 +67,23 @@ export class StartSelection {
   async read() {
     const held = this.held.peek(), directory = this.directory.peek();
     if (directory === undefined || held.busy.peek()) return;
-    const order = ++held.order, connection = held.connection;
+    const order = ++held.order;
     batch(() => { held.reading.value = true; held.newest.value = undefined; });
     const answer = await this.client.read(directory);
     if (order !== held.order) return;
     batch(() => {
       held.reading.value = false;
       // The bridge serves another directory now: nothing was asked of this one, and its own hello is on the way.
-      if (answer.kind === "refused" && answer.reason === "other_directory") { held.failed.value = false; return; }
-      held.failed.value = answer.kind === "refused";
-      if (answer.kind !== "refused") held.choice.value = answer;
-      if (connection === held.connection) held.newest.value = answer.kind === "refused" ? "failed" : answer;
+      if (answer.kind === "refused") { if (held.failed.value = answer.reason !== "other_directory") held.newest.value = "failed"; }
+      else { held.failed.value = false; held.newest.value = held.choice.value = answer; }
     });
   }
 
-  /** The bridge went away: no start acts on what was read or asked before it came back. */
+  /** The bridge went away: a read that is out is refused, and what was found is not the newest. The confirmed choice stays. */
   away() {
     const held = this.held.peek();
-    ++held.connection;
-    held.newest.value = undefined;
+    ++held.order;
+    batch(() => { held.reading.value = false; held.newest.value = undefined; });
   }
 
   keep(app: { name: string; title: string }) {

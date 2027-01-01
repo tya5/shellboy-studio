@@ -72,6 +72,22 @@ it("keeps a late answer of the directory before out of the one in use", async ()
   start.close();
 });
 
+it("refuses an answer that was out when the bridge went away, and keeps the confirmed choice", async () => {
+  const replies: ((choice: StartChoice) => void)[] = [];
+  const start = new StartSelection({ read: () => new Promise(resolve => { replies.push(resolve); }), write: async () => lost }, signal("/data/a"), signal("a"));
+  const first = start.read();
+  replies[0]!(today);
+  await first;
+  const out = start.read();
+  start.away();
+  expect(start.reading.value).toBe(false);
+  replies[1]!(other);
+  await out;
+  expect(start.choice.value).toBe(today);
+  expect(start.newest.value).toBeUndefined();
+  start.close();
+});
+
 it("knows what this start opened through its launch's own answer only, in this directory only", () => {
   const owner = signal<string | undefined>("a"), asked = appDocument("today"), answered = appDocument("today", "month=June");
   const start = new StartSelection({ read: async () => today, write: async () => lost }, signal("/data"), owner);
