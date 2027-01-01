@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
+import { releaseVersions } from '../../../../release-versions.ts';
 import { removeBrowserScratch } from '../../../../test-support/remove-browser-scratch.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +29,7 @@ addEventListener('message', event => {
   parent.postMessage({ rowsWitness: { loadId, draft: draft.value, focused: document.hasFocus() && document.activeElement === draft, field: { x, y, width, height } } }, '*');
 });
 </script>`;
-const server = await createServer({ configFile: false, logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
+const server = await createServer({ configFile: false, define: releaseVersions, logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'rows-witness', enforce: 'pre', resolveId(id) { if (id === '/rows-witness.tsx') return join(here, 'sidebar-rows.tsx'); },
     configureServer(s) { s.middlewares.use(async (req, res, next) => {

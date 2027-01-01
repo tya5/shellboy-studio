@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
+import { releaseVersions } from '../../../../release-versions.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [chromeBin, profile, out] = process.argv.slice(2);
@@ -22,7 +23,7 @@ const apiJs = readFileSync(resolve('../src/apps/api.js'), 'utf8');
 const appHtml = readFileSync(join(here, 'app-heading-app.html'), 'utf8');
 // The Japanese capture localises the fixture App's text; its markup and classes are unchanged.
 const japanese = appHtml.replace('lang="en"', 'lang="ja"').replace('>Usage<', '>使用量<').replace('>Weekly<', '>週間<').replace('>5-hour<', '>5時間<').replace('Synthetic sample App', '合成データのサンプル');
-const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },
+const server = await createServer({ configFile: false, define: releaseVersions, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [resolve('..')] } },
   plugins: [{ name: 'fixture', enforce: 'pre', resolveId(id) { if (id === '/app-heading-fixture.tsx') return join(here, 'app-heading.tsx'); },
     configureServer(s) { s.middlewares.use(async (req, res, next) => {

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
+import { releaseVersions } from '../../../../release-versions.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [chrome, profile, output] = process.argv.slice(2);
@@ -41,7 +42,7 @@ addEventListener('message', event => {
   stop = subscribe();
 });` : `addEventListener('message', event => { if (event.data?.type === 'screen') send({page:'quiet', screen:event.data}); }); send({page:'quiet'});`}
 </script>`;
-const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] },
+const server = await createServer({ configFile: false, define: releaseVersions, optimizeDeps: { noDiscovery: true, include: [] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'screen-witness', enforce: 'pre', resolveId(id) { if (id === '/screen-witness.tsx') return join(here, 'screen-context.tsx'); },
     configureServer(s) { s.middlewares.use(async (req, res, next) => {

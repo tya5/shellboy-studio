@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
+import { releaseVersions } from '../../../../release-versions.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const [chromeBin, profile] = process.argv.slice(2);
@@ -21,7 +22,7 @@ const tokens = ['console', 'light'].map(n => readFileSync(resolve(`designs/conso
 const uiCss = tokens + '\n' + readFileSync(resolve('../src/apps/ui.css'), 'utf8');
 const apiJs = readFileSync(resolve('../src/apps/api.js'), 'utf8');
 const appHtml = readFileSync(join(here, 'sidebar-overflow-app.html'), 'utf8');
-const server = await createServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },
+const server = await createServer({ configFile: false, define: releaseVersions, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [resolve('..')] } },
   plugins: [{ name: 'fixture', enforce: 'pre', resolveId(id) { if (id === '/sidebar-overflow-fixture.tsx') return join(here, 'sidebar-overflow.tsx'); },
     configureServer(s) { s.middlewares.use(async (req, res, next) => {

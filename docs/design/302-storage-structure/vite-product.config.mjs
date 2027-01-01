@@ -4,6 +4,7 @@ import base from '../../../web/vite.config.ts';
 const webEntry = fileURLToPath(new URL('../../../web/app/index.html', import.meta.url));
 export default {
   root: fileURLToPath(new URL('../../..', import.meta.url)),
+  define: base.define,
   oxc: base.oxc,
   publicDir: false,
   plugins: [{
