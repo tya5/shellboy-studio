@@ -5,11 +5,17 @@ export const SETTINGS_SECTIONS = ["general", "home", "connections", "storage", "
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
+/** A question of an Inbox list that has no address of its own, with the evidence that names it: the data directory, or the endpoint and its grant. */
+export type InboxRow = { messageId: string } & ({ recipient: string; directory: string | undefined } | { endpoint: string; grant: string });
 interface LocalRoute {
   view: ViewName;
   threadId?: string;
   /** Inbox only: an exact human request, never a Thread ID. */
   messageId?: string;
+  /** Inbox only, kept by the history entry: the open question that no address names. */
+  inboxRow?: InboxRow;
+  /** Inbox only, kept by the history entry: the list opened this question, so the list is the screen before it. */
+  fromList?: true | undefined;
   /** Branches only: the point chosen on that Thread's path. */
   nodeId?: string;
   /** Conversation: the App document shown, instead of a Thread. */
@@ -30,7 +36,21 @@ export type EnrolledRoute = Omit<LocalRoute, "view" | "threadId" | "endpoint"> &
 export type Route = LocalRoute | EnrolledRoute;
 
 export function routeEntryState(route: Route) {
-  return route.view === "enrolled" && route.endpoint ? { enrolled: { endpoint: route.endpoint, threadId: route.threadId } } : null;
+  if (route.view === "enrolled") return route.endpoint ? { enrolled: { endpoint: route.endpoint, threadId: route.threadId } } : null;
+  if (route.view !== "inbox" || !route.inboxRow && !route.fromList) return null;
+  return { inbox: { row: route.inboxRow, fromList: route.fromList } };
+}
+
+/** The same address with the same entry state: showing it again is no new visit and needs no entry. */
+export const sameEntry = (a: Route, b: Route) => formatRoute(a) === formatRoute(b) && JSON.stringify(routeEntryState(a)) === JSON.stringify(routeEntryState(b));
+
+function inboxEntry(entryState: unknown): Pick<LocalRoute, "inboxRow" | "fromList"> {
+  const held = (entryState as { inbox?: { row?: Record<string, unknown>; fromList?: unknown } } | null)?.inbox;
+  const { messageId, recipient, directory, endpoint, grant } = held?.row ?? {};
+  const row: InboxRow | undefined = typeof messageId !== "string" ? undefined
+    : typeof recipient === "string" ? { messageId, recipient, directory: typeof directory === "string" ? directory : undefined }
+    : typeof endpoint === "string" && typeof grant === "string" ? { messageId, endpoint, grant } : undefined;
+  return { ...row && { inboxRow: row }, ...held?.fromList === true && { fromList: true as const } };
 }
 
 /** The open Settings section, or the first. A section of another view isn't valid here. */
@@ -54,9 +74,9 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
   if (parts.length === 1 && parts[0] === "home") return { view: "home" };
   if (parts[0] === "inbox") {
     if (parts[1] === "request" && parts[2] && parts.length === 3) {
-      try { return { view: "inbox", messageId: decodeURIComponent(parts[2]) }; } catch { /* use Inbox without a target */ }
+      try { return { view: "inbox", messageId: decodeURIComponent(parts[2]), fromList: inboxEntry(entryState).fromList }; } catch { /* use Inbox without a target */ }
     }
-    return { view: "inbox" };
+    return { view: "inbox", ...inboxEntry(entryState) };
   }
   // Old stored hashes for retired screens land in the surviving Conversation view.
   if (parts[0] === "monitor" || parts[0] === "threads") return START_ROUTE;

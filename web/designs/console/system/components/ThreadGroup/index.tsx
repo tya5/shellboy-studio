@@ -21,7 +21,7 @@ export function ThreadGroup({ level, label, mono, verbatim, count, countCaption,
   const foldName = fold && [label, ownerState?.label, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
   const foldFacts = fold && [fold.open ? fold.hide : fold.show, countPartial].filter(Boolean).join(", ");
   const factsId = useId();
-  const headerRefresh = fold?.open && !onSelect ? refresh : undefined;
+  const headerRefresh = fold?.open !== false && !onSelect ? refresh : undefined;
   const content = (
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}

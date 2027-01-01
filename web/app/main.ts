@@ -24,7 +24,7 @@ import { createUpdatePreference } from "./update-preference";
 import { batch, computed, effect } from "@preact/signals-core";
 import { DEFAULT_RETAINED_BYTES, defaultBridgeUrl, SessionCopy, ShellboyData, WebSocketTransport } from "../data/src";
 import { DESIGNS } from "../designs/registry";
-import { AppModel, parseRoute, Preferences, type DesignContext, type PrefStore } from "../ui-core/src";
+import { AppModel, parseRoute, Preferences, sameEntry, type DesignContext, type PrefStore } from "../ui-core/src";
 
 const TICK_MS = 1000;
 
@@ -133,8 +133,7 @@ async function main(): Promise<void> {
     arrangementRecord: new ArrangementRecord(() => sessionStorage),
     onNavigate: (hash, route, mode) => {
       if (model.homeSelection) model.homeSelection.starting.value = false;
-      const current = parseRoute(location.hash, entries.state);
-      if (location.hash !== hash || current.endpoint !== route.endpoint) entries.write(route, hash, mode);
+      if (location.hash !== hash || !sameEntry(parseRoute(location.hash, entries.state), route)) entries.write(route, hash, mode);
     },
     back: () => entries.back(),
   });

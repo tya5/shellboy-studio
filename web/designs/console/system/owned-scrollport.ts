@@ -1,5 +1,6 @@
 const roots = {
   branches: '.branches-main',
+  inbox: '.inbox',
   subview: '.subview-main, .subview',
   inspector: '#panel-page-thread',
   picker: '[data-picker-table-scroll]',
