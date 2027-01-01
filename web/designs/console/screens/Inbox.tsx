@@ -250,7 +250,8 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
     else if (rowState === "absent") entry?.clear();
     if (askedPeer && !peerQuestion && rowState !== "absent") peer?.pick(askedPeer.messageId);
   });
-  const alone = narrow && (entry?.question !== undefined || rowState !== undefined && rowState !== "absent");
+  const named = entry?.question !== undefined || rowState !== undefined && rowState !== "absent";
+  const alone = narrow && named;
   const detail = narrow && !alone ? { kind: "local" as const, question: undefined }
     : view.target && view.target.id === local.current ? { kind: "local" as const, question: view.target }
     : local.targetStatus ? { kind: "targetStatus" as const, status: local.targetStatus }
@@ -308,8 +309,8 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const openRow = entry?.question !== undefined ? { list: "human", id: entry.question } : askedName ? { list: askedName.recipient, id: askedName.messageId }
     : askedPeer && { list: askedPeer.endpoint, id: askedPeer.messageId };
   const from = useRef<InboxOpener>();
-  const turns = useInboxTurns({ root: page, narrow, open: alone ? openRow : undefined, visit: entry?.visit, lists, returnsTo: visit => visit && entry!.answered.current === visit ? "place" : from.current });
-  useLayoutEffect(() => { from.current = alone ? entry?.fromList : undefined; });
+  const turns = useInboxTurns({ root: page, narrow, open: named ? openRow : undefined, visit: entry?.visit, lists, returnsTo: visit => visit && entry!.answered.current === visit ? "place" : from.current });
+  useLayoutEffect(() => { from.current = named ? entry?.fromList : undefined; });
   const widened = useRef(false);
   useLayoutEffect(() => { widened.current = !!entry && !narrow; });
   const pick = (id: string, recipient: string) => { peer?.clearSelection(); onIntent({ type: "pick", id, recipient }); };
@@ -362,6 +363,13 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const listFailure = !alone ? null : entry?.question !== undefined ? humanFailure
     : askedPeer ? peerFailure
     : rowState === "failed" ? namedList ? groupState(namedList) : directoryState : null;
+  // Each list's own continuation, in the list and where a question alone needs the rest of it.
+  const humanMore = pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null;
+  const groupMore = ({ row, state }: typeof groups[number]) => state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null;
+  const directoryMore = directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null;
+  const peerMore = peer?.more ? <MoreButton block={peer.more.block} more={peer.more.busy} busyReason={t("inbox.loadingQuestions")} unavailableBy={peer.markId} failureId={peer.markId} onClick={peer.more.run}>{t("inbox.more")}</MoreButton> : null;
+  const listMore = !alone || detail.kind !== "targetStatus" || detail.status !== "partial" ? null
+    : entry?.question !== undefined ? humanMore : askedPeer ? peerMore : namedList ? groupMore(namedList) : directoryMore;
   const inbox = (
     <div class="inbox" ref={page} {...turns.handlers}>
       {alone ? null : <PageHeader title={t("view.inbox")} />}
@@ -373,16 +381,15 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
           {humanFailure}
           {pending.items.map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
-
-          {pending.hasMore ? <MoreButton block={pending.moreBlocked} more={pending.loadingMore} busyReason={t("inbox.loadingQuestions")} failureId={failureId} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</MoreButton> : null}
+          {humanMore}
         </div> : null}
-        {!showEmpty ? groups.map(group => { const { row, state, items } = group; return <div class="stack" key={row.name} role="region" aria-label={row.name}>
+        {!showEmpty ? groups.map(group => { const { row, items } = group; return <div class="stack" key={row.name} role="region" aria-label={row.name}>
           <ListDivider flush locale={locale} label={row.name} count={countFact(row.pending)} />
           {groupState(group)}
           {items.map(renderRow)}
-          {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
+          {groupMore(group)}
         </div>; }) : null}
-        {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
+        {directoryMore}
         {peer ? <ThreadGroup label={peer.label} locale={locale} verbatim count={peer.count} countLoading={peer.loading}
           lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
           ownerState={peer.ownerState} refresh={peer.refresh} fold={{ open: peer.open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: peer.fold }}>
@@ -396,7 +403,7 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
                 if (narrow) { if (peer.grant !== undefined) onIntent({ type: "openEnrolled", row: { messageId: row.id, endpoint: peer.endpoint, grant: peer.grant } }); }
                 else if (view.target || local.targetStatus || asked) onIntent({ type: "clearTarget" });
               } }))}
-            {peer.more && <MoreButton block={peer.more.block} more={peer.more.busy} busyReason={t("inbox.loadingQuestions")} unavailableBy={peer.markId} failureId={peer.markId} onClick={peer.more.run}>{t("inbox.more")}</MoreButton>}
+            {peerMore}
           </div>}
         </ThreadGroup> : null}
       </div>}
@@ -405,6 +412,7 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
         {detail.kind === "targetStatus" && !(detail.status === "failed" && listFailure) ? <p role="status" class="caption muted">{t(({
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
         } as const)[detail.status])}</p> : null}
+        {listMore}
         {peer && enrolledDetail ? <QuestionCard key={peer.detailKey} id={`enrolled-${enrolledDetail.message_id}`}
           heading={<RequestParties t={t} from={{ kind: "thread", id: enrolledDetail.thread_id, title: peer.title, destination: { route: { view: "enrolled", endpoint: peer.endpoint, threadId: enrolledDetail.thread_id }, open: peer.openConversation } }} to={{ kind: "name", name: "human" }} />}
           label={t("inbox.waitingLabel")} waitingWord={statusLabel(t, "awaiting")} question={enrolledDetail.excerpt}

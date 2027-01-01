@@ -105,7 +105,8 @@ alone, without a marked row, or one question alone under `SidePanelBack`. The hi
 which question is open: a question to the person by its address, a read-only row or a row of another Core by the
 entry's own state (`routeEntryState`), which also names the row that opened it from the list; the next question in its
 place keeps that row. A row is named with its data directory, or its endpoint and grant, and names nothing anywhere
-else. Only a complete list without it ends the entry; the first pages alone show `Partial`. The list's own first
+else. Only a complete list without it ends the entry; the first pages alone show `Partial` with
+that list's own Show more. The list's own first
 selection is never an open question.
 
 Back steps back when the list opened the question, and otherwise puts the list in its place. Only the accepted
