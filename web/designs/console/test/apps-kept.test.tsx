@@ -213,9 +213,9 @@ async function openBoard(ownerMark?: string) {
   // The test page loads no frames, so the App's window is this one.
   const app = { postMessage(data: { type: string; id: number }) { if (data.type === "reply") waiting.get(data.id)?.(data); } } as unknown as Window;
   Object.defineProperty(first, "contentWindow", { value: app });
-  const say = (id: number, op: string) => new Promise(resolve => {
+  const say = (id: number, op: string, args: object = {}) => new Promise(resolve => {
     waiting.set(id, resolve);
-    window.dispatchEvent(new MessageEvent("message", { origin: "null", source: app, data: { shellboy: true, type: "call", id, op, args: {} } }));
+    window.dispatchEvent(new MessageEvent("message", { origin: "null", source: app, data: { shellboy: true, type: "call", id, op, args } }));
   });
   const hello = (over: { data_dir?: string; instance?: string }) => act(() => p.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1",
     data_dir: over.data_dir ?? "/temp/owner-a", owner: connected(over.instance ?? "i1") }));
@@ -262,6 +262,28 @@ it.each([["while a call waits", true], ["while none does", false]])("keeps an op
   await p.answer(next, { ok: true, result: { text: "saved" } });
   expect(await reply).toMatchObject({ id: 3, ok: true, result: { text: "saved" } });
   expect(await p.action()).toBe(tr("apps.reloadTab"));
+});
+
+it("takes the person from the App in use to a question in their Inbox, and no App that is not in use", async () => {
+  const p = await openBoard(), refused = { ok: false, error: { code: "not_in_use" } };
+  const use = (inUse: boolean) => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(inUse);
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(inUse ? p.first : document.body);
+  };
+  use(false);
+  expect(await p.say(1, "inbox.open", { message: "q1" })).toMatchObject(refused);
+  expect(p.model.route.value).toMatchObject({ appName: "board" });
+
+  use(true);
+  expect(await p.say(2, "inbox.open", {})).toMatchObject({ ok: false, error: { code: "invalid_args" } });
+  expect(await p.say(3, "inbox.open", { message: "q1" })).toMatchObject({ ok: true });
+  expect(p.model.route.value).toMatchObject({ view: "inbox", messageId: "q1" });
+  expect(p.t.calls("apps.call")).toEqual([]);
+
+  // The App is kept behind the Inbox; not shown, it takes the person nowhere.
+  await p.shown(() => p.first.matches(".off"));
+  expect(await p.say(4, "inbox.open", { message: "q2" })).toMatchObject(refused);
+  expect(p.model.route.value).toMatchObject({ messageId: "q1" });
 });
 
 it("hides the page behind the sign-in screen without moving it, and shows the same page once the same Core is back", async () => {

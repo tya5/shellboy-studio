@@ -143,6 +143,7 @@
         return () => { stopped = true; };
       },
     },
+    inbox: { open: (messageId) => call("inbox.open", { message: messageId }) },
     threads: { list: (options) => call("threads.list", options) },
     call: (serviceName, path, body) => call("call", body === undefined ? { service_name: serviceName, path } : { service_name: serviceName, path, body }),
   };

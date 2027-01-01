@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type Inputs } from "preact/hooks";
 import { effect, signal } from "@preact/signals-core";
-import { appTabKey, type AppScreen } from "../../../ui-core/src/apps";
+import { appTabKey, type AppScreen, type OpenApp } from "../../../ui-core/src/apps";
 import { readAppMessage, type AppModel } from "../../../ui-core/src";
 
 type Theme = {theme: string; tokens?: Readonly<Record<string, string>>};
@@ -13,11 +13,26 @@ type Frame = {
   current(): boolean;
   call(op: string, args: unknown): Promise<Reply>;
   report(error: FrameError): void;
+  /** Shows the Inbox on one question; absent while this App is not on screen in Studio. */
+  openQuestion?: ((messageId: string) => void) | undefined;
 };
 
 function send(frame: HTMLIFrameElement, message: Record<string, unknown>) {
   // The opaque origin has no name to target. Send only to this frame's window.
   frame.contentWindow?.postMessage({shellboy: true, ...message}, "*");
+}
+
+/**
+ * An App's `inbox.open`, answered by the page itself. Only the shown App that holds the focus may take the person to
+ * their Inbox: that is the App in use, though not proof of a press.
+ */
+function openQuestion(target: Frame, args: unknown): Reply {
+  const message = (args as { message?: unknown } | null)?.message;
+  if (typeof message !== "string" || !message) return {ok: false, error: {code: "invalid_args", message: "messageId is required"}};
+  if (!target.openQuestion || document.activeElement !== target.frame || !document.hasFocus())
+    return {ok: false, error: {code: "not_in_use", message: "Only the App in use in Studio can open a question."}};
+  target.openQuestion(message);
+  return {ok: true};
 }
 
 /** One value can be in flight. An acknowledgement reads the newest projection, not a backlog. */
@@ -74,6 +89,7 @@ export function useFrameMessages(theme: Theme, targets: () => Iterable<Frame>, l
         }, () => closeScreen(target.frame)));
       }
       else if (message.type === "error") target.report(message);
+      else if (message.op === "inbox.open") send(target.frame, {type: "reply", id: message.id, ...openQuestion(target, message.args)});
       else void target.call(message.op, message.args).then(reply => {
         if (!live || !target.current()) return;
         if (message.op === "app.info" && reply.ok && typeof reply.result === "object" && reply.result !== null) {
@@ -94,7 +110,7 @@ export function useFrameMessages(theme: Theme, targets: () => Iterable<Frame>, l
   }, [theme, ...lifetime]);
 }
 
-export function useAppFrameRelay(model: AppModel, theme: Theme) {
+export function useAppFrameRelay(model: AppModel, theme: Theme, shown?: (tab: OpenApp) => boolean) {
   const apps = model.apps;
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   useFrameMessages(theme, function* () {
@@ -107,6 +123,7 @@ export function useAppFrameRelay(model: AppModel, theme: Theme) {
         current: () => frames.current.get(key) === frame,
         call: (op, args) => apps.call(tab.name, op, args, tab.query),
         report: error => apps.report(tab.name, error, tab.query),
+        openQuestion: shown?.(tab) ? id => model.openInboxQuestion(id) : undefined,
       };
     }
   }, [apps]);

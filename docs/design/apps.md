@@ -80,6 +80,12 @@ after acknowledgement it reads the latest projection. Unsubscribe, page reload,
 frame retirement, and owner replacement end that frame's subscription. A stale
 refresh cannot replace the admitted Conversation with a refusal.
 
+**From an App to a question (#764).** `shellboy.inbox.open(messageId)` is answered by
+the page itself: it goes to the Inbox on that question, the same navigation as a
+press in Studio. It is taken only from the frame that is shown and holds the focus,
+which is the App in use but not proof of a press; any other frame, and a
+standalone page, gets `not_in_use`. The App learns nothing about the question.
+
 
 **`data.onChange`.** One lifecycle task per app, in the bridge, however many pages are open. It runs while a page waits and 30 s after, then ends with nothing left behind. Native file events would add a dependency and platform differences, so it is a stat walk of `data/` every second, a fixed interval: at most 4096 entries per scan, on the blocking pool, not following links. Pages long-poll one call (`data.wait`), so a tab has no polling loop of its own, and a change made between two waits isn't lost, because the version moves. A file changed to the same size within the file system's time resolution would be missed. Measured in Chrome on the temp owner with the earlier 200 ms interval, from `writeFileSync` in another process to the page's callback, 10 samples: 16, 29, 36, 44, 75, 79, 85, 172, 175, 190 ms (macOS, debug build, a nearly empty `data/`). These are observations, and the interval is what drives them; they haven't been measured again at 1 s (#171).
 
