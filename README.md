@@ -9,7 +9,6 @@ Say in one or two sentences what you want to see, such as a release board. The a
 Studio opens in your browser. The desktop download includes [Shellboy Core](https://github.com/tya5/shellboy), the program that runs commands and saves your conversations.
 
 - Open the board from the link in the reply or from **Apps**. In a wide window, keep it beside the conversation while you ask for changes: open the list at the end of the tab strip and choose **Open to the right** from the app's menu. [Apps](docs/guides/user-guide.md#apps-guides-and-troubleshooting)
-- Ask for a Home page with the questions waiting for you, that conversation's schedule for today and today's usage. Choose **Try Home**, then **Keep as Home**. [Home](docs/guides/user-guide.md#try-and-keep-a-home)
 - Ask for a nightly check that posts here if a date slips. Core runs the check while your computer and Core are on; its message can start another model request. [Schedules](https://github.com/tya5/shellboy/blob/main/docs/guides/user-guide.md#schedule-a-command)
 - Open a shell step to see the command and its recorded output. [Conversations](docs/guides/user-guide.md#see-what-a-thread-is-doing)
 - Send a correction while the agent works. It may wait for a command to finish. **Stop model** leaves running commands alone; use **Stop this shell** to stop one.
@@ -123,7 +122,6 @@ Shellboy Studio で、たとえば「リリースの状況が分かる画面が�
 Studio はブラウザーで開きます。デスクトップ版には、コマンドを実行して会話を保存する本体、[Shellboy Core](https://github.com/tya5/shellboy) が入っています。
 
 - 作った画面は、返事の中のリンクか「アプリ」から開きます。ウィンドウの幅が十分なら、会話の横に並べて、見ながら直しを頼めます。タブの列の右端にある一覧を開き、アプリのメニューから「右に並べて開く」を選びます。
-- 「ホームを作って」とも頼めます。載せられるのは、未回答の質問、その会話の今日の予定、今日の使用量です。「ホームを試す」で確かめてから、「ホームにする」で保存します。
 - 「日程が遅れたらここに知らせて」と、毎晩の確認を頼めます。確認は Core が実行するので、パソコンと Core を動かしたままにしておきます。知らせが届くと、モデルへのリクエストが新たに発生することがあります。
 - シェルのステップを開くと、実行したコマンドと、記録された出力を確認できます。
 - 作業の途中でも訂正を送れます。ただし、実行中のコマンドが終わるまで待つことがあります。「モデルを止める」を押しても、実行中のコマンドは止まりません。コマンドを止めるには「このシェルを停止」を使います。
