@@ -96,6 +96,28 @@ it("keeps one phone connection trigger and discloses existing guidance only on d
   expect(document.activeElement).toBe(trigger);
 });
 
+it.each(["token", "signedOut"] as const)("says only that there is no connection while the view holds the %s prompt, at both widths (#762)", connection => {
+  document.body.append(el);
+  const draw = (phone: boolean, band = {}, state: AppConnectionFacts["connection"] = connection) => act(() => render(
+    <OverlayHost><AppConnectionFooter key={String(phone)} phone={phone} view={projectAppConnection({ wasConnected: true }, { ...desktop, connection: state })} t={t} band={band} /></OverlayHost>, el));
+  const footer = () => el.querySelector("footer")!;
+  for (const phone of [false, true]) {
+    draw(phone);
+    expect(footer().textContent).toBe(t("conn.disconnected"));
+    expect(footer().querySelector("a, button")).toBeNull();
+  }
+  // The open sheet loses its advice with the state that gave it.
+  draw(true, {}, "ownerDown");
+  act(() => footer().querySelector("button")!.click());
+  expect(document.querySelector(".status-phone-details")).not.toBeNull();
+  draw(true);
+  expect(document.querySelector(".status-phone-details")).toBeNull();
+  // A band fact can still be read in full.
+  draw(true, { fact: { kind: "error", text: "Fixture failure" } });
+  act(() => footer().querySelector("button")!.click());
+  expect(document.querySelector(".status-phone-details")!.textContent).toBe("Fixture failure");
+});
+
 it("keeps startup progress until connected and reserves troubleshooting for startup failure", () => {
   drawStartup({ ...desktop, launcher: starting });
   const progress = el.querySelector('.startup-progress [role="status"]');

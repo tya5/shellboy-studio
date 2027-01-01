@@ -1,6 +1,6 @@
 import { type ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
-import type { OwnerContext } from "../../../data/src";
+import { connectionRefusal, type OwnerContext } from "../../../data/src";
 import type { DesignContext } from "../../../ui-core/src";
 import type { ConsoleLayout, RequiredSidebarPart } from "../../../ui-core/src/layout";
 import { AwaitingPlacement } from "../screens/Awaiting";
@@ -31,7 +31,7 @@ function OwnerSection({ owner, context, stateId, children }: { owner: OwnerConte
   // else its Loading status; the bands and any machine level arrive together with the hello.
   const enrolled = context.owners ? context.owners.remote.value : null;
   if (enrolled === undefined) {
-    const availability = model.data.availability.value, signIn = availability === "token" || availability === "signedOut";
+    const availability = model.data.availability.value, signIn = !!connectionRefusal(availability);
     return <div class="sidebar-owner-section">{availability === "ownerDown" || signIn
       ? <div class="side-note" role="status">{t(signIn ? "owners.signIn" : "owners.unavailable")}</div>
       : <LoadingRows label={t("common.loading")} rows={2} />}</div>;

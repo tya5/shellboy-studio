@@ -12,6 +12,10 @@ export interface ThreadContext {
 
 export type OwnerAvailability = "connected" | "connecting" | "ownerDown" | ConnectionRefusal;
 
+/** What the person must do before this browser can connect, when Studio said so. */
+export const connectionRefusal = (availability: OwnerAvailability): ConnectionRefusal | undefined =>
+  availability === "token" || availability === "signedOut" ? availability : undefined;
+
 interface ReadStamp {
   readonly owner: OwnerContext;
   readonly generation: number;

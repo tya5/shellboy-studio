@@ -8,7 +8,8 @@ import { AppFrame } from "../system/components/AppFrame";
 import { Notice } from "../system/components/Notice";
 import { AppLaunch } from "./AppLaunch";
 import { AppFolderField } from "./Apps";
-import { AuthPrompt } from "./AuthPrompt";
+import { connectionRefusal } from "../../../data/src";
+import { ConnectionPrompt } from "./AuthPrompt";
 import { useAppFrameRelay } from "./app-frame-relay";
 import { ownerScope, type OwnerScope } from "../../../ui-core/src/owner-connection";
 
@@ -22,7 +23,7 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const accepted = useSignal<OpenApp>();
   const retired = useSignal(false);
   const opener = useRef<HTMLAnchorElement>(null);
-  const connection = model.connection.value;
+  const connection = model.connection.value, refusal = connectionRefusal(connection);
   const tab = accepted.value;
 
   useEffect(() => {
@@ -68,7 +69,7 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const error = !launch ? t("apps.linkInvalid") : retired.value ? t("apps.standaloneRetired") : undefined;
   const form = !error && connection === "connected";
   return <main class="standalone-status">
-    {error ? <Notice tone="bad">{error}</Notice> : connection === "token" ? <AuthPrompt context={context} />
+    {error ? <Notice tone="bad">{error}</Notice> : refusal ? <ConnectionPrompt context={context} refusal={refusal} />
       : connection === "ownerDown" ? <Notice tone="wait">{t("apps.standaloneRetired")}</Notice>
       : !apps.launch.value?.spec && !apps.launch.value?.error ? <p role="status">{t("apps.standaloneLoading")}</p> : null}
     <a ref={opener} href="/">{t("apps.backToStudio")}</a>

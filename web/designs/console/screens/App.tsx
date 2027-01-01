@@ -27,6 +27,7 @@ import { bandNotice, isDatabaseStage, projectAppConnection, runQuit, transitionA
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreStatusLink } from "./CoreSettings";
+import { connectionRefusal } from "../../../data/src";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
 import { flatList, type ListFilter } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
@@ -64,7 +65,7 @@ import { Branches } from "./Branches";
 import { Settings } from "./Settings";
 import { Setup } from "./Setup";
 import { SettingsView } from "./SettingsView";
-import { AuthPrompt } from "./AuthPrompt";
+import { ConnectionPrompt } from "./AuthPrompt";
 import { LayoutSeparator } from "../system/components/LayoutSeparator";
 import { layoutWidthStyle, shellWidths, type ShellFacts } from "../system/layout";
 import { ownerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
@@ -430,7 +431,7 @@ function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
     firstSidebarRow, sidebarSelected, setFold, setDrawer, actions, canTag, editThreadTags, moveThread, instance } = sidebar;
   const data = model.data;
   const availability = data.availability.value;
-  const signIn = availability === "token" || availability === "signedOut";
+  const signIn = !!connectionRefusal(availability);
   const unavailable = availability === "ownerDown" || signIn || !!list.error;
   const shown = !!list.members?.length || !!archive.members?.length || data.pinnedMembership.value.length > 0;
   // Without a row to keep, an unreachable owner's list is its note (the connection says why).
@@ -482,6 +483,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
     route, renameThread, selected, fallback, actions, settings, panelView, panelPlacement, requestSheet, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, appAlone, conn,
     launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, deleteThread, resolveSidebarLink,
     shellRef, chrome, managedDesktop, sidebar, appWidth, toggleNav, togglePanel, nextQuestion } = shell;
+  const refusal = connectionRefusal(conn);
   const facts: ShellFacts = { appWidth, sidebarCollapsed: !!context.prefs.value.navCollapsed,
     rightPanel: route.view !== "conversation" || remote || panelView.kind !== "docked" ? "absent" : context.prefs.value.panelCollapsed ? "collapsed" : "expanded" };
   const [sidebarPreview, setSidebarPreview] = useState<number>();
@@ -527,8 +529,8 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
             : !remote && route.view === "conversation" && "opener" in panelView && panelView.opener.slot === "band" ? <PanelToggle t={t} opener={panelView.opener} /> : null} />}>
         <section class="view" aria-label={appPage === undefined ? title : appTab(model, appPage).name}>
           {/* Until a token is accepted the prompt is the view's content (Studio 552). */}
-          <AppsHost context={context} covered={conn === "token"} />
-          {conn === "token" ? <div class="auth-view"><AuthPrompt context={context} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation sidebarAvailable={appWidth >= 900} surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
+          <AppsHost context={context} covered={!!refusal} />
+          {refusal ? <div class="auth-view"><ConnectionPrompt context={context} refusal={refusal} /></div> : model.homeSelection?.starting.value ? <p role="status">{t("common.loading")}</p> : route.view === "home" ? <KeptHome model={model} openSheet={requestSheet} /> : route.view === "apps" ? null : (route.view === "conversation" || route.view === "enrolled") ? <Conversation sidebarAvailable={appWidth >= 900} surface={surface} enrolled={remote} owners={context.owners} ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.updatePrefs(() => ({ panelCollapsed: false }))} onRenameThread={() => {
             const handle = model.binding.peek()?.handle;
             renameThread.current?.(() => handle === model.binding.peek()?.handle ? handle?.captureSavedSettings() : undefined);
           }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanel={widths.right} previewPanelWidth={setRightPreview} onPanelWidth={rightPanelWidth => context.updatePrefs(() => ({ rightPanelWidth }))} panelView={panelView} panelPlacement={panelPlacement} /> : route.view === "inbox" ? <Inbox model={model} narrow={narrow} owners={context.owners} context={context} nextQuestion={nextQuestion} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} sidebarAvailable={appWidth >= 900} />}

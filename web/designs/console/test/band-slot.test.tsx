@@ -129,7 +129,7 @@ describe('header-to-view invariant and the always-present band slot', () => {
     }
   });
 
-  it('makes the token prompt the view content once Studio says the browser has no session, never for a long cut', async () => {
+  it('makes the token prompt or the sign-in view the view content once Studio says so, never for a long cut', async () => {
     const f = await fixtureModel({ route: 'conversation', threadId: 'lead', lang: 'en' });
     const { host, step } = await mount(f);
     await step(() => { for (let i = 0; i < 5; i++) f.t.drop(); });
@@ -140,6 +140,13 @@ describe('header-to-view invariant and the always-present band slot', () => {
     expect(view.querySelector('.auth-view input[type="password"]')).not.toBeNull();
     expect(view.querySelector('.convo')).toBeNull();
     expect(betweenHeaderAndView(host)).toEqual([]);
+    await step(() => f.t.refuse('signedOut'));
+    expect(view.querySelector('.auth-view input')).toBeNull();
+    expect(view.querySelector('.auth-view strong')?.textContent).toBe(f.model.t.value('owners.signIn'));
+    const signIn = view.querySelector('.auth-view a')!;
+    expect([signIn.textContent, signIn.getAttribute('href')]).toEqual([f.model.t.value('team.signIn'), '/']);
+    await step(() => f.t.open());
+    expect(view.querySelector('.auth-view')).toBeNull();
   });
 });
 
