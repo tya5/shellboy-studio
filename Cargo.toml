@@ -42,10 +42,10 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main after v0.34.0 (IPC 149, #768), not released yet. The IPC version must match exactly:
+# Core main after v0.34.0 (IPC 150, #765), not released yet. The IPC version must match exactly:
 # this build refuses Core v0.34.0 (IPC 148), the pair of Studio v0.21.0.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "48b3551a2c73f4f33bf7df6133c2d173a31a6081" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "48b3551a2c73f4f33bf7df6133c2d173a31a6081" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "ead76201f7bb9d056db29876c5039e42fd61b4e0" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "ead76201f7bb9d056db29876c5039e42fd61b4e0" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
