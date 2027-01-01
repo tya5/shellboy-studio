@@ -164,7 +164,7 @@ async function main(): Promise<void> {
       let previous: string | undefined, directory: string | undefined;
       effect(() => {
         const route = model.route.value;
-        const present = data.dataDir.value;
+        const present = data.bridgeOwnerKey.value;
         const connected = bridgeOpen(data) && !teamOidc.value && present !== undefined;
         const view = route.view === "settings" && route.section === "home" ? "home-settings" : route.view;
         const enteredSettings = view === "home-settings" && previous !== view;

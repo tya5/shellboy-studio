@@ -51,7 +51,7 @@ export function homeSources(data: ShellboyData, inbox: PendingAdapter, visible: 
   const active = computed(() => {
     if (closed.value) return;
     const home = visible.value;
-    return home?.directory === data.ownerDataDir.value ? home : undefined;
+    return home?.directory === data.ownerKey.value ? home : undefined;
   });
   const ready = computed(() => data.availability.value === "connected");
   const today = computed(() => periodOf(1, clock.value.now, clock.value.offsetMinutes));

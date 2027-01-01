@@ -187,7 +187,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (opened && panelPlacement !== "dock") openPanelSheet();
   }, [sheetRequest, waiting, opened, panelPlacement, openPanelSheet]);
   const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: route.view === "conversation" ? phonePanel : undefined,
-    band: model.bandFeedback.peek(), owner: model.data.ownerDataDir.value, open: openPanelSheet, close: closePanelSheet });
+    band: model.bandFeedback.peek(), owner: model.data.ownerKey.value, open: openPanelSheet, close: closePanelSheet });
   const holdDock = !remote && route.view === "conversation" && panelPlacement === "dock" &&
     hasMultiplePanes(model.arrangement.value);
   const activePanel = holdDock ? { kind: "docked" as const } : panelView;

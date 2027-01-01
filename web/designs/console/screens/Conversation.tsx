@@ -1510,7 +1510,7 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   return <>
     {/* The Thread tab follows the Core record's directory: a lost connection and a new instance of the same directory keep
        it and what it shows (Studio issue 603); another directory starts it again. */}
-    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([model.data.ownerDataDir.value, context.threadId])}
+    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([model.data.ownerKey.value, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     <AttachmentRemovalOverlay {...removal.overlay} />
@@ -1899,7 +1899,7 @@ function ConversationColumns(props: ConversationProps) {
   const { paint, draggedTab } = useConversationTabDrag(slot, model, !layout?.narrow);
   const [preview, setPreview] = useState<{ line: ArrangementLine; beforeSize: number }>();
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
-  const directory = model.data.ownerDataDir.value;
+  const directory = model.data.ownerKey.value;
   useLayoutEffect(() => {
     const node = slot.current;
     if (!node) return;

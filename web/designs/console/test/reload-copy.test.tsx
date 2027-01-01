@@ -13,8 +13,10 @@ import { Conversation } from "../screens/Conversation";
 import { pendingReply, type CallFrame, type FakeOwnerDb } from "../../../data/test/harness";
 import { SessionCopy } from "../../../data/src/session-copy";
 import { HumanInbox } from "../../../data/src/human-inbox";
+import { ArrangementRecord } from "../../../ui-core/src/arrangement-record";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 import { MemoryStorage } from "../../../test-support/memory-storage";
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
@@ -66,6 +68,46 @@ async function reload(before: Page, storage: MemoryStorage, options: Parameters<
 
 const sends = (f: Page) => f.t.calls("message.send");
 const receiptQuestions = (f: Page, id: string) => f.t.calls("operation.get").filter(call => (call.args as { operation_id?: string }).operation_id === id);
+
+it("restores only the current backend's draft and Arrangement after a same-path team reload", async () => {
+  const storage = new MemoryStorage();
+  const address = { route: "conversation" as const, threadId: "lead", dataDir: "/data", ownerResponds: () => true };
+  const a = "a".repeat(64), b = "b".repeat(64);
+  const mount = async (ownerMark?: string) => {
+    const f = await fixtureModel({ ...address, ownerMark, copy: new SessionCopy(() => storage),
+      arrangementRecord: new ArrangementRecord(() => storage), configure(db) { db.threads.child = { ...db.threads.child!, title: "Split child" }; } });
+    const el = document.body.appendChild(document.createElement("div"));
+    const composer = () => el.querySelector<HTMLTextAreaElement>("[data-conversation-composer]");
+    const ready = domPublication(el, () => !!composer());
+    const close = () => { act(() => render(null, el)); el.remove(); f.model.dispose(); };
+    closers.push(close);
+    try { act(() => render(<FixtureConversation model={f.model} panelCollapsed />, el)); await ready.promise; }
+    finally { ready.dispose(); }
+    return { ...f, el, composer: () => composer()!, close, type(text: string) {
+      act(() => { composer()!.value = text; composer()!.dispatchEvent(new Event("input", { bubbles: true })); });
+    } };
+  };
+  const personal = await mount();
+  personal.type("Legacy path-only text"); personal.close();
+  const first = await mount(a);
+  expect(first.composer().value).toBe("");
+  first.type("Only A's draft");
+  act(() => {
+    expect(first.model.conversationTabAct({ kind: "place", id: "child" })).toBe(true);
+    expect(first.model.conversationTabAct({ kind: "select", id: "lead" })).toBe(true);
+  });
+  first.close();
+  const second = await mount(b);
+  expect(second.composer().value).toBe("");
+  expect(second.el.textContent).not.toContain("Split child");
+  second.type("Only B's draft"); second.close();
+  const same = await mount(a);
+  expect(same.composer().value).toBe("Only A's draft");
+  const tab = domPublication(same.el, () => same.el.textContent?.includes("Split child") === true);
+  try { await tab.promise; } finally { tab.dispose(); }
+  same.close();
+  expect((await mount()).composer().value).toBe("Legacy path-only text");
+});
 
 it("brings back the text of each Thread's composer, and nothing is sent by the reload", async () => {
   const storage = new MemoryStorage();

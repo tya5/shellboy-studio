@@ -163,8 +163,10 @@ stop, close). The store publishes this to readers as one qualified lifecycle
 - `unavailable`: the connection is lost.
 - `returned`: a new generation of the same instance, with or without a seen
   disconnect.
-- `owner-replaced`: a new instance of the same data directory.
-- `owner-moved`: another data directory.
+- `owner-replaced`: a new instance with the same owner key.
+- `owner-moved`: a different owner key, even if the new Core is not yet reachable.
+  The key is the data directory for a personal bridge; a team bridge also
+  qualifies it by the backend place from that socket's hello.
 - `available`: readable with no new generation.
 
 `followTransport` in `read-lifecycle.ts` is the one mapping from these events to

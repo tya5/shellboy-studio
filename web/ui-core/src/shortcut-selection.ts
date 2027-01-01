@@ -19,7 +19,7 @@ class DirectorySelection {
 }
 
 export class ShortcutSelection {
-  private readonly directoryState = computed(() => { this.directory.value; return new DirectorySelection(); });
+  private readonly directoryState = computed(() => { this.ownerKey.value; return new DirectorySelection(); });
   readonly saved = computed(() => this.directoryState.value.saved.value);
   readonly busy = computed(() => this.directoryState.value.busy.value);
   readonly feedback = computed(() => this.directoryState.value.feedback.value);
@@ -37,7 +37,8 @@ export class ShortcutSelection {
   readonly resetPressed = signal(0);
 
   constructor(private readonly client: KeysClient, readonly slot: TrialSlot,
-    readonly directory: ReadonlySignal<string | undefined>, private readonly connected: () => boolean, private readonly pending: PendingOffer) {}
+    readonly directory: ReadonlySignal<string | undefined>, private readonly connected: () => boolean, private readonly pending: PendingOffer,
+    private readonly ownerKey = directory) {}
 
   async read(recover?: "read" | "reset" | symbol) {
     const held = this.directoryState.peek(), directory = this.directory.peek();

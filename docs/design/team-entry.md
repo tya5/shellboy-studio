@@ -28,7 +28,8 @@ listener or shared loopback trust is available in this mode.
 
 The admin writes `owners.json` and changes it by atomic replacement, in a
 protected directory. Give each principal its own backend socket; declare the
-backend's actual UID, not the proxy or front UID:
+backend's actual UID, not the proxy or front UID. Keep each backend socket dedicated
+to the same Core data; use a different socket if you assign different data:
 
 ```json
 [

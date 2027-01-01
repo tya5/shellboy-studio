@@ -26,9 +26,10 @@ export function KeptHome({ model, openSheet }: { model: AppModel; openSheet(): v
   const choice = model.homeSelection?.choice.value;
   const directory = model.data.dataDir.value;
   const t = model.t.value;
-  if (choice?.kind !== "kept" || !directory || directory !== model.data.ownerDataDir.value) return <p role="status">{t("common.loading")}</p>;
+  const ownerKey = model.data.ownerKey.value;
+  if (choice?.kind !== "kept" || !ownerKey || !directory || directory !== model.data.ownerDataDir.value) return <p role="status">{t("common.loading")}</p>;
   const thread = choice.record.schedule_thread_id;
-  return <HomeProjection key={choice.revision} model={model} directory={directory} profile={choice.profile} thread={thread}
+  return <HomeProjection key={choice.revision} model={model} directory={ownerKey} profile={choice.profile} thread={thread}
     openSchedule={(id, opener) => {
       if (!thread || model.route.peek().view !== "home") return;
       model.openThread(thread);

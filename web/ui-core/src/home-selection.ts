@@ -18,14 +18,15 @@ const foreign = (result: { kind: string; reason?: string }) => result.kind === "
 
 export class HomeSelection {
   readonly starting = signal(false);
-  private readonly held = computed(() => { void this.directory.value; return new Held(); });
+  private readonly held = computed(() => { void this.ownerKey.value; return new Held(); });
   readonly choice = computed(() => this.held.value.choice.value);
   readonly reading = computed(() => this.held.value.reading.value);
   readonly failed = computed(() => this.held.value.failed.value);
   readonly action = computed(() => this.held.value.action.value);
 
   /** `directory` is the bridge's, named by its hello before its Core connects. */
-  constructor(private readonly client: HomeClient, readonly directory: ReadonlySignal<string | undefined>) {}
+  constructor(private readonly client: HomeClient, readonly directory: ReadonlySignal<string | undefined>,
+    private readonly ownerKey = directory) {}
 
   async read() {
     const held = this.held.peek(), directory = this.directory.peek();

@@ -1,6 +1,6 @@
 import { arrangementIds, isThreadDocument, oneColumn, threadArrangement, type Arrangement, type Column, type Pane } from "./arrangement";
 
-// The confirmed directory identifies the store across Core process restarts.
+// The owner key identifies the store across Core process restarts.
 const recordKey = "shellboy.conversation-tabs";
 // The record holds Thread documents only (Studio #734).
 const id = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0 && !/[\uD800-\uDFFF]/u.test(value) && isThreadDocument(value);

@@ -37,6 +37,8 @@ use crate::{
     hub::{MAX_SESSIONS, TeamReadiness},
 };
 
+pub(crate) const OWNER_MARK_HEADER: &str = "x-studio-team-owner-mark";
+
 pub(crate) const STATUS_PATH: &str = "/_team/backend-status";
 
 type Routes = BTreeMap<RouteIdentity, Backend>;
@@ -846,7 +848,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             .header(header::HOST, &front.config.public_host)
             .body(Body::empty())
             .expect("valid status request");
-        let status = prepare_forward(status, identity_header, &lease)
+        let status = prepare_forward(status, identity_header, &lease, &front.config.public_host)
             .await
             .ok()
             .map(|prepared| prepared.response.status());
@@ -860,7 +862,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
             return entry_state(&front.auth, true, state, &display);
         }
     }
-    match prepare_forward(request, identity_header, &lease).await {
+    match prepare_forward(request, identity_header, &lease, &front.config.public_host).await {
         Ok(prepared) => {
             let mut response = prepared.start_streaming(lease);
             response
@@ -1128,10 +1130,35 @@ impl<D: Future<Output = Result<(), hyper::Error>> + Send + 'static> PreparedForw
     }
 }
 
+fn owner_mark(host: &str, backend: &Backend) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for field in [
+        host.as_bytes(),
+        backend.socket.as_os_str().as_encoded_bytes(),
+        &backend.uid.to_be_bytes(),
+    ] {
+        digest.update((field.len() as u64).to_be_bytes());
+        digest.update(field);
+    }
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    digest
+        .finalize()
+        .iter()
+        .flat_map(|byte| {
+            [
+                HEX[(byte >> 4) as usize] as char,
+                HEX[(byte & 15) as usize] as char,
+            ]
+        })
+        .collect()
+}
+
 async fn prepare_forward(
     mut request: Request<Body>,
     identity: Option<&HeaderName>,
     lease: &SetupLease,
+    public_host: &str,
 ) -> Result<
     PreparedForward<impl Future<Output = Result<(), hyper::Error>> + Send + 'static + use<>>,
     (),
@@ -1157,6 +1184,15 @@ async fn prepare_forward(
         .collect();
     for name in names {
         headers.remove(name);
+    }
+    headers.remove(OWNER_MARK_HEADER);
+    if ws {
+        headers.insert(
+            OWNER_MARK_HEADER,
+            owner_mark(public_host, &lease.backend)
+                .parse()
+                .expect("hex owner mark"),
+        );
     }
     let connection = async {
         let stream = UnixStream::connect(&lease.backend.socket)
@@ -1254,6 +1290,26 @@ mod tests {
         net::UnixListener,
         time::advance,
     };
+
+    #[test]
+    fn owner_mark_names_the_backend_place() {
+        let first = Backend {
+            socket: "/tmp/a.sock".into(),
+            uid: 501,
+        };
+        let second = Backend {
+            socket: "/tmp/b.sock".into(),
+            uid: first.uid,
+        };
+        let third = Backend {
+            socket: first.socket.clone(),
+            uid: 502,
+        };
+        let mark = owner_mark("studio.example.test", &first);
+        assert_ne!(mark, owner_mark("studio.example.test", &second));
+        assert_ne!(mark, owner_mark("studio.example.test", &third));
+        assert_ne!(mark, owner_mark("other.example.test", &first));
+    }
 
     struct SocketDir(PathBuf);
     impl Drop for SocketDir {

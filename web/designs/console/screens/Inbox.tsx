@@ -101,8 +101,8 @@ export function Inbox({ model, narrow = false, owners, context, nextQuestion }: 
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
   const owner = ownerScope(model.data);
-  const directory = model.data.ownerDataDir.value;
-  const scope = () => ({ owner: peekOwnerScope(model.data), directory: model.data.ownerDataDir.peek() });
+  const directory = model.data.ownerKey.value;
+  const scope = () => ({ owner: peekOwnerScope(model.data), directory: model.data.ownerKey.peek() });
   const at = (state: InboxState, event: Parameters<typeof transitionInbox>[3]) => { const now = scope(); return transitionInbox(state, now.owner, now.directory, event); };
   const route = model.route.value;
   const requested = route.view === "inbox" ? route.messageId : undefined;
