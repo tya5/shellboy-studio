@@ -42,7 +42,8 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core v0.34.0 (IPC 148), paired with Services v0.16.0 for Studio v0.21.0.
+# Core main after v0.34.0 (IPC 149, #768), not released yet. The IPC version must match exactly:
+# this build refuses Core v0.34.0 (IPC 148), the pair of Studio v0.21.0.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "48b3551a2c73f4f33bf7df6133c2d173a31a6081" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "48b3551a2c73f4f33bf7df6133c2d173a31a6081" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }

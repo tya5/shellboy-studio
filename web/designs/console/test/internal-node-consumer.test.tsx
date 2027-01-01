@@ -60,22 +60,17 @@ it('shows issued notices and shell outcomes in the current language without tran
  const descriptors=[
   {kind:'turn_started'},
   {kind:'recovery_resumed'},
-  {kind:'agent_session_started_fresh',start:'fresh'},
-  {kind:'agent_session_started_fresh',start:'handoff'},
-  {kind:'agent_session_started_fresh'},
   {kind:'instructions_observed',observation:'first_seen'},
   {kind:'instructions_observed',observation:'updated'},
   {kind:'instructions_observed',observation:'removed'},
   {kind:'thread_settings_changed',changed_fields:['cwd','model']},
   ...outcomes.map(({state,code},index)=>({kind:'shell_ended',execution_id:`exact-notification-exec-${index}`,state,...(code === undefined ? {} : {exit_code:code})})),
  ];
- const japanese=['ターンが始まりました','復旧待ちから再開しました','エージェントのセッションが始まりました','エージェントが新しいセッションで始め直しました','エージェントの新しいセッションが始まりました','指示を読み込みました','指示が更新されました','指示がなくなりました','スレッドの設定が変わりました',...outcomes.map(()=>'シェルの実行が終わりました')];
- const labels=['Turn started','Recovery resumed','Agent session started','Agent started over in a new session','New agent session started','Instructions observed','Instructions updated','Instructions removed','Thread settings changed',...outcomes.map(()=>'Shell execution ended')];
+ const japanese=['ターンが始まりました','復旧待ちから再開しました','指示を読み込みました','指示が更新されました','指示がなくなりました','スレッドの設定が変わりました',...outcomes.map(()=>'シェルの実行が終わりました')];
+ const labels=['Turn started','Recovery resumed','Instructions observed','Instructions updated','Instructions removed','Thread settings changed',...outcomes.map(()=>'Shell execution ended')];
  // Raw text is deliberately unrelated: no notification classification may parse it.
  const input=[
-  ...descriptors.map((notification,index)=>({node_id:`notification-${index}`,kind:'notification',selection:{ordinal:index},provenance:{notification},
-   // Core sends an agent session start without text (#768).
-   items:notification.kind==='agent_session_started_fresh'?[]:typedText(`PRIVATE-NOTIFICATION-BODY-${index}`)})),
+  ...descriptors.map((notification,index)=>({node_id:`notification-${index}`,kind:'notification',selection:{ordinal:index},provenance:{notification},items:typedText(`PRIVATE-NOTIFICATION-BODY-${index}`)})),
   {node_id:'notification-absent',kind:'notification',selection:{ordinal:descriptors.length+0},items:typedText('PRIVATE-ABSENT-BODY')},
   {node_id:'notification-unknown',kind:'notification',selection:{ordinal:descriptors.length+1},provenance:{notification:{kind:'future-notice'}},items:typedText('PRIVATE-UNKNOWN-BODY')},
   {node_id:'notification-invalid',kind:'notification',selection:{ordinal:descriptors.length+2},provenance:{notification:{kind:'shell_ended',execution_id:'invalid-exec',state:'running'}},items:typedText('PRIVATE-INVALID-BODY')},
@@ -93,7 +88,7 @@ it('shows issued notices and shell outcomes in the current language without tran
  const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({top:0,bottom:40,height:40}) as DOMRect);
  const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(1200);
  const content=(index:number)=>host.querySelector(`[data-node="notification-${index}"] .work-element-row__content`);
- const statusAt=(index:number)=>content(index+descriptors.length-outcomes.length)?.closest('.work-element-row')?.querySelector('.work-element-row__state');
+ const statusAt=(index:number)=>content(index+6)?.closest('.work-element-row')?.querySelector('.work-element-row__state');
  const notificationSummary=f.model.t.value('work.summary.notification',{n:labels.length});
  const summaryForNotices=()=>[...host.querySelectorAll<HTMLElement>('details[data-work-group] > summary[data-work-heading]')]
   .find(summary=>summary.getAttribute('aria-label')?.includes(notificationSummary));
@@ -112,7 +107,7 @@ it('shows issued notices and shell outcomes in the current language without tran
    expect(row.querySelector('.work-element-row__content')?.textContent).toBe(label);
    expect(row.querySelector('.work-element-row__line')?.getAttribute('aria-label')).toContain(label);
    expect(row.querySelector('.msg, .message-markdown, textarea, button, details')).toBeNull();
-   if(index<descriptors.length-outcomes.length)expect(row.getAttribute('data-state-value')).toBeNull();
+   if(index<6)expect(row.getAttribute('data-state-value')).toBeNull();
   }
   for (const [index, outcome] of outcomes.entries()) {
    const status=statusAt(index)!;
@@ -216,6 +211,38 @@ it('shows the saved settings effect only on the notification that owns it', asyn
    expect(group()?.textContent).not.toContain('Untrusted notification body');
   } finally { rows.dispose(); }
  } finally { heading.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it('words each saved agent session start, which Core sends as an event without text', async () => {
+ const starts = [
+  { fact: { start: 'fresh' }, ja: 'エージェントのセッションが始まりました', en: 'Agent session started' },
+  { fact: { start: 'handoff' }, ja: 'エージェントが新しいセッションで始め直しました', en: 'Agent started over in a new session' },
+  { fact: {}, ja: 'エージェントの新しいセッションが始まりました', en: 'New agent session started' },
+ ];
+ const input = starts.map(({ fact }, ordinal) => ({
+  node_id: `session-start-${ordinal}`, kind: 'event', selection: { ordinal }, items: [],
+  provenance: { created_at: '2027-01-01T00:00:00Z', notification: { kind: 'agent_session_started_fresh', ...fact } },
+ }));
+ const f = await fixtureModel({ lang: 'ja', capabilities: ['history.window'], ownerResponds: () => true, configure(db) {
+  db.threads = { t: summary('t') }; db.details.t = details('t');
+  const base = db.answer.bind(db);
+  db.answer = call => call.command === 'history.window'
+    ? { ok: true, result: { thread_id: 't', revision: 1, total: input.length, items: input } } : base(call);
+ } });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({read:()=>null,write:()=>{}}, [{name:'console',themes:[{name:'light'}]}])), updatePrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const group = () => host.querySelector<HTMLDetailsElement>('[data-work-group]');
+ const words = () => starts.map((_, i) => host.querySelector(`[data-node="session-start-${i}"] .work-element-row__content`)?.textContent);
+ const worded = (lang: 'ja' | 'en') => domPublication(host, () => starts.every((start, i) => words()[i] === start[lang]));
+ const heading = domPublication(host, () => !!group()), japanese = worded('ja'), english = worded('en');
+ try {
+  act(() => render(<App context={context}/>, host));
+  await heading.promise;
+  act(() => { group()!.open = true; group()!.dispatchEvent(new Event('toggle')); });
+  await japanese.promise;
+  act(() => { f.model.lang.value = 'en'; });
+  await english.promise;
+ } finally { heading.dispose(); japanese.dispose(); english.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it('shows the saved reply recovery wait using the existing sender title or the plain fallback', async () => {
