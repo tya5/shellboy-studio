@@ -359,10 +359,10 @@ const namedQuestion = (i: number) => ({ thread_id: "asking-thread", message_id: 
 
 it("opens another Core's question alone at phone width, for its own grant only, and takes its accepted answer also after it closed", async () => {
   const owner = await namedEnrolledOwner([namedQuestion(0), namedQuestion(1)]);
-  const clear = vi.fn(), sent: Promise<boolean>[] = [];
+  const clear = vi.fn(), leave = vi.fn();
   const entry = (grant: string, messageId: string): InboxEntry => ({ narrow: true, question: undefined, row: { messageId, endpoint: owner.endpoint, grant }, fromList: { list: owner.endpoint, id: messageId },
-    visit: { grant }, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear });
-  const show = (grant: string, messageId: string) => act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry(grant, messageId)} sent={accepted => sent.push(accepted)} />, owner.host); });
+    visit: { grant }, show() {}, leave, clear });
+  const show = (grant: string, messageId: string) => act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry(grant, messageId)} />, owner.host); });
   const field = () => owner.host.querySelector("textarea");
   try {
     await owner.open();
@@ -380,8 +380,9 @@ it("opens another Core's question alone at phone width, for its own grant only, 
       await gone.promise;
     } finally { gone.dispose(); }
     expect(owner.host.textContent).not.toContain("Prior question 1");
-    owner.answered("answered");
-    expect(await Promise.all(sent)).toEqual([true]);
+    expect(leave).not.toHaveBeenCalled();
+    await act(async () => { owner.answered("answered"); });
+    await vi.waitFor(() => expect(leave).toHaveBeenCalledOnce());
     expect(clear).not.toHaveBeenCalled();
     await show("c".repeat(64), "seed-1");
     expect(clear).toHaveBeenCalled();
@@ -390,11 +391,37 @@ it("opens another Core's question alone at phone width, for its own grant only, 
   } finally { await owner.close(); }
 });
 
+it("ends a send whose question closed when its grant goes, also when the same grant comes back before the reply", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0)]);
+  const reads = async (grant: string) => {
+    const arrived = signalArrival(() => owner.answers.state.value?.header?.grant === grant && !owner.answers.state.value.loading ? true : undefined);
+    try { await act(async () => { owner.answers.refresh(); await arrived.promise; }); } finally { arrived.dispose(); }
+  };
+  try {
+    await owner.open();
+    owner.answers.pick("seed-0");
+    owner.answers.edit("Yes.");
+    const sent = owner.answers.send();
+    const change = await owner.nextWait(wait => wait.body.cursor === "joined");
+    const closed = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 0"));
+    try {
+      await act(async () => { change.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-0" }] }))); });
+      await closed.promise;
+    } finally { closed.dispose(); }
+    owner.replaceQuestions(async () => ({ owner: owner.endpoint, state: "ready", result: { grant: "c".repeat(64), instance: "issuer", epoch: "issuer.1", items: [], next_cursor: null } }));
+    await reads("c".repeat(64));
+    owner.replaceQuestions(undefined);
+    await reads(owner.grant);
+    owner.answered("answered");
+    expect(await sent).toBe(false);
+  } finally { await owner.close(); }
+});
+
 it("keeps another Core's question while its list is partial or failed, and reads that list again from the same screen", async () => {
   const owner = await namedEnrolledOwner(Array.from({ length: HUMAN_PAGE_LIMIT + 1 }, (_, i) => namedQuestion(i)));
   const clear = vi.fn(), last = `seed-${HUMAN_PAGE_LIMIT}`;
   const entry: InboxEntry = { narrow: true, question: undefined, row: { messageId: last, endpoint: owner.endpoint, grant: owner.grant }, fromList: undefined,
-    visit: {}, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear };
+    visit: {}, show() {}, leave() {}, clear };
   const until = async (predicate: () => boolean, action: () => void) => {
     const shown = domPublication(owner.host, predicate);
     try { await act(async () => { action(); }); await shown.promise; } finally { shown.dispose(); }
@@ -417,7 +444,7 @@ it("keeps another Core's question while its list is partial or failed, and reads
 it("says that another Core's question is loading, not unavailable, until that Core first answers", async () => {
   const owner = await namedEnrolledOwner([namedQuestion(0)]);
   const entry: InboxEntry = { narrow: true, question: undefined, row: { messageId: "seed-0", endpoint: owner.endpoint, grant: owner.grant }, fromList: undefined,
-    visit: {}, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear() {} };
+    visit: {}, show() {}, leave() {}, clear() {} };
   try {
     await act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry} />, owner.host); });
     expect(owner.host.querySelector(".qdetail")!.textContent).toContain(owner.t("common.loading"));

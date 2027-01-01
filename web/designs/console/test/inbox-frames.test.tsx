@@ -7,7 +7,7 @@ import { summary } from "../../../data/test/harness";
 import { projectThread } from "../../../ui-core/src/threads";
 import { formatRoute, parseRoute } from "../../../ui-core/src/route";
 import { translator } from "../../../ui-core/src/i18n";
-import { InboxView, type InboxViewState } from "../screens/Inbox";
+import { InboxView, type InboxEntry, type InboxViewState } from "../screens/Inbox";
 import { dispatchInboxAction, inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
 import { CONNECTION_STATUS_ID } from "../screens/AppConnection";
 import { accessibleDescription, buttonAccessibleName, visibleText } from "./fixtures/accessible-name";
@@ -25,9 +25,11 @@ const empty: InboxViewState = {
 const humanPage = (items: InboxViewState["human"]["items"], complete = true) => ({ ...empty.human, items, count: { count: items.length, exact: complete } });
 const error = { kind: "owner", code: "synthetic", diagnosticText: "Synthetic error" } as const;
 let host: HTMLElement | undefined;
-const draw = (view: InboxViewState, onIntent = vi.fn()) => {
+/** At desktop width, the entry of a question to the person. */
+const names = (question: string): InboxEntry => ({ narrow: false, question, row: undefined, fromList: undefined, visit: {}, show() {}, leave() {}, clear() {} });
+const draw = (view: InboxViewState, onIntent = vi.fn(), entry?: InboxEntry) => {
   host ??= document.body.appendChild(document.createElement("div"));
-  act(() => render(<InboxView view={view} onIntent={onIntent} />, host!));
+  act(() => render(<InboxView view={view} entry={entry} onIntent={onIntent} />, host!));
   return host;
 };
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
@@ -317,17 +319,14 @@ it("keeps an exact Inbox target unresolved across paging, then uses the existing
   expect(route).toEqual({ view: "inbox", messageId: "request/child%?" });
   const target = { ...question, id, question: "Target child question" };
   const onIntent = vi.fn();
-  const before = visible({}, question.id);
-  const page = (humanIds: string[], status: "partial" | "failed" | "unavailable") => step(before, {
-    type: "visible", ids: humanIds, target: { id, humanIds, status },
-  });
-  const root = draw({ ...empty, human: { ...humanPage([question], false), hasMore: true }, local: page([question.id], "partial") }, onIntent);
+  const entry = names(id);
+  const root = draw({ ...empty, human: { ...humanPage([question], false), hasMore: true } }, onIntent, entry);
   expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.partial"));
   expect(root.querySelector(".qdetail textarea")).toBeNull();
   act(() => button(root, t("inbox.more"))?.click());
   expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }]]);
 
-  draw({ ...empty, human: humanPage([question, target]), local: page([question.id, id], "unavailable") }, onIntent);
+  draw({ ...empty, human: humanPage([question, target]) }, onIntent, entry);
   const detail = root.querySelector(".qdetail")!;
   expect(detail.textContent).toContain(target.question);
   expect(detail.textContent).not.toContain(question.question);
@@ -336,10 +335,10 @@ it("keeps an exact Inbox target unresolved across paging, then uses the existing
   act(() => button(detail, t("inbox.answerResume"))?.click());
   expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }], [{ type: "answer", id, input: "Exact answer" }]]);
 
-  draw({ ...empty, human: { ...humanPage([question]), error }, local: page([question.id], "failed") }, onIntent);
+  draw({ ...empty, human: { ...humanPage([question]), error } }, onIntent, entry);
   expect(root.querySelector(".qlist [role=alert]")).not.toBeNull();
   expect(detail.textContent).not.toContain(t("panel.requestUnavailable"));
-  draw({ ...empty, human: humanPage([question]), local: page([question.id], "unavailable") }, onIntent);
+  draw({ ...empty, human: humanPage([question]) }, onIntent, entry);
   expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.requestUnavailable"));
   expect(root.querySelector(".qdetail textarea")).toBeNull();
 });
@@ -352,7 +351,7 @@ it("shows a failed handed-off question read on that question, with Retry, and bl
   const item = { id: far.id, threadId: far.threadId, question: far.question, askedAt: undefined };
   const base = { ...empty, human: humanPage([question]), target: far };
   const reading = { ...base, exact: { id: far.id, item, unconfirmed: true as const, reading: true as const }, local: { current: far.id } };
-  const root = draw(reading, onIntent);
+  const root = draw(reading, onIntent, names(far.id));
   const box = root.querySelector("textarea")!;
   act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
   const answer = () => button(root, t("inbox.answerResume"))!;
@@ -361,7 +360,7 @@ it("shows a failed handed-off question read on that question, with Retry, and bl
   expect(answer().getAttribute("aria-disabled")).toBe("true");
   expect(button(root, t("work.cancel"))!.getAttribute("aria-disabled")).toBe("true");
   expect(root.querySelector(".qlist [aria-busy]")).toBeNull();
-  draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error } }, onIntent);
+  draw({ ...reading, exact: { id: far.id, item, unconfirmed: true, error } }, onIntent, names(far.id));
   expect(card().hasAttribute("aria-busy")).toBe(false);
   const failure = root.querySelector(".qdetail section.q ~ .notice, .qdetail section.q + *");
   expect(failure?.textContent).toContain(t("section.namedStale", { subject: t("inbox.readQuestions") }));
@@ -380,10 +379,10 @@ it("keeps the same editor, draft and focus when the list takes over a handed-off
   const item = { id: far.id, threadId: far.threadId, question: far.question, askedAt: undefined };
   const drafts = new Map([[far.id, { text: "half-written" }]]);
   const handed = { ...empty, editDraft: () => true, drafts, human: humanPage([question]), target: far, exact: { id: far.id, item }, local: { current: far.id } };
-  const root = draw(handed);
+  const root = draw(handed, undefined, names(far.id));
   const box = root.querySelector("textarea")!;
   act(() => box.focus());
-  draw({ ...handed, human: humanPage([question, far]), target: undefined, exact: undefined });
+  draw({ ...handed, human: humanPage([question, far]), target: undefined, exact: undefined }, undefined, names(far.id));
   expect(root.querySelector("textarea")).toBe(box);
   expect([box.value, document.activeElement === box]).toEqual(["half-written", true]);
 });

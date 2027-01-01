@@ -25,7 +25,8 @@ type QuestionId = { thread_id: string; message_id: string };
 type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean; created_at?: string };
 type Target = Identity & QuestionId & { attempt: string };
 /** An unproved delivery waits for the existing read. Only a definite refusal leaves immediate feedback. */
-type Action = { sending: AbortController } | { waiting: true } | { failure: "not_applied" };
+/** `closed`: the remote closed the question before the reply; the send stays owned, and nothing waits after it. */
+type Action = { sending: AbortController; closed?: true } | { waiting: true } | { failure: "not_applied" };
 type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: EnrolledStore };
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
@@ -351,25 +352,20 @@ export class EnrolledAnswers {
     const qualified = reply?.owner === owner ? reply : undefined;
     const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
     const accepted = qualified?.state === "ready" && value === "answered";
-    const action = this.actions.peek().get(id);
-    // The question closed meanwhile: nothing waits.
-    if (!action || !("sending" in action) || action.sending !== pending) {
-      const now = this.liveScope();
-      return accepted && now?.owner === owner && now.grant === grant;
-    }
-    if (qualified && (qualified.state === "not_applied" || qualified.state === "ready" && value === "not_applied")) {
+    const action = this.actions.peek().get(id), closed = !!action && "closed" in action;
+    if (!closed && qualified && (qualified.state === "not_applied" || qualified.state === "ready" && value === "not_applied")) {
       this.setAction(id, { failure: "not_applied" });
       return false;
     }
     batch(() => {
       // Without a definite refusal, keep the existing wait for a read begun after the reply (#602).
-      this.setAction(id, { waiting: true });
+      this.setAction(id, closed ? undefined : { waiting: true });
       if (value === "read_only" || value === "sign_in_needed") this.refused(owner, value);
       else if (value === "grant_changed") {
         this.retireCopies(owner);
         this.retireScope();
         this.binding.peek()?.pages.reread();
-      } else this.binding.peek()?.pages.rereadKept();
+      } else if (!closed) this.binding.peek()?.pages.rereadKept();
     });
     return accepted;
   }
@@ -386,12 +382,13 @@ export class EnrolledAnswers {
     if (![...actions].some(([id, action]) => "waiting" in action && listed(id))) return;
     this.actions.value = new Map([...actions].filter(([id, action]) => !("waiting" in action) || !listed(id)));
   }
-  /** The remote said these questions are closed: their drafts, failures and the editor on them go. */
+  /** The remote said these questions are closed: their drafts, failures and the editor on them go. A send runs to its reply. */
   private forget(gone: (id: string) => boolean): void {
     const drafts = this.drafts.peek(), actions = this.actions.peek(), focus = this.focus.peek();
     if ([...drafts.keys()].some(gone)) this.drafts.value = new Map([...drafts].filter(([id]) => !gone(id)));
     if ([...actions.keys()].some(gone)) {
-      this.actions.value = new Map([...actions].filter(([id]) => !gone(id)));
+      this.actions.value = new Map([...actions].flatMap(([id, action]) => !gone(id) ? [[id, action] as const]
+        : "sending" in action ? [[id, { ...action, closed: true as const }] as const] : []));
     }
     if (focus && gone(focus)) this.focus.value = undefined;
   }
