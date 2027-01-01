@@ -75,6 +75,8 @@ The desktop package includes [Shellboy Services tools and recipes](docs/guides/u
    irm https://github.com/tya5/shellboy/releases/download/v0.34.0/install.ps1 | iex
    ```
 
+   The installer doesn't change PATH. If it tells you to add a directory, do so before you start Core; an `export` line works only in the terminal where you run it. Or start Core by the full path the installer prints.
+
 2. Download the `shellboy-studio-v0.21.0` archive for your system from the [release](https://github.com/tya5/shellboy-studio/releases/tag/v0.21.0), verify it against `SHA256SUMS` as above, and extract it.
 
 3. If Core is already running for this data directory, skip this step. Otherwise leave `shellboy serve` running in a separate terminal. This example uses the macOS data directory; see [the others](https://github.com/tya5/shellboy/blob/v0.34.0/docs/guides/configuration.md#locations-and-precedence).
