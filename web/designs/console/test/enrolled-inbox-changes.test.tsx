@@ -409,6 +409,7 @@ it("keeps another Core's question while its list is partial or failed, and reads
     expect([!!owner.button("Back to Inbox"), says(owner.label)]).toEqual([true, true]);
     owner.replaceQuestions(undefined);
     await until(() => says(owner.t("panel.partial")) && !owner.button("Retry"), () => owner.button("Retry")!.click());
+    await until(() => says(`Prior question ${HUMAN_PAGE_LIMIT}`), () => owner.button(owner.t("inbox.more"))!.click());
     expect(clear).not.toHaveBeenCalled();
   } finally { await owner.close(); }
 });

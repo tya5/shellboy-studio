@@ -11,14 +11,15 @@ export type InboxList = { key: string; ids: readonly string[] };
 const unfocused = () => !document.activeElement || document.activeElement === document.body;
 
 /**
- * Focus and scroll of the phone's Inbox, where a question and the list take turns. The list comes back at its old
+ * Focus and scroll of the phone's Inbox, where a question and the list take turns. The return of an answer sent there
+ * keeps its focus also when the width has changed meanwhile. The list comes back at its old
  * position with the focus on the row that opened the question, after the person's own answer on the row now in the place
  * of the answered one, or on the heading. A focus that goes with a retired control goes to Back, or to the row now in its place; a
  * focus the person holds elsewhere never moves.
  */
 export function useInboxTurns({ root, narrow, open, visit, returnsTo, lists }: {
   root: RefObject<HTMLElement>; narrow: boolean;
-  /** The question that stands alone; undefined while the list shows. */
+  /** The question the history entry names, at any width; at phone width it stands alone. */
   open: InboxOpener | undefined;
   visit: object | undefined;
   /** Where the focus goes when the list takes over from a visit: the row now in the question's place, the row that opened it, or the heading. */
@@ -26,33 +27,39 @@ export function useInboxTurns({ root, narrow, open, visit, returnsTo, lists }: {
   lists: readonly InboxList[];
 }) {
   const buttons = useRef(new Map<string, HTMLButtonElement>()).current;
-  const place = useRef<Place>();
+  /** The row that holds the focus, and the place of the open question. */
+  const place = useRef<Place>(), opened = useRef<Place>();
   const held = useRef<HTMLElement>();
   const scroll = useRef(0);
-  const before = useRef<{ alone: boolean; visit: object | undefined }>();
+  const before = useRef<{ open: boolean; alone: boolean; visit: object | undefined }>();
   const name = (list: string, id: string) => JSON.stringify([list, id]);
   const find = ({ list, id }: InboxOpener): Place => ({ list, id, index: lists.find(({ key }) => key === list)?.ids.indexOf(id) ?? -1 });
   useLayoutEffect(() => {
-    const was = before.current, page = root.current;
-    before.current = narrow ? { alone: !!open, visit } : undefined;
-    if (!narrow || !page) return;
+    const was = before.current, page = root.current, alone = narrow && !!open;
+    before.current = { open: !!open, alone, visit };
+    if (!page) return;
     if (open) {
-      if (!was?.alone || was.visit !== visit) ownedScrollport("inbox", page)?.setTop(0);
-      // Its last place in the list stays known after its row has gone.
+      // Its last place in the list stays known after its row has gone, and at any width.
       const now = find(open);
-      if (now.index >= 0 || place.current?.list !== open.list || place.current.id !== open.id) place.current = now;
+      if (now.index >= 0 || opened.current?.list !== open.list || opened.current.id !== open.id) opened.current = now;
+      if (!alone) return;
+      if (!was?.alone || was.visit !== visit) ownedScrollport("inbox", page)?.setTop(0);
       if (held.current && !held.current.isConnected && unfocused()) page.querySelector<HTMLElement>("[data-panel-back]")?.focus();
       return;
     }
-    const returning = was?.alone ? { to: returnsTo(was.visit) } : undefined;
-    if (returning) ownedScrollport("inbox", page)?.setTop(scroll.current);
-    if (returning && returning.to !== "place") place.current = returning.to && find(returning.to);
+    const home = was?.open ? returnsTo(was.visit) : undefined;
+    const answered = home === "place", returning = answered || narrow && !!was?.alone;
+    if (!returning && !narrow) return;
+    if (returning) place.current = home === "place" ? opened.current : home && find(home);
+    if (returning && narrow) ownedScrollport("inbox", page)?.setTop(scroll.current);
     const at = place.current;
     if (at) { const now = find(at); if (now.index >= 0) place.current = now; }
-    if (!unfocused() || !returning && !(held.current && !held.current.isConnected)) return;
-    const row = at ? buttons.get(name(at.list, at.id)) : undefined;
-    const ids = lists.find(list => list.key === at?.list)?.ids ?? [];
-    const next = at && at.index >= 0 && (!returning || returning.to === "place") ? ids[Math.min(at.index, ids.length - 1)] : undefined;
+    // The answered card may stand until the next one is read; a focus in it goes with it.
+    const leaves = unfocused() || answered && !!page.querySelector(".qdetail")?.contains(document.activeElement);
+    if (!leaves || !returning && !(held.current && !held.current.isConnected)) return;
+    const row = at && !answered ? buttons.get(name(at.list, at.id)) : undefined;
+    const ids = lists.find(list => list.key === at?.list)?.ids.filter(id => id !== at?.id) ?? [];
+    const next = at && at.index >= 0 && (!returning || answered) ? ids[Math.min(at.index, ids.length - 1)] : undefined;
     const heading = page.querySelector<HTMLElement>("header h2");
     if (heading) heading.tabIndex = -1;
     (visibleFocusTarget(row) ?? visibleFocusTarget(next === undefined ? undefined : buttons.get(name(at!.list, next))) ?? heading)?.focus();
@@ -64,7 +71,6 @@ export function useInboxTurns({ root, narrow, open, visit, returnsTo, lists }: {
       onScroll: () => { if (!open && root.current) scroll.current = root.current.scrollTop; },
       onFocusIn: (event: FocusEvent) => {
         held.current = event.target as HTMLElement;
-        if (open) return;
         const row = lists.flatMap(({ key, ids }) => ids.map((id, index) => ({ list: key, id, index }))).find(row => buttons.get(name(row.list, row.id)) === held.current);
         place.current = row;
       },
