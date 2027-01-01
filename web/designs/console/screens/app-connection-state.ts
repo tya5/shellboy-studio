@@ -1,4 +1,4 @@
-import type { OpError } from "../../../data/src";
+import { connectionRefusal, type OpError } from "../../../data/src";
 import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { CallReply } from "../../../data/src/link";
 import type { ConnectionView } from "../../../ui-core/src/model";
@@ -45,13 +45,15 @@ export function projectAppConnection(state: AppConnectionState, { connection, ow
   const failure = launcher?.phase === "failed" ? launcher.failure : undefined;
   const refusal = failure ? (failure.kind === "protocol_mismatch" ? failure.message : undefined)
     : ownerRefusal(owner);
-  const status: "connected" | "mismatch" | "disconnected" | "reconnecting" | "connecting" = connection === "connected" ? "connected" : refusal ? "mismatch"
-    : connection === "ownerDown" || connection === "token" || connection === "signedOut" ? "disconnected" : state.wasConnected ? "reconnecting" : "connecting";
+  // The view says what to do (the token prompt or the sign-in view), so the bar says only that there is no connection (#762).
+  const askedInView = !!connectionRefusal(connection);
+  const status: "connected" | "mismatch" | "disconnected" | "reconnecting" | "connecting" = connection === "connected" ? "connected" : askedInView ? "disconnected" : refusal ? "mismatch"
+    : connection === "ownerDown" ? "disconnected" : state.wasConnected ? "reconnecting" : "connecting";
   const trouble = launcher?.phase === "failed" || launcher?.failure?.kind === "exited_before_ready";
   const startup = managedDesktop && !state.managedShellShown && connection !== "connected" && launcher
     ? trouble ? { kind: "trouble", launcher } as const : launcher.phase === "starting" ? { kind: "progress" } as const : undefined
     : undefined;
-  return { status, refusal, startup, quit: quitView(state.quit) };
+  return { status, askedInView, refusal, startup, quit: quitView(state.quit) };
 }
 
 export type QuitProblem = { key: "launcher.exitNotSent" } | { error: OpError };

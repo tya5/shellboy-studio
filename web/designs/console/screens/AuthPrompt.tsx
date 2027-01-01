@@ -1,10 +1,18 @@
 import { useState } from "preact/hooks";
+import type { ConnectionRefusal } from "../../../data/src";
 import type { DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 
-export function AuthPrompt({ context }: { context: DesignContext }) {
+/** The view while Studio refuses this browser (#762): its own token, or the team's sign-in at `/`. */
+export function ConnectionPrompt({ context, refusal }: { context: DesignContext; refusal: ConnectionRefusal }) {
+  const t = context.model.t.value;
+  return refusal === "token" ? <AuthPrompt context={context} />
+    : <Notice tone="wait" title={t("owners.signIn")} actions={<Button variant="primary" href="/">{t("team.signIn")}</Button>} />;
+}
+
+function AuthPrompt({ context }: { context: DesignContext }) {
   const t = context.model.t.value;
   const [token, setToken] = useState("");
   const [rejected, setRejected] = useState(false);

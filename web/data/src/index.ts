@@ -1,4 +1,5 @@
 export * from "./connection-setup";
+export { connectionRefusal } from "./owner-context";
 export type { OwnerAvailability, OwnerContext, OwnerReadProvenance, ReadProvenance, ThreadContext, ThreadReadProvenance } from "./owner-context";
 export * from "./errors";
 export * from "./link";

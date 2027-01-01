@@ -35,7 +35,7 @@
 .top{box-sizing:border-box;flex:none;height:var(--header-fit-wide);min-height:var(--header-fit-wide);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
 .crumb{margin:0;min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
-/* While Studio asks for the token, its prompt is the view content (Studio 552); nothing mounts between the header and the view. */
+/* While Studio refuses this browser, the token prompt or the sign-in view is the view content (Studio 552); nothing mounts between the header and the view. */
 .auth-view{flex:1 1 auto;min-block-size:0;display:flex;flex-direction:column;justify-content:center;padding:var(--space-24)}
 
 .layout-container{min-inline-size:0;min-block-size:0;display:flex;flex:1;gap:var(--space-8)}
@@ -77,7 +77,8 @@
 .status-attention{flex-wrap:wrap;white-space:normal;gap:var(--space-4) var(--space-8)}
 @media (any-pointer:coarse){.status{min-block-size:var(--size-touch)}}
 .status.status-phone{display:none;position:relative;box-sizing:border-box;flex:none;block-size:calc(var(--size-touch) + 1px);padding:0 var(--space-12)}
-.status-phone .status-phone-trigger{justify-content:flex-start;flex:1 0 auto;min-inline-size:0;block-size:var(--size-touch);padding-inline:var(--space-8);font:var(--type-caption)}
+.status-phone .status-phone-word{display:flex;align-items:center;box-sizing:border-box;border:1px solid transparent}
+.status-phone :is(.status-phone-trigger,.status-phone-word){justify-content:flex-start;flex:1 0 auto;min-inline-size:0;block-size:var(--size-touch);padding-inline:var(--space-8);font:var(--type-caption)}
 /* On the phone the whole band is one target (Studio 635): the trigger's hit area stretches over the band, and the slot
    beside it, a live region that a button would make presentational, lets a press through to it. */
 .status-phone .status-phone-trigger::after{content:"";position:absolute;inset:0}

@@ -27,7 +27,7 @@ export type BandNoticeView = { fact?: BandNotice | undefined; dismiss?: (() => v
  */
 export const CONNECTION_STATUS_ID = "app-connection-status";
 
-export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, panelToggle, phone = false, band: { fact, dismiss, details } = {} }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean; band?: BandNoticeView }) {
+export function AppConnectionFooter({ view: { status, askedInView, refusal }, t, coreStatus, panelToggle, phone = false, band: { fact, dismiss, details } = {} }: { view: View; t: Translate; coreStatus?: ComponentChildren; panelToggle?: ComponentChildren; phone?: boolean; band?: BandNoticeView }) {
   const extent = useShellExtent<HTMLElement>("block");
   const id = useId();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -39,7 +39,7 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
   const connected = status === "connected";
   const label = t(`conn.${status}`);
   const mark = <StatusMark feedback status={connected ? "completed" : status === "disconnected" || status === "mismatch" ? "recovery" : "waiting"} label={label} wordId={CONNECTION_STATUS_ID} />;
-  const guidance = connected ? null : status === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${status}`);
+  const guidance = connected || askedInView ? null : status === "mismatch" ? refusal && protocolRefusalText(refusal, t) : t(`conn.guidance.${status}`);
   const setup = (onClick?: () => void) => <a class="nav-link" href={formatRoute({ view: "setup" })} onClick={onClick}>{t("setup.openConnection")}</a>;
   const releaseNotes = (onClick?: () => void) => <a class="nav-link" href="https://github.com/tya5/shellboy-studio/releases" onClick={onClick}>{t("conn.releaseNotes")}</a>;
   const text = !fact ? "" : fact.kind === "release" ? t("studio.updates.available", { version: fact.version }) : fact.text;
@@ -67,13 +67,13 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
     const open = anchor?.isConnected === true;
     const follow = () => { anchor?.focus(); close(); };
     return <footer ref={extent} class="status status-phone">
-      <Button variant="plain" class="status-phone-trigger" aria-expanded={open} aria-controls={open ? id : undefined}
-        onClick={event => setAnchor(event.currentTarget)}>{mark}</Button>
+      {/* Without advice or a band fact nothing is left to open: the word stays in its place as plain text. */}
+      {askedInView && !fact ? <span class="status-phone-word">{mark}</span> : <Button variant="plain" class="status-phone-trigger" aria-expanded={open} aria-controls={open ? id : undefined}
+        onClick={event => setAnchor(event.currentTarget)}>{mark}</Button>}
       {slot(null)}
-      <Popover open={open} anchor={anchor} onClose={close} className="status-phone-popover" focusOnOpen>
+      <Popover open={open && !(askedInView && !fact)} anchor={anchor} onClose={close} className="status-phone-popover" focusOnOpen>
         <div id={id} class="status-phone-details">
-          <span>{connected ? t("conn.live") : guidance}</span>
-          {setup(follow)}
+          {askedInView ? null : <><span>{connected ? t("conn.live") : guidance}</span>{setup(follow)}</>}
           {status === "mismatch" && releaseNotes(follow)}
           {fact ? <><span data-tone={fact.kind === "error" ? "bad" : undefined}>{text}</span>{slotActions(close)}</> : null}
         </div>
@@ -83,8 +83,8 @@ export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus, 
   }
   return <footer ref={extent} class={`status${connected ? "" : " status-attention"}`}>
     {connected && coreStatus ? coreStatus : mark}
-    {connected ? null : <span>{guidance}</span>}
-    {status === "mismatch" ? releaseNotes() : status === "disconnected" ? setup() : null}
+    {guidance ? <span>{guidance}</span> : null}
+    {status === "mismatch" ? releaseNotes() : status === "disconnected" && !askedInView ? setup() : null}
     {slot(slotActions())}
     <div class="right">{connected ? <span>{t("conn.live")}</span> : null}<ShellToggleSlot>{panelToggle}</ShellToggleSlot></div>
     {sheet}

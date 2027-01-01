@@ -5,6 +5,11 @@ Console StatusMark and navigation links for connection feedback. The managed Cor
 status link stays in the connected desktop footer; this is not conversation status
 or a substitute for Core Settings.
 
+While the view holds the token prompt or the sign-in view, the view says what to
+do: the footer shows only the mark and "Not connected", without guidance or the
+setup link, at every width (#762). At phone width the word is then plain text,
+unless a band fact leaves something to open.
+
 ## Band slot (#552)
 
 The desktop footer reserves one typed slot between the connection text and the
@@ -49,7 +54,7 @@ band slot's short text.
 Its Button opens a portaled [Popover](../system/components/Popover/README.md)
 with the existing guidance (or Live updates while connected) and the existing
 connection setup link. The link stays available as the state changes while the
-popover is open. A protocol refusal also retains the existing release notes link.
+popover is open, until the view asks for the token or the sign-in. A protocol refusal also retains the existing release notes link.
 Press Escape or tap outside to dismiss. Never replace the line with an in-flow
 notice, grow it to fit the message, or open the popover in response to a connection
 change. This does not change the desktop footer or startup/Rescue placement.

@@ -247,6 +247,7 @@ const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocket
 data.start(); data.stop();
 // signals
 data.ownerContext; data.availability // endpoint provenance and owner availability
+                                     // 'token' | 'signedOut' only on Studio's own 401 words from GET /pairing after an attempt did not open; only an open clears them (#762)
 data.connection  // 'connecting' | 'open' | 'closed'
 data.owner       // {state:'unknown'} | {state:'connected', info} | {state:'unreachable'}
 data.capabilities, data.bridgeVersion, data.invalidFrames, data.bridgeError
