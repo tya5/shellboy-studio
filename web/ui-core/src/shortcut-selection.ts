@@ -38,7 +38,7 @@ export class ShortcutSelection {
 
   constructor(private readonly client: KeysClient, readonly slot: TrialSlot,
     readonly directory: ReadonlySignal<string | undefined>, private readonly connected: () => boolean, private readonly pending: PendingOffer,
-    private readonly ownerKey = directory) {}
+    private readonly ownerKey: ReadonlySignal<string | undefined>) {}
 
   async read(recover?: "read" | "reset" | symbol) {
     const held = this.directoryState.peek(), directory = this.directory.peek();

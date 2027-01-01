@@ -3,6 +3,9 @@
 This mode requires Unix; ordinary personal startup and the desktop launchers keep
 using their existing listener and authentication. OIDC is not included.
 
+When upgrading a team deployment, update the Studio front and all team backends
+together: an updated backend refuses WebSocket upgrades from an older front.
+
 Run the frontend behind an HTTPS identity-aware proxy:
 
 ```sh

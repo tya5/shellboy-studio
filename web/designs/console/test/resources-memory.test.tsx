@@ -99,6 +99,46 @@ const receiptCall = (call: CallFrame) => call.command === "status" && (call.args
 const bridgeCall = (call: CallFrame) => call.command === "bridge.memory";
 const storageCall = (call: CallFrame) => call.command === "storage.status";
 const indexCall = (call: CallFrame) => call.command === "index.status";
+it.each([
+ { section: "storage", Pane: StoragePane, command: "storage.status", owns: storageCall, label: "res.cat" },
+ { section: "memory", Pane: MemoryPane, command: "status", owns: memoryCall, label: "res.memory" },
+] as const)("keeps $section across a same-owner restart, but clears it on a different same-path hello", async ({ section, Pane, command, owns, label }) => {
+ const a = "a".repeat(64), b = "b".repeat(64);
+ const f = await fixtureModel({ dataDir: "/data", ownerMark: a, ownerResponds: call => !owns(call) });
+ const host = document.createElement("div");
+ const connected = (instance_id: string) => ({ state: "connected" as const, info: { protocol_version: 5, instance_id, capabilities: ["history.window", "events.named_request_fence"] } });
+ const hello = (owner_mark: string, owner: ReturnType<typeof connected> | { state: "unreachable" }) => f.t.push({
+  t: "hello", bridge_version: "test", enrolled_owner: null, data_dir: "/data", owner_mark, owner,
+ });
+ const request = () => f.t.request(command, owns);
+ const previous = 13 * 1024 * 1024, next = 73 * 1024 * 1024;
+ const result = (bytes: number) => section === "storage" ? { ...fixtureStorage, db_bytes: bytes } : {
+  ...fixtureMemory, process: { ...fixtureMemory.process, metrics: { ...fixtureMemory.process.metrics, rss: { bytes, unavailable_reason: null } } },
+ };
+ const visible = (bytes: number) => host.querySelector(`section[aria-label="${f.model.t.peek()(label)}"]`)?.textContent?.includes(formatBytes(bytes)) === true;
+ const show = async (predicate: () => boolean, action: () => void) => {
+  const publication = domPublication(host, predicate);
+  try { act(action); await publication.promise; } finally { publication.dispose(); }
+ };
+ try {
+  const initial = request();
+  act(() => { render(<Pane model={f.model} />, host); f.model.applyRoute({ view: "analytics", section }); });
+  const first = await initial;
+  await show(() => visible(previous), () => f.t.ok(first.id, result(previous)));
+  const refresh = request();
+  act(() => { f.t.drop(); f.t.open(); hello(a, connected("i2")); });
+  const held = await refresh;
+  expect(visible(previous)).toBe(true);
+  await show(() => !visible(previous), () => { f.t.drop(); f.t.open(); hello(b, { state: "unreachable" }); });
+  const newRead = request();
+  act(() => f.t.push({ t: "owner", event: "connected", owner: connected("i3") }));
+  const current = await newRead;
+  act(() => f.t.ok(held.id, result(previous)));
+  expect(visible(previous)).toBe(false);
+  await show(() => visible(next), () => f.t.ok(current.id, result(next)));
+ } finally { act(() => render(null, host)); f.model.dispose(); }
+});
+
 const privateDetail = "PRIVATE TRANSPORT DETAIL";
 type Decline = (transport: Awaited<ReturnType<typeof fixtureModel>>["t"], call: CallFrame) => void;
 const ioFailed: Decline = (t, call) => t.ownerError(call.id, "io_failed", privateDetail);
