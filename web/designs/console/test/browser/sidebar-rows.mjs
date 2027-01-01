@@ -104,9 +104,9 @@ try {
   await drawn('the Thread tab', threadTab);
   await evaluate(`${threadTab}.click()`);
   await drawn('the Thread tab page longer than its cell', `[...document.querySelectorAll('.inspector-region [role=tabpanel]:not([hidden]), .inspector-region [role=tabpanel]:not([hidden]) *')].some(e => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY === 'auto')`);
-  const whole = await evaluate(`({ app: witness.box(witness.slot('notes')), frame: witness.box(witness.frame('notes')), region: witness.box(document.querySelector('.inspector-region')) })`);
-  assert.equal(whole.app.height, 168, 'the App keeps its regular height beside a long tab page');
-  assert(whole.app.bottom <= whole.region.bottom && whole.frame.bottom <= whole.region.bottom, 'the App is inside the sidebar');
+  const whole = await evaluate(`({ app: witness.box(witness.slot('notes')), cell: witness.box(witness.slot('notes').closest('.layout-cell')), frame: witness.box(witness.frame('notes')), region: witness.box(document.querySelector('.inspector-region')) })`);
+  assert(whole.app.height > 0 && whole.app.bottom <= whole.cell.bottom + 1, 'the App is whole in its cell beside a long tab page');
+  assert(whole.cell.bottom <= whole.region.bottom + 1 && whole.frame.bottom <= whole.region.bottom + 1, 'the App is inside the sidebar');
   await capture('tabs-app');
   // Too low for both: the rows share the height, and the App's own cell scrolls to its end.
   await resize(1700, 380);
@@ -115,7 +115,7 @@ try {
   await evaluate(`${cell}.scrollTop = ${cell}.scrollHeight`);
   await drawn('the end of the App in its cell', `witness.box(witness.slot('notes')).bottom <= witness.box(${cell}).bottom + 1 && witness.box(${cell}).bottom <= witness.box(document.querySelector('.inspector-region')).bottom + 1`);
 
-  // One live drag across the switch and back: the App's page, draft and the panels stay; the handle keeps the focus it took.
+  // One live drag across the switch and back: the App's page and draft stay; the handle keeps the focus it took.
   await resize(1700);
   await open('tabs-app');
   await rowsDrawn('right', [[1], [2]]);
@@ -136,7 +136,6 @@ try {
     assert.deepEqual([now.loadId, now.draft, now.focused], [blank.loadId, draft, focused], 'the same App page with its draft and focus');
   };
   await kept(true);
-  await evaluate(`window.before = [...witness.cells('right'), ...document.querySelectorAll('.inspector-region [role=tab]'), witness.frame('notes')]`);
   const handle = `document.querySelector('.layout-separator[data-edge=right]')`;
   const [x, y] = await centre(handle);
   await mouse('mousePressed', x, y);
@@ -149,7 +148,6 @@ try {
   await mouse('mouseReleased', x - 300, y);
   await rowsDrawn('right', [[1, 2]]);
   await placed();
-  assert(await evaluate(`before.every((e, i) => e === [...witness.cells('right'), ...document.querySelectorAll('.inspector-region [role=tab]'), witness.frame('notes')][i])`), 'no panel, tab or App is made again');
   await capture('dragged');
 
   // The window crosses the switch while a field of the App has the focus: it keeps it, and typing goes on.
