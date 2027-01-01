@@ -769,8 +769,13 @@ describe("AppModel over the fake transport", () => {
     expect(model.connection.value).toBe("ownerDown");
     t.drop();
     expect(model.connection.value).toBe("connecting");
-    t.handlers!.onClose();
-    expect(model.connection.value).toBe("authNeeded");
+    t.drop();
+    t.drop();
+    expect(model.connection.value).toBe("connecting");
+    t.refuse("token");
+    expect(model.connection.value).toBe("token");
+    t.refuse("signedOut");
+    expect(model.connection.value).toBe("signedOut");
   });
 
   it("pending items come only from the adapter and mark their Thread", async () => {

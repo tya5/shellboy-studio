@@ -2,7 +2,7 @@ import type { PendingReply, ThreadDetails, ThreadSummary, ClientFrame, OwnerResp
 import { refuseOwnerArgs } from "./owner-limits";
 import { checkRequestShape } from "./request-shapes";
 import { parseServerFrame } from "../src/protocol";
-import type { Transport, TransportHandlers } from "../src/transport";
+import type { ConnectionRefusal, Transport, TransportHandlers } from "../src/transport";
 
 export type CallFrame = Extract<ClientFrame, { t: "call" }>;
 
@@ -98,6 +98,10 @@ export class FakeTransport implements Transport {
   drop(): void {
     this.isOpen = false;
     this.handlers!.onClose();
+  }
+  /** Studio's answer that it refuses this browser. */
+  refuse(refusal: ConnectionRefusal): void {
+    this.handlers!.onRefused(refusal);
   }
   push(frame: ServerFrame): void {
     this.handlers!.onFrame(frame);

@@ -247,7 +247,7 @@ const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocket
 data.start(); data.stop();
 // signals
 data.ownerContext; data.availability // endpoint provenance and owner availability
-data.connection  // 'connecting' | 'open' | 'closed'      data.failedAttempts
+data.connection  // 'connecting' | 'open' | 'closed'
 data.owner       // {state:'unknown'} | {state:'connected', info} | {state:'unreachable'}
 data.capabilities, data.bridgeVersion, data.invalidFrames, data.bridgeError
 data.threadList  // PagedState<ThreadSummary>              data.listFilter

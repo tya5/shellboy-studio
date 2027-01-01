@@ -319,7 +319,8 @@ pub(crate) fn authorized<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> 
 
 async fn pairing_hosts<O: Owner>(State(state): State<AppState<O>>, headers: HeaderMap) -> Response {
     if !authorized(&state, &headers) {
-        return StatusCode::UNAUTHORIZED.into_response();
+        // The page reads these words when its WebSocket does not open: the browser hides that answer.
+        return (StatusCode::UNAUTHORIZED, "no session").into_response();
     }
     let hosts: Vec<_> = state
         .config

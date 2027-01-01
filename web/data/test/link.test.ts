@@ -181,14 +181,21 @@ describe("Link", () => {
     expect(await b.promise).toMatchObject({ error: { kind: "owner", code: "not_found" } });
   });
 
-  it("counts failed attempts until an open", () => {
+  it("keeps what Studio said through later closes, a stop and another answer, until an open", () => {
     const t = new FakeTransport();
     const link = new Link(t);
     link.start();
     t.drop();
     t.drop();
-    expect(link.failedAttempts.value).toBe(2);
+    expect(link.refusal.value).toBeUndefined();
+    t.refuse("token");
+    t.drop();
+    link.stop();
+    link.start();
+    expect(link.refusal.value).toBe("token");
+    t.refuse("signedOut");
+    expect(link.refusal.value).toBe("signedOut");
     t.open();
-    expect(link.failedAttempts.value).toBe(0);
+    expect(link.refusal.value).toBeUndefined();
   });
 });

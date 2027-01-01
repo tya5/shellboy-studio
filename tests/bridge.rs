@@ -1751,6 +1751,12 @@ async fn no_auth_http_keeps_host_origin_and_authorizes_pairing() {
                             json!({"hosts": ["studio.example.ts.net"]})
                         }
                     );
+                } else if path == "/pairing" && method == "GET" {
+                    // The page tells a missing session from any other 401 by these words.
+                    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+                        .await
+                        .unwrap();
+                    assert_eq!(&bytes[..], b"no session");
                 }
 
                 assert_eq!(

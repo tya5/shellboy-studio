@@ -70,3 +70,21 @@ it("opens the accepted app identity in a separate ordinary browser tab from its 
     model.dispose();
   }
 });
+
+it("keeps its loading line through a long cut before it starts, and asks for the token only when Studio says so (#762)", async () => {
+  const { model, t } = await fixtureModel({ lang: "en" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model, prefs, designs: DESIGNS, updatePrefs() {}, submitToken: async () => false };
+  try {
+    act(() => { for (let i = 0; i < 5; i++) t.drop(); });
+    act(() => render(<StandaloneApp context={context} launch={{ name: "board", query: undefined }} />, host));
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(model.t.value("apps.standaloneLoading"));
+    act(() => t.refuse("token"));
+    expect(host.querySelector('input[type="password"]')).not.toBeNull();
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+    model.dispose();
+  }
+});

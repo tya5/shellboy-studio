@@ -690,10 +690,9 @@ export class ShellboyData {
   private readonly refresher: Refresher;
 
   readonly connection: ReadonlySignal<ConnectionState>;
-  readonly failedAttempts: ReadonlySignal<number>;
   /** Connection status is separate from successful reads that happen to be empty. */
   readonly availability = computed<OwnerAvailability>(() => {
-    if (this.connection.value !== "open") return this.failedAttempts.value >= 2 ? "authNeeded" : "connecting";
+    if (this.connection.value !== "open") return this.link.refusal.value ?? "connecting";
     const owner = this.owner.value;
     if (owner.state === "connected") return "connected";
     return owner.state === "unknown" ? "connecting" : "ownerDown";
@@ -788,15 +787,10 @@ export class ShellboyData {
     this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads, {
       binding: this.binding,
       generation: () => this.readQualificationEpoch,
-      availability: () => {
-        const status = this.availability.peek();
-        // Repeated socket failures trigger a legacy UI prompt; they do not prove an auth failure.
-        return status === "authNeeded" ? "ownerDown" : status;
-      },
+      availability: () => this.availability.peek(),
     });
     this.refresher = new Refresher((key, onSent) => this.read(key, onSent));
     this.connection = this.link.connection;
-    this.failedAttempts = this.link.failedAttempts;
     this.owner = computed(() => this.session.value.owner);
     this.capabilities = computed(() => {
       const o = this.owner.value;

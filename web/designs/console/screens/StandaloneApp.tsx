@@ -68,7 +68,7 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const error = !launch ? t("apps.linkInvalid") : retired.value ? t("apps.standaloneRetired") : undefined;
   const form = !error && connection === "connected";
   return <main class="standalone-status">
-    {error ? <Notice tone="bad">{error}</Notice> : connection === "authNeeded" ? <AuthPrompt context={context} />
+    {error ? <Notice tone="bad">{error}</Notice> : connection === "token" ? <AuthPrompt context={context} />
       : connection === "ownerDown" ? <Notice tone="wait">{t("apps.standaloneRetired")}</Notice>
       : !apps.launch.value?.spec && !apps.launch.value?.error ? <p role="status">{t("apps.standaloneLoading")}</p> : null}
     <a ref={opener} href="/">{t("apps.backToStudio")}</a>

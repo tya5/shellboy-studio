@@ -1,3 +1,5 @@
+import type { ConnectionRefusal } from "./transport";
+
 /** The enrolled bridge for a data store; not the current Core instance or a credential. */
 export interface OwnerContext {
   readonly endpoint: string;
@@ -8,7 +10,7 @@ export interface ThreadContext {
   readonly threadId: string;
 }
 
-export type OwnerAvailability = "connected" | "connecting" | "ownerDown" | "authNeeded";
+export type OwnerAvailability = "connected" | "connecting" | "ownerDown" | ConnectionRefusal;
 
 interface ReadStamp {
   readonly owner: OwnerContext;

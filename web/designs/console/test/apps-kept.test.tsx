@@ -266,7 +266,7 @@ it.each([["while a call waits", true], ["while none does", false]])("keeps an op
 
 it("hides the page behind the sign-in screen without moving it, and shows the same page once the same Core is back", async () => {
   const p = await openBoard();
-  act(() => { p.t.drop(); p.t.handlers!.onClose(); });
+  act(() => { p.t.drop(); p.t.refuse("token"); });
   expect(p.el.querySelector(".auth-view input[type=password]")).not.toBeNull();
   expect(p.frame()).toBe(p.first);
   expect(p.first.matches(".off")).toBe(true);
