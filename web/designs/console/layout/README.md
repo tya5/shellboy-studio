@@ -110,8 +110,16 @@ sidebar, right sidebar and main support horizontal, vertical and tabs nodes
 with up to two container levels, including App leaves. Required parts remain
 unique. The default file keeps its existing sidebar and inspector controls.
 The shell owns sizing and scrolling: horizontal children share available width
-and stack in authored order on narrow frames; tabs retain keyboard navigation
-and never become stacks. Layouts cannot set sizes or resize handles. A right
+and stack in authored order on narrow frames (app width below 900px); tabs retain
+keyboard navigation and never become stacks. In either sidebar, horizontal children
+share a row only while each is at least `size-sidebar-cell-min` (260px) wide: the
+others take the next row in authored order, all cells keep one width, and an odd last
+one leaves the place beside it empty (#735). That is one rule in `system/layout.css`,
+decided by the width the sidebar has, not by a count of children or a breakpoint; the
+main area always keeps one row. A row in a bounded sidebar may be lower than its
+content, so a long tab page scrolls itself and an App beside it stays whole. Crossing
+the switch only moves the boxes: nothing is mounted again. Witness:
+`npm run check:sidebar-rows` (real Chrome). Layouts cannot set sizes or resize handles. A right
 sidebar whose panels sit in one tab group, however wrapped, is bounded: the tab page
 scrolls. Any other right sidebar is a stack: panels and tab groups keep their own
 height and the sidebar scrolls (#733).

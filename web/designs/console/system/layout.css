@@ -56,6 +56,11 @@
 .layout-horizontal{flex-direction:column}
 .layout-horizontal>.layout-cell{flex:1 1 auto}
 }
+/* In either sidebar, cells share a row only while each keeps `size-sidebar-cell-min`; the rest take the next row in order (Studio issue 735).
+   A row may shrink below its content, so a long tab page scrolls itself and the App beside it stays in view. */
+@container app (width >= 900px){
+:is(.side-region,.inspector-region) .layout-horizontal{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(var(--size-sidebar-cell-min),100%),1fr));grid-auto-rows:minmax(0,auto)}
+}
 
 /* The view is the region between the header and the bottom band; the right column boundary spans it. */
 .view{flex:1;min-height:0;display:flex;position:relative}
