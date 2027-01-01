@@ -16,7 +16,7 @@ import "./shortcuts-settings.css";
 const icons: Record<CommandId, IconRole> = {
   "view.conversation": "nav.conversation", "view.inbox": "nav.inbox", "view.analytics": "nav.analytics",
   "view.settings": "nav.settings", "view.branches": "nav.branches", "view.apps": "nav.apps",
-  "view.home": "nav.home", "request.open-next": "nav.inbox", "thread.create": "thread.create", "threads.search": "thread.search",
+  "request.open-next": "nav.inbox", "thread.create": "thread.create", "threads.search": "thread.search",
   "composer.focus": "thread.rename", "conversation.newest": "conversation.newest", "panel.decisions": "nav.inbox",
   "panel.work": "panel.work", "panel.outputs": "panel.outputs", "panel.thread": "panel.information",
   "nav.toggle": "shell.leftPanel", "panel.toggle": "shell.rightPanel", "conversation.focus": "nav.conversation",
@@ -48,9 +48,9 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
           if (event.key === "Escape") event.currentTarget.closest<HTMLElement>(".shortcuts-settings")?.focus();
         }} />
       <span class="shortcuts-announcement" role="status">{caption}</span>
-    </>} actions={selection && <Button variant="ghost" onClick={() => void selection.reset()}>{t("home.reset")}</Button>} />
+    </>} actions={selection && <Button variant="ghost" onClick={() => void selection.reset()}>{t("choice.reset")}</Button>} />
     {selection?.busy.value && <span role="status">{t("common.loading")}</span>}
-    {selection && (owner === "read" || owner === "reset") && <ActionRow><span role="status">{t(feedback?.state === "stale" ? "shortcuts.stale" : owner === "reset" ? "home.resetRefused" : "shortcuts.readFailed")}</span>
+    {selection && (owner === "read" || owner === "reset") && <ActionRow><span role="status">{t(feedback?.state === "stale" ? "shortcuts.stale" : owner === "reset" ? "choice.resetRefused" : "shortcuts.readFailed")}</span>
       <Button variant="retry" onClick={() => void selection.read(owner)}>{t("action.retry")}</Button></ActionRow>}
     {saved?.kind === "broken" && <p role="status">{t("shortcuts.readFailed")} ({saved.reason ?? saved.validation?.reason})</p>}
     {unread && owner !== "read" && <ActionRow><span role="status">{t(offline ? "conn.disconnected" : "common.loading")}</span>
@@ -62,7 +62,7 @@ export function ShortcutsSettings({ model, sidebarAvailable }: { model: AppModel
 export function ShortcutRows({ model, sidebarAvailable, pressed, trial }: { model: AppModel; sidebarAvailable: boolean; pressed?: KeyFacts; trial?: boolean }) {
   const t = model.t.value;
   const available = (id: CommandId) => shortcutAvailable(id, { sidebar: sidebarAvailable,
-    apps: !model.apps.list.value.unavailable, nextQuestion: !!nextHumanQuestion(model.pending.confirmed?.value, model.pending.items.value), home: model.homeSelection?.choice.value?.kind === "kept" });
+    apps: !model.apps.list.value.unavailable, nextQuestion: !!nextHumanQuestion(model.pending.confirmed?.value, model.pending.items.value) });
   const rows = shortcutRows(model.shortcuts?.active.value ?? [], !!trial).filter(({ row, custom }) => !pressed || matchesShortcut(row, pressed, custom)).map(entry => {
     const { command, scope, keys } = entry.row;
     const all = entry.winners;

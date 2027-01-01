@@ -102,7 +102,7 @@ export function ConversationSurfaceView({ t, root, thread, paneId, geometry, act
           {admitted ? historyFallback ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{kind: historyFallback}} /></div> : history && <ConversationHistory source={history} />
         : !openError && pending ? <div class="conversation-history-fallback"><ConversationHistoryView t={t} history={{ kind: "loading" }} /></div> : null}
         </div>
-        {trial ? <div class="conversation-home-trial">{trial}</div> : null}
+        {trial ? <div class="conversation-trial">{trial}</div> : null}
       </div>
       <div class="conversation-column-chrome" ref={chromeExtent}>
         {admitted ? null : deleted ? <Notice tone="bad" title={t("convo.deletedTab")} /> : openError ? retryOpen ? <Notice tone="bad" title={t("convo.openFailed")} actions={<Button variant="retry" onClick={retryOpen}>{t("action.retry")}</Button>}>{openError}</Notice>

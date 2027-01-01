@@ -207,6 +207,12 @@ budget and list or Thread hints invalidate them, including in-flight reads.
 Displayed pages stay pinned until replaced or the scope closes. There is no
 separate catalogue cap, cross-Thread registry, or list merge.
 
+### Open at startup
+
+An open App without launch values offers **Open at startup** in its tab menu (#764).
+The choice is Studio's own record, one per data directory; see
+[Studio's own choices](studio-choices.md).
+
 ### Open standalone
 
 An open app tab offers **Open standalone** (on a narrow screen, under the app

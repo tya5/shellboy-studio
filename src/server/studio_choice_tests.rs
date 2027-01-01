@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_hang::guard;
 use serde_json::{Value, json};
-use shellboy::protocol::{ApiError, Command, ErrorCode, Origin, Response as OwnerReply};
+use shellboy::protocol::{ApiError, Command, Origin, Response as OwnerReply};
 use std::{
     fs,
     net::SocketAddr,
@@ -15,10 +15,10 @@ use tokio::{
 };
 use tower::ServiceExt;
 
-const TOKEN: &str = "fixture-local-home-token";
+const TOKEN: &str = "fixture-local-choice-token";
 const PHONE: &str = "phone.example.test";
-const SOURCE: &str = "{\"version\":1,\"title\":\"Today\",\"sources\":[\"usage\"]}\n";
 
+/// A choice is Studio's own file: reading or writing one never asks the Core.
 struct OwnerFixture;
 impl Owner for OwnerFixture {
     async fn call(
@@ -27,22 +27,15 @@ impl Owner for OwnerFixture {
         _: Option<String>,
         _: Option<Origin>,
     ) -> Result<OwnerReply<Value>, ApiError> {
-        match command {
-            Command::ThreadGet(args) if args.thread_id.as_deref() == Some("fixture-thread") => Ok(
-                OwnerReply::success("fixture-op", json!({"thread_id":"fixture-thread"})),
-            ),
-            _ => Err(ApiError::new(
-                ErrorCode::InvalidState,
-                "fixture thread missing",
-            )),
-        }
+        panic!("a choice reached the Core: {command:?}")
     }
 }
 
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("studio-home-test-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("studio-choice-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(root.join("studio")).unwrap();
         Self(root)
     }
@@ -69,13 +62,13 @@ fn state(data: &Path, listen: SocketAddr) -> AppState<OwnerFixture> {
 }
 
 #[tokio::test]
-async fn home_http_child() {
-    let Some(data) = std::env::var_os("STUDIO_HOME_TEST_CHILD") else {
+async fn choice_http_child() {
+    let Some(data) = std::env::var_os("STUDIO_CHOICE_TEST_CHILD") else {
         return;
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    println!("HOME_HTTP_READY {addr}");
+    println!("CHOICE_HTTP_READY {addr}");
     axum::serve(listener, router(state(Path::new(&data), addr)))
         .await
         .unwrap();
@@ -90,23 +83,23 @@ impl Server {
         let mut child = Process::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "server::home_tests::home_http_child",
+                "server::studio_choice_tests::choice_http_child",
                 "--nocapture",
             ])
-            .env("STUDIO_HOME_TEST_CHILD", data)
+            .env("STUDIO_CHOICE_TEST_CHILD", data)
             .stdout(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let addr = guard("Home bridge child binds its listener", async {
+        let addr = guard("The bridge child binds its listener", async {
             loop {
                 let line = lines
                     .next_line()
                     .await
                     .unwrap()
                     .expect("child announces listener");
-                if let Some((_, addr)) = line.split_once("HOME_HTTP_READY ") {
+                if let Some((_, addr)) = line.split_once("CHOICE_HTTP_READY ") {
                     break addr.parse().unwrap();
                 }
             }
@@ -177,25 +170,27 @@ async fn login(addr: SocketAddr) -> String {
 async fn result(response: reqwest::Response) -> (StatusCode, Value) {
     let status = response.status();
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let bytes = guard("Home HTTP response", response.bytes()).await.unwrap();
+    let bytes = guard("Choice HTTP response", response.bytes())
+        .await
+        .unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
-/// The Home choice as asked by a page admitted to `data`.
+/// The start choice as asked by a page admitted to `data`.
 fn selection(data: &Path) -> String {
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("directory", &data.display().to_string())
         .finish();
-    format!("/home-selection?{query}")
+    format!("/start-selection?{query}")
 }
 
-fn keep(slug: &str, revision: &str, source: &str) -> Value {
+fn keep(id: &str, revision: &str) -> Value {
     json!({"kind":"keep", "revision":revision,
-        "record":{"version":1,"slug":slug,"digest":crate::studio_files::revision(source.as_bytes()),"source":source}})
+        "record":{"version":1, "artifact_id":id, "title":"Today"}})
 }
 
 #[tokio::test]
-async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
+async fn choice_http_cross_process_compare_and_swap_and_paired_phone() {
     let root = Temp::new();
     let a = Server::start(&root.0).await;
     let b = Server::start(&root.0).await;
@@ -223,10 +218,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
             body,
         )
     };
-    let (one, two) = tokio::join!(
-        post_a(keep("a", "standard", SOURCE)),
-        post_b(keep("b", "standard", SOURCE))
-    );
+    let (one, two) = tokio::join!(post_a(keep("a", "standard")), post_b(keep("b", "standard")));
     let (one_status, one) = result(one).await;
     let (two_status, two) = result(two).await;
     assert_ne!(one_status == StatusCode::OK, two_status == StatusCode::OK);
@@ -236,7 +228,7 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
         (two, one)
     };
     assert!(matches!(loser["reason"].as_str(), Some("busy" | "stale")));
-    assert_eq!(winner["record"]["source"], SOURCE);
+    assert_eq!(winner["record"]["title"], "Today");
     let stale = result(post_b(json!({"kind":"reset", "revision":"standard"})).await).await;
     assert_eq!(
         stale,
@@ -275,20 +267,18 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     assert_eq!(phone.status(), StatusCode::NO_CONTENT);
     let phone_cookie = cookie(&phone);
     let revision = winner["revision"].as_str().unwrap();
-    let mut scheduled = keep("phone", revision, &SOURCE.replace("usage", "schedule"));
-    scheduled["record"]["schedule_thread_id"] = json!("fixture-thread");
     let phone = http(
         b.addr,
         reqwest::Method::POST,
         selection(&root.0),
         PHONE,
         Some(&phone_cookie),
-        scheduled,
+        keep("phone", revision),
     )
     .await;
     let (status, current) = result(phone).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(current["record"]["slug"], "phone");
+    assert_eq!(current["record"]["artifact_id"], "phone");
     let desktop = http(
         a.addr,
         reqwest::Method::GET,
@@ -299,25 +289,11 @@ async fn home_http_cross_process_compare_and_swap_and_paired_phone() {
     )
     .await;
     assert_eq!(result(desktop).await, (StatusCode::OK, current.clone()));
-    let mut unavailable = keep(
-        "stale-phone",
-        revision,
-        &SOURCE.replace("usage", "schedule"),
-    );
-    unavailable["record"]["schedule_thread_id"] = json!("missing-thread");
     assert_eq!(
-        result(post_a(unavailable.clone()).await).await,
+        result(post_a(keep("stale", revision)).await).await,
         (
             StatusCode::CONFLICT,
             json!({"kind":"refused","reason":"stale","current":current})
-        )
-    );
-    unavailable["revision"] = current["revision"].clone();
-    assert_eq!(
-        result(post_a(unavailable).await).await,
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"kind":"refused","reason":"unavailable"})
         )
     );
     a.stop().await;
@@ -374,10 +350,10 @@ fn local_state<O: Owner>(owner: O, root: &Temp) -> AppState<O> {
 }
 
 #[tokio::test]
-async fn home_http_broken_reset_and_server_refusals() {
+async fn choice_http_broken_reset_and_server_refusals() {
     use axum::http::Method;
     let root = Temp::new();
-    let file = root.0.join("studio/home.json");
+    let file = root.0.join("studio/start.json");
     let app = local(&root, false);
     let local = |method, body| {
         local_request(
@@ -418,30 +394,39 @@ async fn home_http_broken_reset_and_server_refusals() {
         )
     );
     assert!(!file.exists());
-    let mut record = keep("old", "standard", &SOURCE.replace("usage", "schedule"))["record"].take();
-    record["schedule_thread_id"] = json!("");
-    fs::write(&file, record.to_string()).unwrap();
-    let (_, no_thread) = local(Method::GET, Value::Null).await;
-    assert_eq!(no_thread["kind"], "broken");
-    let recover = json!({"kind":"reset", "revision":no_thread["revision"]});
-    assert_eq!(local(Method::POST, recover).await.0, StatusCode::OK);
-    assert!(!file.exists());
+    for (record, reason) in [
+        (
+            json!({"version":1,"artifact_id":"","title":"Today"}),
+            "malformed",
+        ),
+        (json!({"version":1,"artifact_id":"app"}), "malformed"),
+        (
+            json!({"version":2,"artifact_id":"app","title":"Today"}),
+            "version",
+        ),
+    ] {
+        fs::write(&file, record.to_string()).unwrap();
+        let (_, broken) = local(Method::GET, Value::Null).await;
+        assert_eq!(
+            (broken["kind"].as_str(), broken["reason"].as_str()),
+            (Some("broken"), Some(reason))
+        );
+        let recover = json!({"kind":"reset", "revision":broken["revision"]});
+        assert_eq!(local(Method::POST, recover).await.0, StatusCode::OK);
+        assert!(!file.exists());
+    }
     fs::write(&file, original).unwrap();
     let too_new = local(
         Method::POST,
-        keep("kept", broken["revision"].as_str().unwrap(), SOURCE),
+        keep("kept", broken["revision"].as_str().unwrap()),
     )
     .await;
     assert_eq!(too_new.0, StatusCode::OK);
     assert_eq!(local(Method::POST, reset).await.0, StatusCode::CONFLICT);
-    fs::write(
-        &file,
-        vec![b'x'; crate::home_contract::MAX_SELECTION_BYTES + 1],
-    )
-    .unwrap();
+    fs::write(&file, vec![b'x'; 4097]).unwrap();
     assert_eq!(
         local(Method::GET, Value::Null).await.1,
-        json!({"kind":"broken","revision":"unreadable"})
+        json!({"kind":"broken","revision":"unreadable","reason":"too_large"})
     );
     let reset = json!({"kind":"reset", "revision":"unreadable"});
     assert_eq!(
@@ -465,7 +450,7 @@ async fn home_http_broken_reset_and_server_refusals() {
         assert!(fs::symlink_metadata(&file).is_err());
         assert_eq!(fs::read(target).unwrap(), b"not a selection");
     }
-    let blocked = keep("blocked", "standard", SOURCE);
+    let blocked = keep("blocked", "standard");
     assert_eq!(
         local_request(
             app,
@@ -493,46 +478,30 @@ async fn home_http_broken_reset_and_server_refusals() {
     assert!(!file.exists());
 }
 
-struct UnaskedOwner;
-impl Owner for UnaskedOwner {
-    async fn call(
-        &self,
-        command: Command,
-        _: Option<String>,
-        _: Option<Origin>,
-    ) -> Result<OwnerReply<Value>, ApiError> {
-        panic!("another directory's request reached the Core: {command:?}")
-    }
-}
-
 #[tokio::test]
-async fn home_http_refuses_another_directory_before_core_or_file_work() {
+async fn choice_http_refuses_another_directory_before_file_work() {
     use axum::http::Method;
     let (first, root) = (Temp::new(), Temp::new());
     let studio = root.0.join("studio");
     fs::remove_dir(&studio).unwrap();
     let ask = |method, path: String, body| {
-        let app = local_with(UnaskedOwner, &root, false);
+        let app = local_with(OwnerFixture, &root, false);
         async move { local_request(app, method, path, "http://127.0.0.1:8751", body).await }
     };
-    let mut scheduled = keep("first", "standard", &SOURCE.replace("usage", "schedule"));
-    scheduled["record"]["schedule_thread_id"] = json!("fixture-thread");
+    let chosen = keep("first", "standard");
     let reset = json!({"kind":"reset", "revision":"standard"});
     let other = (
         StatusCode::CONFLICT,
         json!({"kind":"refused","reason":"other_directory"}),
     );
-    for path in [selection(&first.0), "/home-selection".into()] {
+    for path in [selection(&first.0), "/start-selection".into()] {
         assert_eq!(ask(Method::GET, path.clone(), Value::Null).await, other);
-        assert_eq!(
-            ask(Method::POST, path.clone(), scheduled.clone()).await,
-            other
-        );
+        assert_eq!(ask(Method::POST, path.clone(), chosen.clone()).await, other);
         assert_eq!(ask(Method::POST, path, reset.clone()).await, other);
     }
     assert!(!studio.exists());
     // A saturated bridge still names the directory first, at once.
-    let state = local_state(UnaskedOwner, &root);
+    let state = local_state(OwnerFixture, &root);
     let _held = state
         .global
         .clone()
@@ -549,16 +518,13 @@ async fn home_http_refuses_another_directory_before_core_or_file_work() {
     assert_eq!(answer, json!({"kind":"refused","reason":"other_directory"}));
 }
 
-/// Layout and Home files are loads a page makes by itself: with every shared permit taken they wait
+/// Layouts, proposals and choices are loads a page makes by itself: with every shared permit taken they wait
 /// for one, and answer once it is free (Studio issue 728).
 #[tokio::test]
 async fn studio_files_a_page_loads_wait_for_a_permit() {
     use futures_util::{FutureExt, future::join_all};
     let root = Temp::new();
-    for (dir, name, body) in [
-        ("layouts", "ten.json", "{}"),
-        ("homes", "today.json", SOURCE),
-    ] {
+    for (dir, name, body) in [("layouts", "ten.json", "{}"), ("keys", "today.json", "{}")] {
         fs::create_dir(root.0.join("studio").join(dir)).unwrap();
         fs::write(root.0.join("studio").join(dir).join(name), body).unwrap();
     }
@@ -572,7 +538,7 @@ async fn studio_files_a_page_loads_wait_for_a_permit() {
     let urls = [
         "/layout-files".to_owned(),
         "/layout-files/ten".to_owned(),
-        "/home-files/today".to_owned(),
+        "/keys-files/today".to_owned(),
         selection(&root.0),
     ];
     let mut loads: Vec<_> = urls
@@ -602,7 +568,7 @@ async fn studio_files_a_page_loads_wait_for_a_permit() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn home_http_failure_before_rename_leaves_the_old_choice() {
+async fn choice_http_failure_before_rename_leaves_the_old_choice() {
     use axum::http::Method;
     use std::os::unix::fs::PermissionsExt;
     let root = Temp::new();
@@ -617,13 +583,13 @@ async fn home_http_failure_before_rename_leaves_the_old_choice() {
             body,
         )
     };
-    let (status, saved) = request(Method::POST, keep("first", "standard", SOURCE)).await;
+    let (status, saved) = request(Method::POST, keep("first", "standard")).await;
     assert_eq!(status, StatusCode::OK);
     let writable = fs::metadata(&studio).unwrap().permissions();
     fs::set_permissions(&studio, fs::Permissions::from_mode(0o500)).unwrap();
     let (failed, reason) = request(
         Method::POST,
-        keep("second", saved["revision"].as_str().unwrap(), SOURCE),
+        keep("second", saved["revision"].as_str().unwrap()),
     )
     .await;
     fs::set_permissions(&studio, writable).unwrap();
@@ -641,17 +607,14 @@ async fn home_http_failure_before_rename_leaves_the_old_choice() {
 }
 
 #[tokio::test]
-async fn home_http_proposal_is_an_exact_bounded_regular_file() {
+async fn choice_http_proposal_is_an_exact_bounded_regular_file() {
+    const SOURCE: &str = "{\"version\":1}\n";
     let root = Temp::new();
-    let homes = root.0.join("studio/homes");
-    fs::create_dir(&homes).unwrap();
-    fs::write(homes.join("today.json"), SOURCE).unwrap();
-    fs::write(
-        homes.join("large.json"),
-        vec![b' '; crate::home_contract::MAX_PROFILE_BYTES + 1],
-    )
-    .unwrap();
-    fs::create_dir(homes.join("folder.json")).unwrap();
+    let keys = root.0.join("studio/keys");
+    fs::create_dir(&keys).unwrap();
+    fs::write(keys.join("today.json"), SOURCE).unwrap();
+    fs::write(keys.join("large.json"), vec![b' '; 4096 + 1]).unwrap();
+    fs::create_dir(keys.join("folder.json")).unwrap();
     let app = local(&root, false);
     let read = |path: &str| {
         app.clone().oneshot(
@@ -661,7 +624,7 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
                 .unwrap(),
         )
     };
-    let success = read("/home-files/today").await.unwrap();
+    let success = read("/keys-files/today").await.unwrap();
     assert_eq!(success.status(), StatusCode::OK);
     assert_eq!(
         success.headers()[header::ETAG],
@@ -669,7 +632,7 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
     );
     assert_eq!(success.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
-        axum::body::to_bytes(success.into_body(), crate::home_contract::MAX_PROFILE_BYTES)
+        axum::body::to_bytes(success.into_body(), 4096)
             .await
             .unwrap(),
         SOURCE
@@ -681,15 +644,15 @@ async fn home_http_proposal_is_an_exact_bounded_regular_file() {
         ("folder", StatusCode::UNPROCESSABLE_ENTITY),
     ] {
         assert_eq!(
-            read(&format!("/home-files/{path}")).await.unwrap().status(),
+            read(&format!("/keys-files/{path}")).await.unwrap().status(),
             expected
         );
     }
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink("today.json", homes.join("alias.json")).unwrap();
+        std::os::unix::fs::symlink("today.json", keys.join("alias.json")).unwrap();
         assert_eq!(
-            read("/home-files/alias").await.unwrap().status(),
+            read("/keys-files/alias").await.unwrap().status(),
             StatusCode::UNPROCESSABLE_ENTITY
         );
     }
@@ -703,8 +666,8 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
     fs::create_dir(studio.join("keys")).unwrap();
     let proposal = studio.join("keys/work.json");
     fs::write(&proposal, r#"{"version":1.0,"bindings":[{"command":"view.apps","scope":"everywhere","keys":["a"]}],"without":[]}"#).unwrap();
-    let home = studio.join("home.json");
-    fs::write(&home, b"unchanged Home").unwrap();
+    let start = studio.join("start.json");
+    fs::write(&start, b"unchanged start choice").unwrap();
     let app = local(&root, false);
     let response = app
         .clone()
@@ -729,7 +692,7 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
             .to_vec(),
     )
     .unwrap();
-    let path = selection(&root.0).replacen("/home-selection", "/keys-selection", 1);
+    let path = selection(&root.0).replacen("/start-selection", "/keys-selection", 1);
     let request =
         |method, body| local_request(app.clone(), method, &path, "http://127.0.0.1:8751", body);
     let (status, initial) = request(Method::GET, Value::Null).await;
@@ -802,7 +765,7 @@ async fn keys_http_round_trip_preserves_snapshot_and_broken_reason() {
         assert!(!file.exists());
     }
     assert_eq!(fs::read(proposal).unwrap(), b"changed proposal");
-    assert_eq!(fs::read(home).unwrap(), b"unchanged Home");
+    assert_eq!(fs::read(start).unwrap(), b"unchanged start choice");
 }
 
 #[tokio::test]

@@ -13,7 +13,7 @@ import { DESIGNS } from "../../registry";
 import { altChord } from "../../../test/native-key-modifiers";
 import { App } from "../screens/App";
 
-it("opens an App by its address as a tab beside its Thread, shows it through a split and Home, and closes it with its tab", async () => {
+it("opens an App by its address as a tab beside its Thread, shows it through a split and another view, and closes it with its tab", async () => {
   const writes: string[] = [];
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], ownerResponds: () => true,
     onNavigate: hash => writes.push(hash), configure(db) {

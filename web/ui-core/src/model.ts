@@ -1,10 +1,7 @@
 import { PendingOffer } from "./pending-offer";
-import { ShortcutSelection, type TrialSlot } from "./shortcut-selection";
+import { ShortcutSelection } from "./shortcut-selection";
 import type { KeysClient } from "./kept-keys";
-import { homeSources } from "./home-sources";
-import { HomeTrial } from "./home-trial";
-import { HomeSelection } from "./home-selection";
-import type { HomeClient } from "./home-choice";
+import { StartSelection, type StartClient } from "./start-selection";
 import { appDocument, panesOf, arrangementIds, arrangementThreads, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
@@ -36,7 +33,7 @@ import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread } from "./sidebar-unread";
 import type { UnreadPreferences } from "./prefs";
-import { firstSidebarThread, threadAncestry } from "./sidebar";
+import { firstSidebarThread, firstSidebarThreadFailed, threadAncestry } from "./sidebar";
 import { listedMember, sameMembers, type ListedMember } from "../../data/src/store-index";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendAtTail } from "./own-send-presentation";
@@ -64,7 +61,7 @@ import { EmbeddingSetup } from "./embedding";
 import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
-import { formatRoute, type InboxOpener, type Route, type ViewName } from "./route";
+import { formatRoute, settingsSection, type InboxOpener, type Route, type ViewName } from "./route";
 import { type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
 import { displayThreadTitle, projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
@@ -179,7 +176,7 @@ export interface AppModelOptions {
   /** Goes to the Studio screen before this one; false when there is none. */
   back?: () => boolean;
   arrangementRecord?: ArrangementRecord;
-  home?: HomeClient;
+  start?: StartClient;
   keys?: KeysClient;
 }
 
@@ -505,10 +502,10 @@ export class AppModel {
       ? binding.holdFacts.value?.get(messageId) ?? undefined : undefined;
   }
   private readonly nowMs: () => number;
-  private readonly onNavigate: AppModelOptions["onNavigate"];
+  private readonly onNavigate: NonNullable<AppModelOptions["onNavigate"]>;
   private readonly back: AppModelOptions["back"];
   private readonly arrangementRecord: AppModelOptions["arrangementRecord"];
-  private arrangementDirectory?: string;
+  private readonly arrangementDirectory = signal<string>();
   private listHandle: Handle | undefined;
   private disposers: (() => void)[] = [];
 
@@ -555,15 +552,9 @@ export class AppModel {
   readonly scheduler: AppModelOptions["scheduler"];
 
   private readonly rescueConversation: boolean;
-  readonly homeTrial?: HomeTrial;
   readonly pendingOffer?: PendingOffer;
   readonly shortcuts?: ShortcutSelection;
-  readonly homeSelection?: HomeSelection;
-
-  observeHome(visible: Parameters<typeof homeSources>[2]) {
-    const clock = computed(() => ({ now: this.now.value, offsetMinutes: -new Date(this.now.value).getTimezoneOffset() }));
-    return homeSources(this.source, this.pending, visible, clock);
-  }
+  readonly startSelection?: StartSelection;
 
   constructor(options: AppModelOptions) {
     this.rescueConversation = options.rescueConversation === true;
@@ -571,8 +562,7 @@ export class AppModel {
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
     this.data = options.data;
-    const slot: TrialSlot = signal();
-    if (options.home || options.keys) {
+    if (options.keys) {
       const pending = this.pendingOffer = new PendingOffer(() => {
         const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
         return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
@@ -580,10 +570,8 @@ export class AppModel {
           connected: this.data.availability.value === "connected" };
       });
       this.disposers.push(() => pending.close());
-    }
-    if (options.keys) {
-      const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, slot, this.data.dataDir,
-        () => bridgeOpen(this.data), this.pendingOffer!, this.data.bridgeOwnerKey);
+      const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, this.data.dataDir,
+        () => bridgeOpen(this.data), pending, this.data.bridgeOwnerKey);
       let directory: string | undefined;
       this.disposers.push(effect(() => {
         const next = this.data.bridgeOwnerKey.value, open = bridgeOpen(this.data);
@@ -593,10 +581,18 @@ export class AppModel {
         });
       }), () => shortcuts.close());
     }
-    if (options.home) {
-      this.homeSelection = new HomeSelection(options.home, this.data.dataDir, this.data.bridgeOwnerKey);
-      this.homeTrial = new HomeTrial(options.home, this.pendingOffer!.host, slot, this.pendingOffer);
-      this.disposers.push(() => this.homeTrial?.close());
+    if (options.start) {
+      const start = this.startSelection = new StartSelection(options.start, this.data.dataDir, this.data.bridgeOwnerKey);
+      const open = computed(() => bridgeOpen(this.data));
+      const shown = computed(() => this.route.value.view === "settings" && settingsSection(this.route.value) === "general");
+      let wasShown = false;
+      // Read when the bridge opens, and again when its card is opened.
+      this.disposers.push(effect(() => {
+        void this.data.bridgeOwnerKey.value;
+        const now = shown.value, left = wasShown && !now;
+        wasShown = now;
+        if (open.value && !left) untracked(() => void start.read());
+      }), start.close);
     }
 
     this.enrolledAnswers = options.enrolledAnswers;
@@ -630,7 +626,10 @@ export class AppModel {
     this.now = signal(this.nowMs());
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
-    this.onNavigate = options.onNavigate;
+    this.onNavigate = (hash, route, mode) => {
+      if (this.startSelection) this.startSelection.starting.value = false;
+      options.onNavigate?.(hash, route, mode);
+    };
     this.back = options.back;
     this.arrangementRecord = options.arrangementRecord;
     this.insights = new Insights(this.ops, {
@@ -750,9 +749,9 @@ export class AppModel {
     this.listHandle = this.source.trackThreadList();
     this.disposers.push(effect(() => {
       const directory = this.source.ownerKey.value;
-      if (directory === undefined || directory === this.arrangementDirectory) return;
+      if (directory === undefined || directory === this.arrangementDirectory.peek()) return;
       untracked(() => batch(() => {
-        const moved = this.arrangementDirectory !== undefined;
+        const moved = this.arrangementDirectory.peek() !== undefined;
         if (moved) {
           for (const id of this.slots.peek().keys()) this.retireBinding(id, "removed");
           this.resetConversationPanel();
@@ -760,7 +759,7 @@ export class AppModel {
           const open = this.route.peek();
           if (open.view === "inbox" && (open.messageId !== undefined || open.inboxRow && "recipient" in open.inboxRow)) this.navigate({ view: "inbox" }, "replace");
         }
-        this.arrangementDirectory = directory;
+        this.arrangementDirectory.value = directory;
         const selection = this.selection.peek();
         if (moved || selection.deletedFallback) this.selection.value = { ...selection, deletedFallback: undefined, error: moved ? undefined : selection.error };
         this.deletedTabIds.value = new Set();
@@ -773,6 +772,7 @@ export class AppModel {
         if (saved || route.appName !== undefined) this.changeRoute(route);
       }));
     }));
+    if (this.startSelection) this.disposers.push(effect(() => this.openStartApp(this.startSelection!)));
     this.disposers.push(effect(() => {
       const visible = this.visibleThreadIds.value;
       const showing = this.route.value.view === "conversation";
@@ -1181,7 +1181,7 @@ export class AppModel {
 
   /** The location changed from outside (a link, the back button). */
   applyRoute(route: Route): void {
-    this.homeTrial?.leave();
+    if (this.startSelection) this.startSelection.starting.value = false;
     // Both popstate and hashchange may report the same replay.
     this.changeRoute(route);
   }
@@ -1202,7 +1202,8 @@ export class AppModel {
     const deleted = this.deletedTabIds.peek();
     const retained = new Set([...deleted].filter(id => ids.includes(id)));
     if (retained.size !== deleted.size) this.deletedTabIds.value = retained;
-    if (this.arrangementDirectory !== undefined) this.arrangementRecord?.write(this.arrangementDirectory, state);
+    const directory = this.arrangementDirectory.peek();
+    if (directory !== undefined) this.arrangementRecord?.write(directory, state);
   }
 
   private changeRoute(route: Route): boolean {
@@ -1284,7 +1285,7 @@ export class AppModel {
     if (formatRoute(this.route.peek()) !== formatRoute(asked)) { this.setArrangement({ ...next, current: state.current, activation: state.activation }); return; }
     const route = documentRoute(id);
     batch(() => { this.setArrangement(next); this.tryRoute(route); });
-    this.onNavigate?.(formatRoute(route), route, "replace");
+    this.onNavigate(formatRoute(route), route, "replace");
   }
 
   /** Closes a tab. The last one, an App's, leaves the ordinary Conversation. */
@@ -1293,7 +1294,7 @@ export class AppModel {
     if (ids.length > 1 || !ids.includes(id)) { this.conversationTabAct({ kind: "close", id }); return; }
     const route: Route = { view: "conversation" };
     batch(() => { this.setArrangement(undefined); this.tryRoute(route); });
-    this.onNavigate?.(formatRoute(route), route, "replace");
+    this.onNavigate(formatRoute(route), route, "replace");
   }
 
   /** Back from an App's page on the phone: the screen before it, or the list of all Apps when nothing is before it. */
@@ -1321,7 +1322,7 @@ export class AppModel {
       if (selected === id && !this.route.peek().appName) return;
       const route = documentRoute(selected);
       this.tryRoute(route);
-      this.onNavigate?.(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : mode);
+      this.onNavigate(formatRoute(route), route, (act.kind === "close" || act.kind === "focus") ? "replace" : mode);
     });
     return true;
   }
@@ -1399,10 +1400,27 @@ export class AppModel {
 
   navigate(route: Route, mode: "push" | "replace" = "push"): void {
     if (this.changeRoute(route)) {
-      this.homeTrial?.leave();
       const chosen = this.route.peek();
-      this.onNavigate?.(formatRoute(chosen), chosen, mode);
+      this.onNavigate(formatRoute(chosen), chosen, mode);
     }
+  }
+
+  /**
+   * Opens the chosen App once, at its address, with the conversation as the entry and the tab before it. The choice, this
+   * owner's arrangement and the Thread it shows come first; until then the intent waits.
+   */
+  private openStartApp(start: StartSelection): void {
+    if (!start.starting.value) return;
+    const choice = start.choice.value, chosen = start.record.value;
+    if (choice ? !chosen : start.failed.value) { start.starting.value = false; return; }
+    if (!chosen || this.connection.value !== "connected" || this.source.ownerKey.value !== this.arrangementDirectory.value) return;
+    const arranged = this.arrangementState.value && currentPane(this.arrangementState.value).selected;
+    if (arranged === undefined && this.firstThreadPending.value && !firstSidebarThreadFailed(this.source)) return;
+    untracked(() => {
+      this.navigate({ view: "conversation", threadId: arranged ?? this.selectedId.peek() }, "replace");
+      // Without launch values, as a card does: the App says whether it needs any, and then its form asks.
+      this.navigate({ view: "conversation", appName: chosen.artifact_id });
+    });
   }
 
   openInboxQuestion(id: string, fromList?: InboxOpener, mode?: "push" | "replace"): void {
@@ -1431,7 +1449,7 @@ export class AppModel {
       this.pending.keepHandoff?.(undefined);
       this.pendingSettingFocus.value = settingId;
       this.selection.value = selectAddress(this.selection.peek(), route);
-      this.onNavigate?.(formatRoute(route), route, "push");
+      this.onNavigate(formatRoute(route), route, "push");
     });
   }
 
@@ -1870,7 +1888,7 @@ export class AppModel {
         record = sending;
       }
       if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
-      if (!retry && draftTarget) this.homeTrial?.dispatched(threadId);
+      if (!retry && draftTarget) this.pendingOffer?.dispatched(threadId);
     });
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)

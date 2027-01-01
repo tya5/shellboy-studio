@@ -199,34 +199,6 @@ For the separate, explicitly approved capability to answer a remote Studio's
 plain-text human questions, see [enrolled answers](enrolled-answers.md). The
 direct Thread-list endpoint remains read-only.
 
-## Offer a Home trial
-
-When asked to make a Home, atomically write one UTF-8 JSON file (no BOM, at most
-4096 bytes) to `$SHELLBOY_DATA_DIR/studio/homes/<slug>.json`. The slug starts
-with an ASCII lowercase letter or digit and has at most 32 lowercase letters,
-digits or hyphens. Use a fresh slug for each revision so older answers still work.
-
-```json
-{"version":1,"title":"今日の確認","sources":["questions","schedule","usage"]}
-```
-
-Use `version: 1` and a short, single-line title. Choose one to three distinct
-sources in display order from `questions`, `schedule`, and `usage`. The schedule
-belongs to this Thread. The file contains no Thread IDs, retrieved rows, code,
-layout, or credentials. Compute the SHA-256 of the exact bytes after writing
-(`shasum -a 256` on macOS or `sha256sum` on Linux). End the short answer with a
-standalone Markdown link paragraph in the same saved prose item. Use the title
-or another plain label, and replace `<sha256>` with the actual 64 lowercase hex
-digits:
-
-```md
-[今日の確認](shellboy-home:morning-2?rev=<sha256>)
-```
-
-Studio shows **Try Home** and adds the label to the action’s accessible name.
-Writing the file or answering does not open the trial or change Home. Only the
-person can try or keep the proposal.
-
 ## Write a Studio layout
 
 Write `$SHELLBOY_DATA_DIR/studio/layouts/<name>.json`. Use a slug of up to 32
@@ -374,7 +346,7 @@ When asked, write one UTF-8 JSON file atomically to `$SHELLBOY_DATA_DIR/studio/k
 {"version":1,"bindings":[{"command":"view.apps","scope":"everywhere","keys":["g","a"]}],"without":[]}
 ```
 
-Use Studio catalogue IDs. A binding names a command, a scope (`everywhere`, `home`, `conversation`, `inbox`, `analytics`, `settings`, `branches`, or `apps`) and one or two strokes. Conversation commands require the `conversation` scope. Strokes are single printable characters or `Alt+0` through `Alt+9`; `Ctrl+X` is also allowed as a first stroke in a two-stroke binding. Editor, IME, browser and widget keys are not reassigned. A `without` row names the command and scope of a default to remove. Do not include duplicate rows or ambiguous chords or prefixes. Use `view.apps`, `view.inbox`, `view.settings`, `threads.search`, `panel.work`, `composer.focus` or `request.open-next` for those catalogue actions, not a shell command, macro or simulated typing.
+Use Studio catalogue IDs. A binding names a command, a scope (`everywhere`, `conversation`, `inbox`, `analytics`, `settings`, `branches`, or `apps`) and one or two strokes. Conversation commands require the `conversation` scope. Strokes are single printable characters or `Alt+0` through `Alt+9`; `Ctrl+X` is also allowed as a first stroke in a two-stroke binding. Editor, IME, browser and widget keys are not reassigned. A `without` row names the command and scope of a default to remove. Do not include duplicate rows or ambiguous chords or prefixes. Use `view.apps`, `view.inbox`, `view.settings`, `threads.search`, `panel.work`, `composer.focus` or `request.open-next` for those catalogue actions, not a shell command, macro or simulated typing.
 
 `request.open-next` opens the first waiting question in the local Inbox, or advances from the question already shown, wrapping through the questions already loaded. It has no default binding and does not load another page.
 

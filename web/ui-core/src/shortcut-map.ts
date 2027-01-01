@@ -2,11 +2,10 @@ import { commandHint, commands, isImeKeydown, matchesCommandBinding, type Comman
 import type { KeysRow } from "./kept-keys";
 import type { ViewName } from "./route";
 
-export function shortcutAvailable(id: CommandId, facts: { sidebar: boolean; apps: boolean; home: boolean; nextQuestion?: boolean }) {
+export function shortcutAvailable(id: CommandId, facts: { sidebar: boolean; apps: boolean; nextQuestion?: boolean }) {
   switch (id) {
     case "nav.toggle": return facts.sidebar;
     case "view.apps": return facts.apps;
-    case "view.home": return facts.home;
     case "request.open-next": return !!facts.nextQuestion;
     default: return true;
   }
@@ -18,7 +17,7 @@ export const defaultShortcuts = ids.flatMap(command => {
   return key ? [{ command, scope: entry.scope === "studio" ? "everywhere" : "conversation", keys: [key] } satisfies KeysRow] : [];
 });
 
-export const shortcutViews = ["home", "conversation", "inbox", "analytics", "settings", "branches", "apps"] as const;
+export const shortcutViews = ["conversation", "inbox", "analytics", "settings", "branches", "apps"] as const;
 const digit = /^Alt\+[0-9]$/;
 const printable = /^[\p{L}\p{N}\p{P}\p{S}]$/u;
 export const customKey = (value: unknown, prefix: boolean) => typeof value === "string"

@@ -88,8 +88,6 @@ it("every read of loading or stale is a listed, non-display use (#202, #530)", (
   const found = scan(join(web, "designs/console"), scan(join(web, "ui-core/src"), {}));
   // Inbox uses mounted read witnesses instead of counting source occurrences.
   delete found["designs/console/screens/Inbox.tsx"];
-  // Home uses the schedule refresh witness in home-sources.test.ts: keep rows, block opening until qualified.
-  delete found["ui-core/src/home-sources.ts"];
   const listed = Object.fromEntries(Object.entries(READS).map(([file, [count]]) => [file, count]));
   expect(found).toEqual(listed);
 });

@@ -1212,8 +1212,8 @@ export class ShellboyData {
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
-  observeThread(context: ThreadContext, definitionsOnly = false): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "retryRead" | "close">> {
-    return this.binding.thread(context, thread => this.openBoundThread(thread, undefined, definitionsOnly),
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "retryRead" | "close">> {
+    return this.binding.thread(context, thread => this.openBoundThread(thread),
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", diagnosticText: "Thread belongs to a different owner context" } }));
   }
 
@@ -1240,7 +1240,7 @@ export class ShellboyData {
     else entry.transition("initiallyUnavailable");
   }
 
-  private openBoundThread(context: BoundThread, nextOrdinal?: () => number, definitionsOnly = false): Outcome<ThreadHandle> {
+  private openBoundThread(context: BoundThread, nextOrdinal?: () => number): Outcome<ThreadHandle> {
     const { threadId } = context;
     let entry = this.entries.get(threadId);
     if (!entry) {
@@ -1267,7 +1267,7 @@ export class ShellboyData {
         else this.pauseEntry(e);
       }
     };
-    setOrdinary(!definitionsOnly);
+    setOrdinary(true);
     let watchingWork = false;
     const setWorkActive = (active: boolean) => {
       if (closed || watchingWork === active) return;

@@ -12,7 +12,7 @@ const CONTROLS = "button:not(:disabled),input:not(:disabled),select:not(:disable
  * optional toolbar row below. With `toolbarLabel` the toolbar is a WAI-ARIA toolbar: one Tab stop, arrow keys move
  * between its controls (except inside a text field, which keeps its own arrow keys).
  */
-export function PageHeader({ title, description, actions, toolbar, toolbarLabel, metadata, titleAction, alignTitle }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; metadata?: { kind: "status"; value?: ComponentChildren } | { kind: "count"; fact?: CountFact; locale?: string }; titleAction?: ComponentChildren; alignTitle?: "center" }) {
+export function PageHeader({ title, description, actions, toolbar, toolbarLabel, metadata, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; metadata?: { kind: "status"; value?: ComponentChildren } | { kind: "count"; fact?: CountFact; locale?: string }; titleAction?: ComponentChildren }) {
   const extent = useShellExtent<HTMLDivElement>("leading");
   const phoneOpener = useContext(PhoneSectionOpener);
   const bar = useRef<HTMLDivElement>(null);
@@ -48,7 +48,7 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
   } : {};
   return (
     <header class="page-header">
-      <div ref={extent} class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"} data-align-title={alignTitle} data-phone-section-opener={phoneOpener ? "" : undefined}>
+      <div ref={extent} class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"} data-phone-section-opener={phoneOpener ? "" : undefined}>
         {phoneOpener}
         <div class="page-header-copy">
           {titleAction ? <div class="page-header-item-title"><h2>{title}</h2>{titleAction}</div> : <h2>{title}</h2>}

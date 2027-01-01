@@ -434,25 +434,6 @@ it("restores loss-only confirmation without a read but keeps a replaced cut unco
   expect(transition(transition(replacement, loss).next, { type: "ready" }).next.cut?.unconfirmed).toBe(true);
 });
 
-
-it.each(["idle", "open"] as const)("restarts page one on a qualified return with a reader %s", before => {
-  let state = transition(initialLifecycle<Rows>(), bind).next;
-  state = transition(state, { type: "reply", demand: state.current!, result: accepted([1]) }).next;
-  if (before === "open") state = transition(state, reconcile).next;
-  const retired = state.current;
-  const renewed = transition(state, followTransport("returned", request("reconcile"), { keep: false, restartOnReturn: true }));
-  const fresh = renewed.effects.find(effect => effect.type === "start")!;
-  expect(renewed.next.cut?.value).toEqual([1]);
-  const replacement = transition(renewed.next, { type: "reply", demand: fresh.demand, result: accepted([2]) });
-  expect(replacement.publish).toBe(true);
-  expect(replacement.next.cut?.value).toEqual([2]);
-  if (retired) {
-    const late = transition(replacement.next, { type: "reply", demand: retired, result: accepted([3]) });
-    expect(late.publish).toBe(false);
-    expect(late.next.cut?.value).toEqual([2]);
-  }
-});
-
 it("keeps the default idle same-instance return read-free", async () => {
   const life = new ReadLifecycle<Rows>(() => {});
   await life.request("reconcile", async () => accepted([1]), { newScope: true });

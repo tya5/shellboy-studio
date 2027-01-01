@@ -90,13 +90,15 @@ Open **Thread panel > Work**. **Running** shows active work. **Direct children**
 
 Context commands are experimental. The **Context commands** group is also under **Thread**, including in the phone sheet. The card appears when Studio has accepted saved commands; an absent card during an incomplete read does not confirm that there are none. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
-## Try and keep a Home
+## Open an App when Studio starts
 
-Ask in a conversation for a Home. A Home shows the sections you ask for: **Waiting for your reply**, **Today’s schedule** for that Thread, or **Today’s usage**; open Apps from **Apps** (**More → Apps** on a phone).
+Studio normally starts with the conversation. To start with an App, open it, then choose **Open at startup** in its tab menu: the **⋮** of its row in the list of open tabs, or the menu in the header on a phone. A check mark shows that it is saved. Choosing another App replaces it; choosing the checked one again removes it.
 
-1. Select **Try Home** under the saved answer. The composer stays available. **Back to conversation** leaves the trial without saving it.
-2. Select **Keep as Home** to save the version you tried. **Home** appears in navigation and opens when you launch Studio without a specific address, including on a paired phone. An explicit address, Back, or a notification takes precedence.
-3. To restore the default on desktop, open **Settings → Home** and select **Restore default**. On a phone, tap **More → Settings**, then tap **Show sections**, the icon below the Thread list icon on the left. Choose **Home** in the sections list and tap **Restore default**. **Home** at the bottom opens Home itself, not its setting. Restoring the default does not remove the proposal.
+The App then opens when you start Studio without a specific address, in every browser that uses this data directory, including a paired phone. The conversation stays beside it as a tab, and on a phone **Back** leads to it. An address, Back or a notification takes precedence, and if you go somewhere else before the App has opened, it does not open.
+
+**Settings → General → Startup** shows the chosen App; **Restore default** removes the choice, also when the App has been deleted. An App opened with launch values cannot be chosen. If a chosen App asks for values, its form opens first. This choice is not available with Team sign-in.
+
+Apps now take the place of Home. Studio no longer shows a Home you kept, and leaves its files as they are.
 
 ## Connect a model
 
@@ -511,13 +513,15 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 コンテキストコマンドは実験的な機能です。**スレッド** に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。読み込みが完了していない場合、項目が表示されなくても保存済みのコマンドがないとは限りません。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
 
-### ホームを試して保存する
+### 起動時にアプリを開く
 
-会話でホームの作成を頼みます。ホームには、頼んだ項目が表示されます。項目は **未回答の質問**、そのスレッドの **今日の予定**、**今日の使用量** です。アプリは **アプリ**（スマートフォンでは **その他 → アプリ**）から開きます。
+通常、Studio は会話の画面で起動します。アプリで始めるには、そのアプリを開き、タブのメニューで **起動時に開く** を選びます。メニューは、開いているタブの一覧で行の **⋮** から、スマートフォンでは画面上部から開けます。保存されるとチェックが付きます。別のアプリで選ぶと置き換わり、チェックの付いたアプリでもう一度選ぶと解除されます。
 
-1. 保存された回答の下にある **ホームを試す** を選びます。入力欄はそのまま使えます。保存せずに試用を終えるには **会話に戻る** を選びます。
-2. **ホームにする** を選ぶと、試したホームが保存されます。メニューに **ホーム** が加わります。画面を指定せずに Studio を起動すると、ペアリングしたスマートフォンでもホームが開きます。画面を指定したアドレス、ブラウザーの戻る操作、通知から開く画面が優先されます。
-3. パソコンでは **設定 → ホーム** を開き、**既定に戻す** を選びます。スマートフォンでは **その他 → 設定** を開きます。左のスレッド一覧アイコンの下にある **セクションを開く** を押します。セクションの一覧で **ホーム** を選び、**既定に戻す** を押します。画面下の **ホーム** はホームを開くボタンで、設定は開きません。既定に戻しても、試したホームの提案は消えません。
+画面を指定せずに Studio を起動すると、そのアプリが開きます。同じデータディレクトリを使うほかのブラウザーや、ペアリングしたスマートフォンでも同じです。会話は隣のタブに残り、スマートフォンでは **戻る** で会話に移れます。画面を指定したアドレス、ブラウザーの戻る操作、通知から開く画面が優先されます。アプリが開く前に別の画面へ移ると、アプリは開きません。
+
+**設定 → 一般 → 起動時** に、選んだアプリが表示されます。**既定に戻す** を選ぶと解除され、アプリを削除したあとでも解除できます。起動時の値を指定して開いたアプリは選べません。選んだアプリに値の入力が必要な場合は、先に入力フォームが開きます。チームのサインインを使う Studio では利用できません。
+
+ホームはなくなり、アプリに置き換わりました。保存したホームは表示されません。そのファイルは変更も削除もしません。
 
 ### モデルの初期設定
 

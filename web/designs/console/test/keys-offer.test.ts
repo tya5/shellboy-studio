@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createRenderer } from "../system/components/Message/markdown";
 
 const digest = "a".repeat(64);
-const href = `shellboy-home:morning-2?rev=${digest}`;
+const href = `shellboy-keys:morning-2?rev=${digest}`;
 const link = `[Daily review](${href})`;
 const render = createRenderer();
 
@@ -37,4 +37,11 @@ it.each([
 it("renders only the label text even without an offer callback", () => {
   expect(render(`[Before ![Photo](https://example.test/p.png) after](${href})`))
     .toBe("<p>Before Photo after</p>\n");
+});
+
+it("shows a link to a Home proposal as the text it is", () => {
+  const text = link.replace("shellboy-keys:", "shellboy-home:");
+  const offers: unknown[] = [];
+  expect(render(text, false, offer => offers.push(offer))).toBe(`<p>${text}</p>\n`);
+  expect(offers).toEqual([]);
 });

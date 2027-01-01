@@ -1,21 +1,19 @@
 import { commands, type CommandId } from "./commands";
-import type { HomeRefusal } from "./home-choice";
+import type { ChoiceAnswer, ChoiceClient, ChoiceRefused, ChoiceWrite } from "./studio-choice";
 import { customKey, defaultShortcuts, shortcutViews } from "./shortcut-map";
 
 export const MAX_KEYS_BYTES = 4096;
 type Scope = "everywhere" | typeof shortcutViews[number];
 export type KeysRow = { command: CommandId; scope: Scope; keys?: string[] };
 export type KeysRecord = { version: 1; slug: string; digest: string; source: string; label?: string; thread_id?: string };
+/** The last line of an answer that names one proposal by its digest. */
+export type KeysOffer = Readonly<{ slug: string; digest: string; label: string }>;
 export type KeptKeys = { kind: "kept"; revision: string; record: KeysRecord; rows: KeysRow[] };
 export type KeysChoice = KeptKeys | { kind: "standard"; revision: "standard" }
   | { kind: "broken"; revision: string; reason?: string; validation?: { reason: string } };
-export type KeysWrite = { kind: "keep"; revision: string; record: KeysRecord } | { kind: "reset"; revision: string };
-type Refused = { kind: "refused"; reason: HomeRefusal };
-export interface KeysClient {
-  proposal(slug: string, digest?: string, signal?: AbortSignal): Promise<{ kind: "proposal"; record: KeysRecord; rows: KeysRow[] } | Refused | { kind: "invalid" }>;
-  read(directory: string): Promise<KeysChoice | Refused>;
-  write(directory: string, write: KeysWrite): Promise<{ kind: "saved"; choice: KeysChoice } | Refused
-    | { kind: "refused"; reason: "stale"; current: KeysChoice } | { kind: "unconfirmed" | "invalid" }>;
+export interface KeysClient extends Pick<ChoiceClient<KeysChoice, KeysRecord>, "read"> {
+  proposal(slug: string, digest?: string, signal?: AbortSignal): Promise<{ kind: "proposal"; record: KeysRecord; rows: KeysRow[] } | ChoiceRefused | { kind: "invalid" }>;
+  write(directory: string, write: ChoiceWrite<KeysRecord>): Promise<ChoiceAnswer<KeysChoice> | { kind: "invalid" }>;
 }
 
 type RowRef = { field: "bindings" | "without"; index: number };

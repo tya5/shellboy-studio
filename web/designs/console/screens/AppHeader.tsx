@@ -10,8 +10,9 @@ import { closeConversationTab, focusHeader, openDocuments } from "./Conversation
 export function AppHeader({ model, id }: { model: AppModel; id: string }) {
   const t = model.t.value;
   const errors = openApp(model, id)?.errors.length ?? 0;
+  const appEntries = appTabEntries(model, id);
   return <ConversationHeader phone errors={errors ? { count: errors, label: t("apps.errors", { n: errors }) } : undefined} label={t("thread.rowMenu")}
-      documents={openDocuments(model, id, "replace")} entries={[...appTabEntries(model, id),
+      documents={openDocuments(model, id, "replace")} entries={[...appEntries, ...(appEntries.length ? [{ key: "close-group", separator: true } as const] : []),
         { key: "close", icon: "tab.close", label: t("convo.closeTab"), onSelect: () => closeConversationTab(model, id, focusHeader) }]}>
     <Button variant="ghost" data-page-back onClick={() => model.leaveApp()}><Icon role="panel.back" size="small" /><span data-icon-label="">{t("nav.back")}</span></Button>
   </ConversationHeader>;

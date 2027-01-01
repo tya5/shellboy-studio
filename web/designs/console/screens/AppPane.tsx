@@ -3,6 +3,8 @@ import type { AppModel } from "../../../ui-core/src";
 import { appTabName, type OpenApp } from "../../../ui-core/src/apps";
 import { standalonePath } from "../../../ui-core/src/app-launch-route";
 import { documentRoute } from "../../../ui-core/src/arrangement";
+import { bridgeOpen } from "../../../ui-core/src/owner-connection";
+import { changeStart } from "./StartSettings";
 import { AppFrameSlot, appFrameId } from "./AppFrames";
 import { Button, IconButton } from "../system/components/Button";
 import { DocumentTabPanel, type DocumentTab } from "../system/components/DocumentTabs";
@@ -16,9 +18,15 @@ export function openApp(model: AppModel, id: string): OpenApp | undefined {
   return appName === undefined ? undefined : model.apps.tabs.value.find(tab => tab.name === appName && tab.query === appQuery);
 }
 
+/** The chosen start App's kept title, which names it until the App has answered. */
+export function keptTitle(model: AppModel, name: string): string | undefined {
+  const start = model.startSelection?.record.value;
+  return start?.artifact_id === name ? start.title : undefined;
+}
+
 export function appTab(model: AppModel, id: string): DocumentTab {
   const tab = openApp(model, id), count = tab?.errors.length ?? 0;
-  return { id, app: true, name: tab ? appTabName(tab) : documentRoute(id).appName!,
+  return { id, app: true, name: tab ? appTabName(tab) : keptTitle(model, documentRoute(id).appName!) ?? documentRoute(id).appName!,
     ...(count && { mark: "error" as const, description: model.t.value("apps.errors", { n: count }) }) };
 }
 
@@ -37,7 +45,19 @@ export function appTabEntries(model: AppModel, id: string): MenuEntry[] {
       { key: "app-clear", icon: "action.delete" as const, label: t("apps.dismissErrors"), onSelect: () => apps.dismissErrors(tab.name, tab.query) }] : []),
     { key: "app-reload", icon: "action.refresh", label: t(tab.launch ? "apps.reopenTab" : "apps.reloadTab"), disabled: !!tab.reloading, onSelect: () => void apps.reload(tab.id) },
     ...(tab.launchRefusal ? [] : [{ key: "app-standalone", icon: "app.open" as const, label: t("apps.openStandalone"), onSelect: () => { open(standalonePath(tab), "_blank", "noopener"); } }]),
+    ...startEntry(model, tab),
   ];
+}
+
+/** The App that opens when Studio starts. The mark follows what is kept; an App opened with launch values has no such choice. */
+function startEntry(model: AppModel, tab: OpenApp): MenuEntry[] {
+  const start = model.startSelection, t = model.t.value;
+  if (!start || tab.query !== "") return [];
+  const checked = start.record.value?.artifact_id === tab.name;
+  const blocked = start.busy.value ? "activity.actionPending" : !bridgeOpen(model.data) ? "conn.disconnected" : !start.choice.value ? start.reading.value ? "common.loading" : "start.unavailable" : undefined;
+  return [{ key: "start-group", separator: true }, { key: "app-start", label: t("apps.openAtStart"), checked,
+    ...(blocked && { disabled: true, disabledReason: t(blocked) }),
+    onSelect: () => changeStart(model, held => checked ? held.reset() : held.keep(tab)) }];
 }
 
 /** A pane that shows an App: its tabs, and the App's page at the frame's slot. The App brings its own heading. */

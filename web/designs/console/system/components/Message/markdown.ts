@@ -3,18 +3,18 @@
 import MarkdownIt, { type Token } from "markdown-it";
 
 import { fileDestination } from "./file-destination";
-import { homeOffer } from "./home-offer";
-import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
+import { keysOffer } from "./keys-offer";
+import type { KeysOffer } from "../../../../../ui-core/src/kept-keys";
 import { parsePortableAppLink } from "../../../../../ui-core/src/app-launch-route";
 
-type DestinationKind = "web" | "mail" | "app" | "file" | "home" | "rejected";
+type DestinationKind = "web" | "mail" | "app" | "file" | "keys" | "rejected";
 
 function destinationKind(url: unknown): DestinationKind {
   if (typeof url !== "string") return "rejected";
   const href = url.trim();
   if (/^https?:/i.test(href)) return "web";
   if (/^mailto:/i.test(href)) return "mail";
-  if (/^shellboy-(?:home|keys):/i.test(href)) return "home";
+  if (/^shellboy-keys:/i.test(href)) return "keys";
   if (/^shellboy-app:/i.test(href)) return "app";
   return fileDestination(href) === undefined ? "rejected" : "file";
 }
@@ -50,7 +50,7 @@ export function renderImage(image: MarkdownImage, externalImages: boolean): stri
 }
 
 /** `sample`: the first top-level paragraph that is one App link and nothing else is drawn as the caller's sample. */
-export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: HomeOffer) => void, moved?: ReadonlySet<string>, sample?: boolean) => string {
+export function createRenderer(): (text: string, externalImages?: boolean, takeOffer?: (offer: KeysOffer) => void, moved?: ReadonlySet<string>, sample?: boolean) => string {
   const md = configured();
   return (text, externalImages = true, takeOffer, moved, sample) => md.render(text, { externalImages, takeOffer, moved, sample });
 }
@@ -82,17 +82,17 @@ function configured(): Md {
     state.tokens = state.tokens.filter((token, i, all) => !emptied.has(token)
       && !(token.type === "paragraph_open" && emptied.has(all[i + 1]!)) && !(token.type === "paragraph_close" && emptied.has(all[i - 1]!)));
   });
-  // Project an eligible offer before replacing every other Home label with text,
+  // Project an eligible offer before replacing every other such link with text,
   // so neither image extraction nor the inline renderer can activate its contents.
   const labelText = (tokens: readonly Token[]): string => tokens.map(token => {
     if (token.type === "image") return labelText(token.children ?? []);
     if (token.type === "softbreak" || token.type === "hardbreak") return "\n";
     return token.type === "text" || token.type === "code_inline" ? token.content : "";
   }).join("");
-  md.core.ruler.push("home_destinations", state => {
+  md.core.ruler.push("keys_destinations", state => {
     const { takeOffer } = state.env;
     if (typeof takeOffer === "function") {
-      const offer = homeOffer(state.src, state.tokens);
+      const offer = keysOffer(state.src, state.tokens);
       if (offer) { state.tokens.splice(-3); takeOffer(offer); }
     }
     for (const block of state.tokens) {
@@ -101,7 +101,7 @@ function configured(): Md {
       const result: Token[] = [];
       for (let i = 0; i < inline.length; i++) {
         const open = inline[i]!;
-        if (open.type !== "link_open" || destinationKind(open.attrGet("href")) !== "home") {
+        if (open.type !== "link_open" || destinationKind(open.attrGet("href")) !== "keys") {
           result.push(open);
           continue;
         }

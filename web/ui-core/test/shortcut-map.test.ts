@@ -18,7 +18,7 @@ it("strikes a fully replaced key and retains the unavailable winner instead of r
   const hit = resolveShortcut(rows, "settings", k);
   expect(hit).toEqual({ kind: "command", command: "request.open-next" });
   if (hit?.kind !== "command") throw new Error("No terminal winner");
-  expect(shortcutAvailable(hit!.command, { sidebar: true, apps: true, home: false })).toBe(false);
+  expect(shortcutAvailable(hit!.command, { sidebar: true, apps: true })).toBe(false);
   expect(findAnalytics([{ command: "view.analytics", scope: "everywhere" }])).toMatchObject({ strike: true, winners: [] });
 });
 

@@ -127,11 +127,6 @@ div.panel-list-main { cursor:default; }
   [data-row-timestamp] > .panel-list-fact-right{box-sizing:border-box;display:block;flex:none;inline-size:var(--size-stable-elapsed);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;text-align:end}
 }
 
-
-@container home-page (width < 42rem) {
-  .list-row[data-row-family="list"][data-card-row][data-panel-row-stacked] > a.panel-list-main > .panel-list-title:not(.mono){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
-}
-
 /* The Section body can be narrow in either the dock or the phone sheet. */
 @container section-list (max-width:20rem) {
   .list-row[data-row-family="list"][data-card-row]:where(:not(.list-row-card-choice):not(.list-row-sheet-choice)) > .panel-list-main:not(:has(> [data-execution-line], > .panel-list-value)){grid-template-columns:var(--size-icon) minmax(0,1fr)}

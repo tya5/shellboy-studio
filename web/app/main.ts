@@ -1,6 +1,6 @@
 import { browserLanguage, PREF_KEY } from "./browser-language";
 import { createKeysClient } from "./keys-client";
-import { createHomeClient } from "./home-client";
+import { createStartClient } from "./start-client";
 import { liveFrameBatch } from "../ui-core/src/live-frame-batch";
 import { ArrangementRecord } from "../ui-core/src/arrangement-record";
 import { HistoryEntries } from "./history-entries";
@@ -59,7 +59,6 @@ async function main(): Promise<void> {
     manifest.href = "/assets/manifest.webmanifest";
     document.head.append(manifest);
   }
-  const bare = !standalone && !location.hash;
   const preferences = new Preferences(store, DESIGNS, browserLanguage());
   const language = computed(() => preferences.value.value.lang);
   document.documentElement.lang = language.value;
@@ -125,33 +124,28 @@ async function main(): Promise<void> {
     scheduler,
     data,
     keys: standalone || teamOidc.peek() ? undefined : createKeysClient(),
-    home: standalone || teamOidc.peek() ? undefined : createHomeClient(),
+    start: standalone || teamOidc.peek() ? undefined : createStartClient(),
     enrolledAnswers,
     copy,
     lang: prefs.value.lang,
     unreadPreferences: preferences.unreadMarks(() => document.visibilityState === "visible"),
     arrangementRecord: new ArrangementRecord(() => sessionStorage),
     onNavigate: (hash, route, mode) => {
-      if (model.homeSelection) model.homeSelection.starting.value = false;
       if (location.hash !== hash || !sameEntry(parseRoute(location.hash, entries.state), route)) entries.write(route, hash, mode);
     },
     back: () => entries.back(),
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   if (!standalone) {
-    const home = model.homeSelection;
     entries.arrive(true);
     const applyLocation = () => batch(() => {
       entries.arrive();
-      if (home) home.starting.value = false;
-      const route = parseRoute(location.hash, entries.state);
-      if (!home && route.view === "home") model.navigate({ view: "conversation" }, "replace");
-      else model.applyRoute(route);
+      model.applyRoute(parseRoute(location.hash, entries.state));
     });
-    if (home && bare && !location.hash) {
-      home.starting.value = true;
-      model.applyRoute({ view: "home" });
-    } else applyLocation();
+    applyLocation();
+    // A page opened without an address may open the chosen App; one the person came back to may not.
+    const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    if (model.startSelection && !location.hash && load?.type !== "back_forward") model.startSelection.starting.value = true;
     if (owners) followEnrolledOwner(data, owners, endpoint => {
       const open = model.route.peek();
       if (open.view !== "enrolled" || open.endpoint !== endpoint) return;
@@ -160,29 +154,6 @@ async function main(): Promise<void> {
     });
     addEventListener("hashchange", applyLocation);
     addEventListener("popstate", applyLocation);
-    if (home) {
-      let previous: string | undefined, directory: string | undefined;
-      effect(() => {
-        const route = model.route.value;
-        const present = data.bridgeOwnerKey.value;
-        const connected = bridgeOpen(data) && !teamOidc.value && present !== undefined;
-        const view = route.view === "settings" && route.section === "home" ? "home-settings" : route.view;
-        const enteredSettings = view === "home-settings" && previous !== view;
-        const firstRead = (previous === undefined || directory !== present) && !home.choice.peek();
-        directory = present;
-        previous = connected ? view : undefined;
-        if (connected && (firstRead || enteredSettings)) void home.read();
-      });
-      effect(() => {
-        const choice = home.choice.value;
-        const failed = home.failed.value;
-        const starting = home.starting.value;
-        if (model.route.value.view !== "home" || !choice && !failed) return;
-        if (starting && location.hash) return; // An explicit location is about to be applied.
-        if (choice?.kind !== "kept") model.navigate({ view: "conversation" }, "replace");
-        else if (starting) model.navigate({ view: "home" }, "replace");
-      });
-    }
     setInterval(() => model.tick(), TICK_MS);
   }
 

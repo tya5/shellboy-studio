@@ -42,7 +42,6 @@ The module-private glyph registry pairs each factory with the artwork’s left i
 | `thread.create` | Create a new Thread from the sidebar. | Lucide `plus` (`icons/plus.svg`) |
 | `thread.search` | Find a Thread in the sidebar list. | Lucide `search` (`icons/search.svg`) |
 | `settings.applicationPanel` | Open or close the application Settings panel from the main header. | Lucide `settings` (`icons/settings.svg`) |
-| `nav.home` | Navigate to the kept Home. | Lucide `house` (`icons/house.svg`) |
 | `nav.conversation` | Navigate to Conversation. | Lucide `messageCircle` (`icons/message-circle.svg`) |
 | `nav.inbox` | Navigate to Inbox. | Lucide `inbox` (`icons/inbox.svg`) |
 | `nav.apps` | Navigate to Apps from the More menu. | Lucide `layoutGrid` (`icons/layout-grid.svg`) |
