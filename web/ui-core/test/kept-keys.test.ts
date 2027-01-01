@@ -7,11 +7,13 @@ const row = (command: string, keys: string[], scope = "everywhere") => ({ comman
 it("reports each bad row without returning a partial set", () => {
   expect(parseKeptKeys(file([
     row("foreign.command", ["a"]), row("view.inbox", ["Escape"]), row("view.analytics", ["b"]),
-    row("view.apps", ["a"], "setup"), row("view.settings", ["Alt+3", "z"]),
+    row("view.apps", ["a"], "setup"), row("view.settings", ["Alt+3", "z"]), row("view.home", ["h"]), row("view.apps", ["c"], "home"),
   ]))).toEqual({ ok: false, reason: "invalid_rows", diagnostics: [
     { field: "bindings", index: 0, reason: "unknown_command" },
     { field: "bindings", index: 1, reason: "reserved_or_invalid_key" },
     { field: "bindings", index: 3, reason: "invalid_scope" },
+    { field: "bindings", index: 5, reason: "unknown_command" },
+    { field: "bindings", index: 6, reason: "invalid_scope" },
     { field: "bindings", index: 4, reason: "prefix_collision", other: "view.inbox" },
   ] });
 });
@@ -20,7 +22,7 @@ it("allows explicit removal and narrower shadowing but refuses a same-scope chor
   expect(parseKeptKeys(file([row("view.apps", ["Alt+3"])]))).toMatchObject({ ok: false, diagnostics: [
     { reason: "duplicate_chord", other: "view.inbox" },
   ] });
-  expect(parseKeptKeys(file([row("view.apps", ["Alt+3"], "home")])).ok).toBe(true);
+  expect(parseKeptKeys(file([row("view.apps", ["Alt+3"], "settings")])).ok).toBe(true);
   expect(parseKeptKeys(file([row("view.apps", ["Alt+3"])], [{ command: "view.inbox", scope: "everywhere" }])).ok).toBe(true);
 });
 

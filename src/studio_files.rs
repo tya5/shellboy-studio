@@ -1,9 +1,9 @@
 //! Studio's bounded, directory-relative file reads.
 use crate::{
-    home_contract::{MAX_PROFILE_BYTES, Refusal},
     owner::Owner,
     page_reads::PAGE_READ,
     server::{AppState, authorized},
+    studio_choice::Refusal,
 };
 use axum::{
     http::{HeaderMap, StatusCode, header},
@@ -22,7 +22,6 @@ pub(crate) use directory::Directory;
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Layout,
-    Home,
     Keys,
 }
 
@@ -30,7 +29,6 @@ impl Kind {
     pub(crate) fn limit(self) -> usize {
         match self {
             Self::Layout => 32 * 1024,
-            Self::Home => MAX_PROFILE_BYTES,
             Self::Keys => 4096,
         }
     }
@@ -38,7 +36,6 @@ impl Kind {
     fn directory(self) -> &'static str {
         match self {
             Self::Layout => "layouts",
-            Self::Home => "homes",
             Self::Keys => "keys",
         }
     }
@@ -80,7 +77,7 @@ pub(crate) fn selected(data: &Path, id: &str, kind: Kind) -> Result<Vec<u8>, Ref
     read(&dir, &format!("{id}.json"), kind.limit())
 }
 
-/// A page's own load of a Studio file (a layout or Home): signed in and well named, it waits for a
+/// A page's own load of a Studio file (a layout or a choice): signed in and well named, it waits for a
 /// shared permit as every file a page loads by itself does (Studio issue 728).
 pub(crate) async fn authorized_permit<O: Owner>(
     state: &AppState<O>,
@@ -137,9 +134,7 @@ pub(crate) fn status(reason: Refusal) -> StatusCode {
         Refusal::InvalidSlug => StatusCode::BAD_REQUEST,
         Refusal::Missing => StatusCode::NOT_FOUND,
         Refusal::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-        Refusal::InvalidFormat | Refusal::InvalidDigest | Refusal::InvalidThread => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
+        Refusal::InvalidFormat | Refusal::InvalidDigest => StatusCode::UNPROCESSABLE_ENTITY,
         Refusal::Stale | Refusal::OtherDirectory => StatusCode::CONFLICT,
         Refusal::Busy | Refusal::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         Refusal::TimedOut => StatusCode::GATEWAY_TIMEOUT,

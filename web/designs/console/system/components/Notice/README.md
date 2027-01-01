@@ -32,8 +32,6 @@ rejection banner.
 
 For a title containing a count, pass CountPhrase as title content; the Notice still owns the strong title and live-region role.
 
-Home choice recovery occupies the shell banner slot after the layout banner. It offers Retry and, when the broken revision is known, Restore default in one end-aligned ActionRow. Neither action navigates.
-
 ## Blocked actions
 
 The approved owner supplies one standing blocker and its Notice ID. Render `BlockedActionNotice` after its controls and pass the ID only to participating blocked Buttons. It uses the existing wait tone and waiting icon and takes no space when enabled. A running action is never its reason: the action's controls are `running` and no line comes and goes (#629). Do not collect reasons from descendants, merge distinct reasons, or enroll unrelated owners (#510).

@@ -19,8 +19,6 @@ import {
   presetDuration,
   readCompactionEvent,
   readGroup,
-  totalGroups,
-  type TokenParts,
   type CompactionEvent,
   type Period,
   type PeriodDays,
@@ -57,8 +55,6 @@ export interface WalkState {
   retrying?: boolean;
   retryBlocked?: boolean;
   cutComplete?: boolean;
-  bounds?: BucketBounds;
-  conversationTotal?: TokenParts;
 }
 
 export function coverageComplete(c: WalkCoverage): boolean {
@@ -67,7 +63,7 @@ export function coverageComplete(c: WalkCoverage): boolean {
 
 const emptyWalk: WalkState = { status: "idle", groups: new Map(), coverage: EMPTY_COVERAGE, error: undefined, canContinue: false };
 
-type UsageCut = Pick<WalkState, "groups" | "coverage" | "capped" | "readAt" | "suffix" | "bounds" | "conversationTotal">;
+type UsageCut = Pick<WalkState, "groups" | "coverage" | "capped" | "readAt" | "suffix">;
 type ObserveUsageTransport = (notify: (event: PageTransport) => void) => () => void;
 
 /** Each reply accepts groups, coverage and continuation together. The budget is walk intent, not read state. */
@@ -87,7 +83,6 @@ export class UsageWalk {
     private period: BucketBounds,
     private readonly context?: ThreadContext,
     private readonly observe?: ObserveUsageTransport,
-    private readonly visibleBounds?: () => BucketBounds | undefined,
   ) {}
 
   reset(): void {
@@ -211,38 +206,8 @@ export class UsageWalk {
     this.life.dispatch({ type: "demand", request: this.window(intent, restart) });
   }
 
-  /** Refresh a visible day without discarding its last published summary. */
-  refresh(): void {
-    if (!this.looking || this.life.state.mode.readiness !== "ready") return;
-    this.restartVisible();
-  }
-
-  private restartVisible(event?: "returned" | "owner-replaced" | "owner-moved"): void {
-    const bounds = this.visibleBounds?.();
-    if (!bounds) {
-      if (event) this.life.dispatch(followTransport(event === "owner-moved" ? event : "unavailable", undefined, { keep: false }));
-      return;
-    }
-    batch(() => {
-      // Page one replaces the cut; the old buckets are useful only as a display summary until then.
-      if (!event || event === "returned") this.life.dispatch({ type: "revise", revise: cut => ({ ...cut,
-        groups: emptyWalk.groups,
-      }) });
-      this.period = bounds;
-      this.pageOne = true;
-      this.remaining = MAX_WINDOWS;
-      const request = this.window("reconcile", true);
-      this.life.dispatch(event ? followTransport(event, request, { keep: false, restartOnReturn: true })
-        : { type: "demand", request, replace: true });
-    });
-  }
-
   private transport(event: PageTransport): void {
     if (this.life.state.mode.attachment === "retired") { this.bind(event !== "unavailable"); return; }
-    if (this.visibleBounds && (event === "returned" || event === "owner-replaced" || event === "owner-moved")) {
-      this.restartVisible(event);
-      return;
-    }
     if (event !== "available") this.cancelReplacement();
     if (event === "owner-replaced" || event === "owner-moved") {
       this.pageOne = true;
@@ -281,8 +246,7 @@ export class UsageWalk {
       const coverage = addCoverage(previous?.coverage ?? EMPTY_COVERAGE, page);
       if (skipped) coverage.scopeIncomplete = true;
       const capped = groups.size >= MAX_GROUPS && next !== undefined;
-      return { kind: "accepted", value: { groups, coverage, capped, readAt: next === undefined ? p.until : undefined,
-        ...(this.visibleBounds && { bounds: p, conversationTotal: totalGroups([...groups.values()])?.conversation }) },
+      return { kind: "accepted", value: { groups, coverage, capped, readAt: next === undefined ? p.until : undefined },
         cursor: capped ? undefined : next, complete: next === undefined, depth: coverage.windows, leases: [], replace: "all",
         commit: () => {
           this.pageOne = false;

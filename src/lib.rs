@@ -19,7 +19,6 @@ mod enrolled;
 pub mod envelope;
 pub mod events;
 mod file_links;
-pub mod home_contract;
 
 pub mod hub;
 pub mod launcher;
@@ -31,7 +30,6 @@ mod paired_picker;
 pub mod startup_attempt;
 mod thread_export;
 
-mod home_selection;
 mod layout_files;
 pub mod live;
 mod login_startup;
@@ -41,6 +39,7 @@ pub mod process;
 pub mod release_notice;
 pub mod seam;
 pub mod server;
+mod studio_choice;
 mod studio_files;
 mod themes;
 pub mod ws_limits {

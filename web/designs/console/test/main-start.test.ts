@@ -1,0 +1,201 @@
+// @vitest-environment happy-dom
+// The page entry itself: what opens when Studio starts (Studio issue 764).
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
+import type { OwnerState } from "../../../data/src/protocol";
+
+type Reply = (response: Response) => void;
+const connected = (instance: string): OwnerState => ({ state: "connected", info: { protocol_version: 5, instance_id: instance, operation_epoch: instance,
+  capabilities: ["history.window", "events.named_request_fence"] } });
+const standard = { kind: "standard", revision: "standard" };
+const kept = (artifact_id: string, title: string) => ({ kind: "kept", revision: "a".repeat(64), record: { version: 1, artifact_id, title } });
+
+let transport: FakeTransport;
+let db: FakeOwnerDb;
+/** Answers for one App command before the plain ones; undefined leaves it to them. */
+let refuse: ((command: string) => { ok: false; code: string } | undefined) | undefined;
+let params: unknown[];
+let choices: { directory: string | null; reply: Reply }[];
+let arrived: (() => void) | undefined;
+const undo: (() => void)[] = [];
+
+/** The page's next request for one directory's start choice. */
+async function choiceRequest(directory: string) {
+  for (;;) {
+    const index = choices.findIndex(choice => choice.directory === directory);
+    if (index >= 0) return choices.splice(index, 1)[0]!;
+    await new Promise<void>(resolve => { arrived = resolve; });
+  }
+}
+const shown = async (predicate: () => boolean) => {
+  const publication = domPublication(document, predicate);
+  try { await publication.promise; } finally { publication.dispose(); }
+};
+const says = (text: string) => document.body.textContent!.includes(text);
+const hello = (directory: string, owner: OwnerState) => transport.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: directory, owner });
+const reconnect = (directory: string, owner: OwnerState) => { transport.drop(); transport.open(); hello(directory, owner); };
+
+async function openPage(hash = "") {
+  history.replaceState(null, "", `/${hash}`);
+  const start = transport.start.bind(transport);
+  const started = new Promise<void>(resolve => { transport.start = handlers => { start(handlers); resolve(); }; });
+  await import("../../../app/main");
+  await started;
+  transport.open();
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { queueMicrotask(() => run(0)); return 1; });
+  document.body.innerHTML = '<div id="root"></div>';
+  localStorage.clear();
+  sessionStorage.clear();
+  db = new FakeOwnerDb();
+  db.threads = { t: summary("t", { title: "Release 2.4" }) };
+  db.details.t = details("t", { title: "Release 2.4" });
+  refuse = undefined;
+  params = [];
+  const plain = db.answer.bind(db);
+  db.answer = call => refuse?.(call.command) ?? (call.command === "apps.launch.spec" ? { ok: true, result: { name: "today", title: "Today, renamed", params } }
+    : call.command === "apps.open" ? { ok: true, result: { name: "today", title: "Today, renamed", params: {}, labels: [], url: "about:blank#app", session: "s1" } } : plain(call));
+  transport = new FakeTransport();
+  respondAsOwner(transport, db);
+  vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
+  choices = [];
+  vi.stubGlobal("fetch", (path: string) => {
+    if (path === "/auth-mode") return Promise.resolve(Response.json({ authentication_required: true }));
+    const url = new URL(path, "http://studio.test");
+    if (url.pathname !== "/start-selection") return Promise.resolve(new Response(null, { status: 404 }));
+    return new Promise<Response>(reply => {
+      choices.push({ directory: url.searchParams.get("directory"), reply });
+      queueMicrotask(() => arrived?.());
+    });
+  });
+  const listen = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+    listen(type, listener, options);
+    undo.push(() => window.removeEventListener(type, listener, options));
+  });
+});
+afterEach(() => {
+  for (const remove of undo.splice(0)) remove();
+  transport.stop();
+  document.body.replaceChildren();
+  vi.doUnmock("../../../data/src/transport");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const answer = async (choice: unknown, directory = "/data/a") => (await choiceRequest(directory)).reply(Response.json(choice));
+const tabs = () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim());
+const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+const frame = () => document.querySelector(".app-frames iframe:not(.off)");
+const opened = (command: string) => transport.sent.filter(sent => sent.t === "call" && sent.command === command).length;
+const back = async (predicate: () => boolean) => { history.back(); await shown(predicate); };
+
+it("opens the chosen App once, with the conversation as the tab beside it and the screen before it", async () => {
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  await shown(() => !!frame());
+  expect(tabs()).toEqual(["Release 2.4", "Today, renamed"]);
+  expect(selected()).toBe("Today, renamed");
+  expect(location.hash).toBe("#/apps/today?");
+  await back(() => selected() === "Release 2.4");
+  expect(location.hash).toBe("#/conversation/t");
+  // The intent ended with the App: a new connection opens nothing again.
+  reconnect("/data/a", connected("a-again"));
+  await answer(kept("today", "Today"));
+  await shown(() => says("Connected"));
+  expect(location.hash).toBe("#/conversation/t");
+  expect(opened("apps.open")).toBe(1);
+});
+
+it.each([["no choice", () => Response.json(standard)], ["a broken record", () => Response.json({ kind: "broken", revision: "b".repeat(64), reason: "malformed" })],
+  ["a failed read", () => new Response(null, { status: 503 })]] as const)("shows the conversation with %s", async (_, response) => {
+  await openPage();
+  hello("/data/a", connected("a"));
+  (await choiceRequest("/data/a")).reply(response());
+  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+  expect(opened("apps.launch.spec")).toBe(0);
+  expect(says("Could not read the first screen")).toBe(false);
+});
+
+it("asks for the values a chosen App now needs, and opens nothing before they are given", async () => {
+  params = [{ name: "month", label: "Month", kind: "text", required: true }];
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  await shown(() => !!document.querySelector('dialog form[aria-label="Today, renamed"] input'));
+  expect(opened("apps.open")).toBe(0);
+  expect(tabs()).toEqual(["Release 2.4", "Today"]);
+});
+
+it("names an App that cannot be read by its kept title, asks again on Retry, and does not start it after that", async () => {
+  refuse = command => command === "apps.launch.spec" ? { ok: false, code: "unknown_app" } : undefined;
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  const retry = () => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(button => button.textContent?.trim() === "Retry");
+  await shown(() => !!retry());
+  expect(document.querySelector("dialog h2")?.textContent).toBe("Today");
+  expect(tabs()).toEqual(["Release 2.4", "Today"]);
+  refuse = undefined;
+  retry()!.click();
+  await shown(() => !!frame());
+  expect(selected()).toBe("Today, renamed");
+});
+
+it("leaves the person where they went before the App could open", async () => {
+  await openPage();
+  hello("/data/a", { state: "unreachable" });
+  await answer(kept("today", "Today"));
+  location.hash = "#/inbox";
+  await shown(() => document.querySelector('nav a[aria-current="page"]')?.textContent?.includes("Inbox") === true);
+  // Coming back to the same address is a navigation too.
+  await back(() => document.querySelector('nav a[aria-current="page"]')?.textContent?.includes("Conversation") === true);
+  transport.push({ t: "owner", event: "connected", owner: connected("a") });
+  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+  expect(opened("apps.launch.spec")).toBe(0);
+});
+
+it("waits for Core, also when the same one leaves and comes back first", async () => {
+  await openPage();
+  hello("/data/a", { state: "unreachable" });
+  await answer(kept("today", "Today"));
+  reconnect("/data/a", { state: "unreachable" });
+  await answer(kept("today", "Today"));
+  expect(opened("apps.launch.spec")).toBe(0);
+  transport.push({ t: "owner", event: "connected", owner: connected("a") });
+  await shown(() => !!frame());
+  expect(selected()).toBe("Today, renamed");
+});
+
+it("opens nothing from a choice of the directory before, nor of the one that took its place", async () => {
+  await openPage();
+  hello("/data/a", { state: "unreachable" });
+  const first = await choiceRequest("/data/a");
+  reconnect("/data/b", connected("b"));
+  await answer(kept("today", "Today"), "/data/b");
+  first.reply(Response.json(kept("today", "Today")));
+  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+  expect(opened("apps.launch.spec")).toBe(0);
+});
+
+it("does not ask what opens at startup for a page that came with an address", async () => {
+  await openPage("#/inbox");
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  await shown(() => says("Connected"));
+  expect(location.hash).toBe("#/inbox");
+  expect(opened("apps.launch.spec")).toBe(0);
+});
+
+it("knows no Home address any more", async () => {
+  await openPage("#/home");
+  hello("/data/a", connected("a"));
+  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+});

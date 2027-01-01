@@ -59,9 +59,8 @@ export function conversationTabMenu(model: AppModel, id: string, moved: () => vo
     return capture() ? [{ ...row, capture }] : [];
   });
   const app = appTabEntries(model, id);
-  const own = app.length ? [{ key: "app-group", separator: true } as const, ...app] : [];
-  if (!rows.length) return [...placement, ...own];
   const placementVisible = placement.some(entry => "capture" in entry && entry.capture?.());
-  return [...placement, ...(placementVisible ? [{ key: "move-group", separator: true } as const] : []), ...rows, ...own,
-    { key: "close-group", separator: true }];
+  const group = (key: string, entries: MenuEntry[], below: boolean): MenuEntry[] => entries.length && below ? [{ key, separator: true }, ...entries] : entries;
+  return [...placement, ...group("move-group", rows, placementVisible), ...group("app-group", app, placementVisible || rows.length > 0),
+    ...(rows.length || app.length ? [{ key: "close-group", separator: true } as const] : [])];
 }

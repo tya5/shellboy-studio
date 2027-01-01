@@ -18,7 +18,7 @@ import { App } from "../screens/App";
 const human = { kind: "name", name: "human" } as const, claude = { kind: "name", name: "claude" } as const;
 const asks = (n: number) => Array.from({ length: n }, (_, i) => ({ ...pendingReply(`q${i + 1}`, "lead", human, `Question ${i + 1}.`), order_key: ["2026-12-13T01:00:00Z", String(i).padStart(3, "0")] }));
 
-/** The Inbox of a tab that came from Home, or started at `start`; its questions, and one that asks claude. */
+/** The Inbox of a tab that came from a conversation, or started at `start`; its questions, and one that asks claude. */
 async function inbox({ start, state, width = "phone", hold = () => false, keys, paged, count = 12 }: { /** That list comes one row at a time. */ paged?: "claude" | "recipients"; /** Questions to the person. */ count?: number; start?: string; state?: unknown; width?: "phone" | "desktop"; hold?: (command: string, args: unknown) => boolean; keys?: ReturnType<typeof createKeysClient> } = {}) {
   const browser: BrowserHistory = new BrowserHistory(start ?? "#/conversation/lead", () => act(() => { entries.arrive(); f.model.applyRoute(parseRoute(browser.hash, browser.state)); }));
   if (state) browser.replaceState(state, "");

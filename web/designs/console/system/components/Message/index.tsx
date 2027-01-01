@@ -1,5 +1,5 @@
 import type { GivenAnswer } from "../../../../../data/src/typed-answer";
-import type { HomeOffer } from "../../../../../ui-core/src/home-choice";
+import type { KeysOffer } from "../../../../../ui-core/src/kept-keys";
 import { IconButton } from "../Button";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
@@ -14,7 +14,7 @@ import { fileDestination } from "./file-destination";
 import { createRenderer, renderImage, type MarkdownImage } from "./markdown";
 
 type Create = typeof createRenderer;
-type OfferAction = (offer: HomeOffer) => ComponentChildren;
+type OfferAction = (offer: KeysOffer) => ComponentChildren;
 export const MessageExternalImages = createContext(true);
 /** In a choice's picture box (Studio issue 743) every failure shows its reason first, then the path; the choice shows the name. */
 const MessageImageFill = createContext(false);
@@ -151,11 +151,11 @@ export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copi
   const [appLink, sample] = [useContext(MessageAppLinks), useContext(MessageAppSample)];
   const externalImages = useContext(MessageExternalImages);
   const rendered = useMemo(() => {
-    let offer: HomeOffer | undefined;
+    let offer: KeysOffer | undefined;
     const html = create()(text, externalImages, offerAction ? value => { offer = value; } : undefined, moved, !!sample);
     return { children: htmlNodes(html, copyLabel, copiedLabel, copyFailedLabel, appLink, sample), offer };
   }, [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, sample, externalImages, !!offerAction, moved]);
-  return <>{rendered.children}{rendered.offer && offerAction ? <div class="message-home-offer">{offerAction(rendered.offer)}</div> : null}</>;
+  return <>{rendered.children}{rendered.offer && offerAction ? <div class="message-keys-offer">{offerAction(rendered.offer)}</div> : null}</>;
 });
 
 /** `moved` names images (`imageKey`) the caller shows elsewhere; they are left out of the text. */

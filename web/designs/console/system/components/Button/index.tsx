@@ -34,8 +34,6 @@ type NativeProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   passingReason?: string | undefined;
   /** Keep the text action mounted as an inline explanation appears or disappears. */
   reasonSlot?: boolean;
-  /** Result of the last press; unlike a reason, it does not block another press. */
-  feedback?: string;
   /** Reserve the Tooltip anchor: a raw icon action, or a text action whose reason must not add a line (a card's `actions`). */
   tooltipSlot?: boolean;
   /** Enabled tooltip for icon actions with a disabled reason. */
@@ -74,7 +72,7 @@ export function Button(props: ActionProps | LinkProps) {
     const { variant, icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant, panelLink, icon, compactIcon, label, children, buttonRef, state = READY, reason: standingReason, passingReason, reasonSlot, feedback, tooltipSlot, actionTooltip, describeActionTooltip, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const { variant, panelLink, icon, compactIcon, label, children, buttonRef, state = READY, reason: standingReason, passingReason, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
   const bothSlots = reasonSlot && tooltipSlot;
   const caption = bothSlots ? standingReason : undefined;
   const reason = standingReason || (bothSlots ? passingReason : undefined);
@@ -86,7 +84,7 @@ export function Button(props: ActionProps | LinkProps) {
   const showTooltip = tooltipSlot;
   const tooltipDescription = showTooltip && !declines && describeActionTooltip && actionTooltip;
   // One computed description: the caller's, the named status, the reason, the pending words (Studio issue 624).
-  const description = [describedBy, by, (reason || feedback || tooltipDescription) && reasonId, running && pendingId].filter(Boolean).join(" ") || undefined;
+  const description = [describedBy, by, (reason || tooltipDescription) && reasonId, running && pendingId].filter(Boolean).join(" ") || undefined;
   const action = (
     <button ref={buttonRef} type="button" class={buttonClass(variant, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={native} aria-disabled={declines && !native ? true : undefined} aria-busy={running || undefined} onClick={declines ? event => {
       event.preventDefault();
@@ -102,7 +100,7 @@ export function Button(props: ActionProps | LinkProps) {
       descriptionId={!caption && (reason || tooltipDescription) ? reasonId : undefined} tap={!caption && !!reason}>{action}</Tooltip>;
     return bothSlots ? <span class="btn-with-reason">{anchor}{caption ? <span class="muted caption" id={reasonId}>{caption}</span> : null}</span> : anchor;
   }
-  return reasonSlot || reason || feedback ? <span class="btn-with-reason">{action}{reason || feedback ? <span class="muted caption" id={reasonId} role={feedback ? "status" : undefined}>{reason ?? feedback}</span> : null}</span> : action;
+  return reasonSlot || reason ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 
 /** More and its Retry are one control. Both forms are the same Button at the same place, so Preact keeps the focused

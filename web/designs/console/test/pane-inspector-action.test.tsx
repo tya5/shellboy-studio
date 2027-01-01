@@ -64,12 +64,12 @@ it("changes neither the pane nor the inspector when a kept pane action runs from
   const m = await mount(true);
   try {
     await m.when(() => tab(m.root) === "outputs", () => m.f.model.setPanelTab("outputs"));
-    // The held row of the current pane, kept while the person goes Home.
+    // The held row of the current pane, kept while the person goes to another view.
     const kept = m.row("child");
     const panes = () => [...m.root.querySelectorAll(".convo[data-conversation-thread]")].map(node => [node.getAttribute("data-conversation-thread"), node.getAttribute("data-conversation-panel")]);
     const before = panes();
     expect(before).toEqual([["lead", "absent"], ["child", "docked"]]);
-    await m.when(() => !m.pane("child"), () => m.f.model.navigate({ view: "home" }));
+    await m.when(() => !m.pane("child"), () => m.f.model.navigate({ view: "branches" }));
     act(() => { m.click(kept); });
     // Back to the bare Conversation address: the arrangement decides which Thread is current.
     await m.when(() => !!m.composer("lead") && !!m.composer("child") && !!tab(m.root), () => m.f.model.navigate({ view: "conversation" }));
@@ -82,11 +82,11 @@ it("changes nothing when the one pane's kept action runs from another view", asy
   const m = await mount(false);
   try {
     const kept = m.row("lead");
-    await m.when(() => !m.pane("lead"), () => m.f.model.navigate({ view: "home" }));
+    await m.when(() => !m.pane("lead"), () => m.f.model.navigate({ view: "branches" }));
     // Leaving the Conversation resets its inspector; the tab chosen here is what the kept action must not change.
     act(() => m.f.model.setPanelTab("outputs"));
     act(() => { m.click(kept); });
     expect(m.f.model.panelTab.peek()).toBe("outputs");
-    expect(m.f.model.route.peek().view).toBe("home");
+    expect(m.f.model.route.peek().view).toBe("branches");
   } finally { m.stop(); }
 });

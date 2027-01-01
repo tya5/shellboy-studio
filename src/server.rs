@@ -5,7 +5,7 @@ use crate::{
     auth::{self, Auth},
     hub::Hub,
     owner::Owner,
-    ws,
+    studio_choice as choice, ws,
 };
 use axum::{
     Router,
@@ -127,30 +127,19 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/layout-files", get(crate::layout_files::list::<O>))
         .route("/layout-files/{id}", get(crate::layout_files::file::<O>))
         .route(
-            "/home-files/{id}",
-            get(crate::home_selection::file::<O, crate::home_contract::Record>),
-        )
-        .route(
-            "/home-selection",
-            get(crate::home_selection::get::<O, crate::home_contract::Record>).post(
+            "/start-selection",
+            get(choice::get::<O, choice::StartRecord>).post(
                 move |State(state): State<AppState<O>>, request| {
-                    crate::home_selection::post::<O, crate::home_contract::Record>(
-                        state, team, request,
-                    )
+                    choice::post::<O, choice::StartRecord>(state, team, request)
                 },
             ),
         )
-        .route(
-            "/keys-files/{id}",
-            get(crate::home_selection::file::<O, crate::home_selection::KeysRecord>),
-        )
+        .route("/keys-files/{id}", get(choice::keys_file::<O>))
         .route(
             "/keys-selection",
-            get(crate::home_selection::get::<O, crate::home_selection::KeysRecord>).post(
+            get(choice::get::<O, choice::KeysRecord>).post(
                 move |State(state): State<AppState<O>>, request| {
-                    crate::home_selection::post::<O, crate::home_selection::KeysRecord>(
-                        state, team, request,
-                    )
+                    choice::post::<O, choice::KeysRecord>(state, team, request)
                 },
             ),
         )
@@ -754,4 +743,4 @@ mod standalone_tests {
 }
 
 #[cfg(test)]
-mod home_tests;
+mod studio_choice_tests;

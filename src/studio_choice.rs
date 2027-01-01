@@ -1,9 +1,6 @@
-//! Revision-checked Home and shortcut selections in a Studio data directory.
+//! Studio's own choices in a data directory, the start App and the shortcut set: each one file, one
+//! revision, compared and written under one lock.
 use crate::{
-    home_contract::{
-        BrokenReason, MAX_SELECTION_BYTES, Profile, Record, Refusal, STANDARD_REVISION, Selection,
-        Source, UNREADABLE_REVISION, Write,
-    },
     local_browser::{AdmissionRefusal, RequestKind, admit_checked},
     owner::Owner,
     server::{AppState, authorized},
@@ -16,48 +13,108 @@ use axum::{
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
 };
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::json;
-use shellboy::protocol::{Command, ThreadGetArgs};
 use std::{
     fs,
     io::{self, Write as _},
     path::Path,
 };
 
+const STANDARD_REVISION: &str = "standard";
+const UNREADABLE_REVISION: &str = "unreadable";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Refusal {
+    Unauthorized,
+    Forbidden,
+    InvalidSlug,
+    Missing,
+    TooLarge,
+    InvalidFormat,
+    InvalidDigest,
+    Stale,
+    /// The request names a data directory this bridge does not serve.
+    OtherDirectory,
+    Unavailable,
+    Busy,
+    /// A page's own load waited its whole time for a shared permit.
+    TimedOut,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Write<R> {
+    Keep { revision: String, record: R },
+    Reset { revision: String },
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BrokenReason {
+    TooLarge,
+    Version,
+    Malformed,
+    NotAFile,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Selection<R> {
+    Standard {
+        revision: String,
+    },
+    Kept {
+        revision: String,
+        record: R,
+    },
+    Broken {
+        revision: String,
+        reason: BrokenReason,
+    },
+}
+
 type InvalidRecord = (Refusal, BrokenReason);
 
-pub(crate) trait KeptRecord:
-    serde::de::DeserializeOwned + serde::Serialize + Send + Sync + 'static
-{
-    const KIND: Kind;
+pub(crate) trait KeptRecord: DeserializeOwned + Serialize + Send + Sync + 'static {
     const FILE: &'static str;
     const LIMIT: usize;
     fn validate(&self) -> Result<(), InvalidRecord>;
-    const REPORT_BROKEN: bool = false;
     fn decode(bytes: &[u8]) -> Result<Self, BrokenReason> {
-        serde_json::from_slice(bytes).map_err(|_| BrokenReason::Malformed)
-    }
-    fn schedule(&self) -> Option<&str> {
-        None
+        let value = version_one(bytes)?;
+        serde_json::from_value(value).map_err(|_| BrokenReason::Malformed)
     }
     fn verify_proposal(&self, _: &Path) -> Result<(), Refusal> {
         Ok(())
     }
 }
 
-impl KeptRecord for Record {
-    const KIND: Kind = Kind::Home;
-    const FILE: &'static str = "home.json";
-    const LIMIT: usize = MAX_SELECTION_BYTES;
+/// The App that opens when Studio starts. `title` names it where the App itself cannot be read.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StartRecord {
+    version: u8,
+    artifact_id: String,
+    title: String,
+}
+
+impl KeptRecord for StartRecord {
+    const FILE: &'static str = "start.json";
+    const LIMIT: usize = 4096;
     fn validate(&self) -> Result<(), InvalidRecord> {
-        validate(self).map_err(|error| (error, BrokenReason::Malformed))
-    }
-    fn schedule(&self) -> Option<&str> {
-        self.schedule_thread_id.as_deref()
+        let text = |value: &str| !value.trim().is_empty();
+        if self.version != 1 {
+            return Err((Refusal::InvalidFormat, BrokenReason::Version));
+        }
+        if !text(&self.artifact_id) || !text(&self.title) {
+            return Err((Refusal::InvalidFormat, BrokenReason::Malformed));
+        }
+        Ok(())
     }
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct KeysRecord {
     version: f64,
@@ -71,14 +128,8 @@ pub(crate) struct KeysRecord {
 }
 
 impl KeptRecord for KeysRecord {
-    const KIND: Kind = Kind::Keys;
     const FILE: &'static str = "keys.json";
     const LIMIT: usize = 32 * 1024;
-    const REPORT_BROKEN: bool = true;
-    fn decode(bytes: &[u8]) -> Result<Self, BrokenReason> {
-        let value = version_one(bytes)?;
-        serde_json::from_value(value).map_err(|_| BrokenReason::Malformed)
-    }
     fn validate(&self) -> Result<(), InvalidRecord> {
         if self.version != 1.0 {
             return Err((Refusal::InvalidFormat, BrokenReason::Version));
@@ -139,27 +190,6 @@ fn reply(status: StatusCode, value: impl serde::Serialize) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
-fn validate(record: &Record) -> Result<(), Refusal> {
-    if record.version != 1 {
-        return Err(Refusal::InvalidFormat);
-    }
-    if !slug(&record.slug) {
-        return Err(Refusal::InvalidSlug);
-    }
-    let profile = Profile::parse(record.source.as_bytes())?;
-    if record.digest != revision(record.source.as_bytes()) {
-        return Err(Refusal::InvalidDigest);
-    }
-    match (
-        profile.sources.contains(&Source::Schedule),
-        &record.schedule_thread_id,
-    ) {
-        (false, None) => Ok(()),
-        (true, Some(id)) if !id.is_empty() => Ok(()),
-        _ => Err(Refusal::InvalidThread),
-    }
-}
-
 fn standard<R>() -> Selection<R> {
     Selection::Standard {
         revision: STANDARD_REVISION.into(),
@@ -192,10 +222,7 @@ impl Observed {
             });
         match record {
             Ok(record) => Selection::Kept { revision, record },
-            Err(reason) => Selection::Broken {
-                revision,
-                reason: R::REPORT_BROKEN.then_some(reason),
-            },
+            Err(reason) => Selection::Broken { revision, reason },
         }
     }
 }
@@ -240,12 +267,12 @@ fn observe<R: KeptRecord>(data: &Path, dir: &Directory) -> Result<Observed, Refu
     }
 }
 
-pub(crate) async fn file<O: Owner, R: KeptRecord>(
+pub(crate) async fn keys_file<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
     RoutePath(id): RoutePath<String>,
 ) -> Response {
-    studio_files::proposal(&state, &headers, id, R::KIND)
+    studio_files::proposal(&state, &headers, id, Kind::Keys)
         .await
         .unwrap_or_else(refused)
 }
@@ -318,14 +345,15 @@ pub(crate) async fn post<O: Owner, R: KeptRecord>(
     let Ok(write) = serde_json::from_slice::<Write<R>>(&body) else {
         return refused(Refusal::InvalidFormat);
     };
-    let verification = match &write {
-        Write::Keep { record, .. } => verify(&state, record).await,
-        Write::Reset { .. } => Ok(()),
-    };
+    if let Write::Keep { record, .. } = &write
+        && let Err((reason, _)) = record.validate()
+    {
+        return refused(reason);
+    }
     let data = state.config.data_dir.clone();
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        commit(&data, write, verification)
+        commit(&data, write)
     })
     .await
     .unwrap_or(Err(Refusal::Unavailable))
@@ -339,39 +367,7 @@ pub(crate) async fn post<O: Owner, R: KeptRecord>(
     }
 }
 
-async fn verify<O: Owner, R: KeptRecord>(state: &AppState<O>, record: &R) -> Result<(), Refusal> {
-    record.validate().map_err(|(refusal, _)| refusal)?;
-    let Some(id) = record.schedule() else {
-        return Ok(());
-    };
-    let response = state
-        .owner
-        .call(
-            Command::ThreadGet(ThreadGetArgs {
-                thread_id: Some(id.to_owned()),
-                display: false,
-                include_execution: false,
-            }),
-            None,
-            None,
-        )
-        .await
-        .map_err(|_| Refusal::Unavailable)?;
-    if !response.ok
-        || response
-            .result
-            .is_none_or(|value| value["thread_id"] != *id)
-    {
-        return Err(Refusal::InvalidThread);
-    }
-    Ok(())
-}
-
-fn commit<R: KeptRecord>(
-    data: &Path,
-    write: Write<R>,
-    verification: Result<(), Refusal>,
-) -> Result<(bool, Selection<R>), Refusal> {
+fn commit<R: KeptRecord>(data: &Path, write: Write<R>) -> Result<(bool, Selection<R>), Refusal> {
     let studio = data.join("studio");
     fs::create_dir_all(&studio).map_err(|_| Refusal::Unavailable)?;
     let dir = Directory::studio(data).map_err(|_| Refusal::Unavailable)?;
@@ -381,7 +377,7 @@ fn commit<R: KeptRecord>(
         Err(fs::TryLockError::WouldBlock) => return Err(Refusal::Busy),
         Err(fs::TryLockError::Error(_)) => return Err(Refusal::Unavailable),
     }
-    let result = commit_locked::<R>(data, &dir, &studio, write, verification);
+    let result = commit_locked::<R>(data, &dir, &studio, write);
     let _ = lock.unlock();
     result
 }
@@ -391,14 +387,12 @@ fn commit_locked<R: KeptRecord>(
     dir: &Directory,
     studio: &Path,
     write: Write<R>,
-    verification: Result<(), Refusal>,
 ) -> Result<(bool, Selection<R>), Refusal> {
     let current = observe::<R>(data, dir)?;
     let (Write::Keep { revision: seen, .. } | Write::Reset { revision: seen }) = &write;
     if seen != &current.revision {
         return Ok((false, current.describe()));
     }
-    verification?;
     let path = studio.join(R::FILE);
     let updated = match write {
         Write::Reset { .. } => {

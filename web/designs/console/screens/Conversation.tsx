@@ -1,8 +1,8 @@
 import { givenAnswerFact } from "../../../data/src/typed-answer";
 import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { QuestionBody, useChoicePictures, useQuestionBody, type SampleHost } from "./question-body";
-import { ConversationKeysTrial, ConversationHomeTrial } from "./ConversationHomeTrial";
-import type { HomeOffer } from "../../../ui-core/src/home-choice";
+import { ShortcutTrial } from "./ShortcutTrial";
+import type { KeysOffer } from "../../../ui-core/src/kept-keys";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { LoadingRows } from "../system/components/LoadingRows";
 
@@ -885,8 +885,7 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   const canCopy = wholeMessage !== undefined && (hasCompleteRead || body?.text === undefined && wholeMessage === "inline");
   const needsFullRead = wholeMessage === "read" && !hasCompleteRead;
   const canOffer = canCopy && (node.kind === "assistant" || node.kind === "assistant_response");
-  const offerAction = binding && (model.homeTrial || model.shortcuts) && canOffer ? (offer: HomeOffer) =>
-    (offer.kind === "keys" ? model.shortcuts : model.homeTrial) && <TryHomeOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
+  const offerAction = binding && model.shortcuts && canOffer ? (offer: KeysOffer) => <TryKeysOffer model={model} binding={binding} rowKey={markRowKey} offer={offer} /> : undefined;
 
   return (
     <ConversationFileLinks model={model} node={node}><SavedMessageView answer={answer?.kind === "words" ? answer.words : undefined} t={t} threadId={threadId} nodeId={row.id} mark={mark} offerAction={offerAction} bot={row.speaker.kind === "shellboy"} who={header} at={at} text={renderedText} copyMessage={canCopy ? t("convo.copyMessage") : undefined} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")}>
@@ -906,25 +905,18 @@ function ProjectedMessage({ model, readOnly = false, reserveActionLane, markRowK
   );
 }
 
-function TryHomeOffer({ model, binding, rowKey, offer }: { model: AppModel; binding: ConversationBinding; rowKey: string; offer: HomeOffer }) {
-  const trial = model.homeTrial;
-  const keys = offer.kind === "keys" ? model.shortcuts : undefined;
-  const key = JSON.stringify([rowKey, offer.kind, offer.slug, offer.digest]);
+function TryKeysOffer({ model, binding, rowKey, offer }: { model: AppModel; binding: ConversationBinding; rowKey: string; offer: KeysOffer }) {
+  const key = JSON.stringify([rowKey, offer.slug, offer.digest]);
   const feedback = model.pendingOffer?.feedback.value;
   const state = feedback?.attempt.binding === binding && feedback.attempt.key === key ? feedback.state : undefined;
   const t = model.t.value;
-  const connected = model.connection.value === "connected";
-  const label = t(keys ? "shortcuts.try" : "home.try");
-  return <ActionRow><Button variant="ghost" aria-label={`${label}: ${offer.label}`} state={!connected ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
+  return <ActionRow><Button variant="ghost" aria-label={`${t("shortcuts.try")}: ${offer.label}`} state={model.connection.value !== "connected" ? { kind: "unavailable", by: CONNECTION_STATUS_ID }
     : state === "reading" ? running(t("common.loading")) : undefined} onClick={event => {
     const opener = event.currentTarget;
-    const restore = () => model.scheduler.frame(() => {
+    void model.shortcuts?.try(binding, key, offer, () => model.scheduler.frame(() => {
       if (opener.isConnected && model.binding.peek() === binding) opener.focus({ preventScroll: true });
-    });
-    if (keys) void keys.try(binding, key, offer, restore);
-    else void trial?.try(binding, key, offer, restore);
-  }}>{label}</Button>{state && state !== "reading" ? <Notice tone="bad">{t(
-    keys ? "shortcuts.readFailed" : state === "invalid_digest" ? "home.offerChanged" : state === "missing" ? "home.offerMissing" : "home.offerUnavailable")}</Notice> : null}</ActionRow>;
+    }));
+  }}>{t("shortcuts.try")}</Button>{state && state !== "reading" ? <Notice tone="bad">{t("shortcuts.readFailed")}</Notice> : null}</ActionRow>;
 }
 
 type AttachmentRemoval = { id: string; name: string; image: boolean; managed: boolean; thread: string; instance: string; opener: HTMLElement };
@@ -2097,7 +2089,6 @@ function ConversationContent({ sidebarAvailable, model, surface, ownerLabel, hos
   revealHistory?: { current: ((node: HTMLElement) => void) | undefined };
   openThreadPanel: ReturnType<typeof useThreadSettingsDestination>["openThreadPanel"]; openWorkPanel(): void;
 }) {
-  const fromPane = useContext(FromPane);
   const t = model.t.value;
   const binding = surface.kind === "admitted" ? surface.binding : undefined;
   const handle = binding?.handle;
@@ -2135,8 +2126,6 @@ function ConversationContent({ sidebarAvailable, model, surface, ownerLabel, hos
     return hasComposer && frame ? followVisibleViewport(frame) : undefined;
   }, [hasComposer]);
   const diagnostic = win?.diagnostic.value;
-  const trial = model.homeTrial?.shown.value;
-  const showTrial = trial?.binding === binding ? trial : undefined;
   const keysTrial = model.shortcuts?.trial.value?.record.thread_id === binding?.threadId && !!binding && model.binding.value === binding;
   const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
@@ -2146,8 +2135,8 @@ function ConversationContent({ sidebarAvailable, model, surface, ownerLabel, hos
       activate={group && (() => model.conversationTabAct({ kind: "focus", pane: group.selected.key }))} tabStrip={tabs && <ConversationTabStrip model={model} tabs={tabs} draggedTab={draggedTab} currentStrip={several ? group?.selected.key === model.arrangement.value?.current : undefined} panel={panelId} identify={identify} focus={focusConversationTab} />}
       tabPanel={tabs && { id: panelId, label: identify(tabs.selected) }} admitted={!!handle} openError={openError ? refusalWords(t, "read", openError) : undefined} retryOpen={surface.kind === "refused" ? surface.retry : undefined} deleted={surface.kind === "deleted"} pending={surface.kind === "pending"} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: !!showTrial || keysTrial}} : undefined}
-      historyFallback={historyFallback} trial={keysTrial ? <ConversationKeysTrial model={model} sidebarAvailable={sidebarAvailable} /> : showTrial && <ConversationHomeTrial model={model} trial={showTrial} fromPane={fromPane} openSheet={() => { if (panelView.kind === "sheet-closed") panelView.open(); }} />}
+      history={binding && !historyFallback ? {kind:"window", window:{model, binding, win, t, openThreadSettings:openSettings, reveal:revealHistory, covered: keysTrial}} : undefined}
+      historyFallback={historyFallback} trial={keysTrial ? <ShortcutTrial model={model} sidebarAvailable={sidebarAvailable} /> : undefined}
       status={<ConversationStatus key="permanent-conversation-status" model={model} openWork={openWorkPanel} />}
       held={handle && <ConversationHeld model={model} openWork={openWorkPanel} />}
       composer={handle && <ConversationComposer model={model} binding={binding} composerId={`${panelId}-composer`} allowImages allowStop

@@ -80,6 +80,10 @@ export function firstSidebarThread(data: Pick<ShellboyData, "listMembership" | "
   return first(bands.archive) ?? null;
 }
 
+/** The pages that decide the first Thread could not be read: it stays unknown until the person's Retry. */
+export const firstSidebarThreadFailed = (data: Pick<ShellboyData, "listMembership" | "archiveMembership">) =>
+  !!data.listMembership.value.error || !!data.archiveMembership.value.error;
+
 /** A Thread's row and its ancestors, as far as `rowOf` knows them, nearest first. */
 export function threadAncestry<R extends Pick<ThreadSummary, "thread_id" | "parent_thread_id">>(id: string | undefined, rowOf: (id: string) => R | undefined): readonly R[] {
   const chain: R[] = [];

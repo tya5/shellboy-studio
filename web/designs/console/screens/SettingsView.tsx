@@ -1,5 +1,5 @@
 import { ShortcutsSettings } from "./ShortcutsSettings";
-import { HomeSettings } from "./HomeSelection";
+import { StartSettings } from "./StartSettings";
 import { Fragment } from "preact";
 import { subviewScrollport } from '../system/owned-scrollport';
 import { Instructions } from "./Instructions";
@@ -30,7 +30,7 @@ import { admissionControl, connectionSettings, ConnectionDetail, ConnectionActio
 import { settingSearch, type SettingSearch } from "./setting-search";
 import { bridgeOpen, ownerInfo, ownerLacks } from "../../../ui-core/src/owner-connection";
 
-const ICONS: Record<SettingsSection, IconRole> = { home: "nav.home", general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core", shortcuts: "settings.shortcuts" };
+const ICONS: Record<SettingsSection, IconRole> = { general: "settings.general", connections: "settings.connections", appearance: "settings.appearance", storage: "settings.storage", index: "settings.index", instructions: "settings.agent", docs: "settings.agent", studio: "settings.studio", core: "settings.core", shortcuts: "settings.shortcuts" };
 
 export function SettingsView({ context, sidebarAvailable }: { context: DesignContext; sidebarAvailable: boolean }) {
   return <SettingsScreen context={context} sidebarAvailable={sidebarAvailable} canEdit={context.model.data.capabilities.value.includes(CAPABILITY_CONFIG)} />;
@@ -166,7 +166,6 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
 
     switch (section) {
       case "shortcuts": return <ShortcutsSettings model={model} sidebarAvailable={sidebarAvailable} />;
-      case "home": return <HomeSettings model={model} />;
       case "core": return <CoreSettings model={model} />;
       case "general": {
         const defaultConnection = valueAt(facts?.file.values, ["default_connection"]);
@@ -195,6 +194,7 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
           <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.models.defaults"), state: configState, retry: { run: () => config.retry() }, rows: [
             ...modelRows("default_connection", "default_model", "set.models.defaultConn", "set.models.modelNote"), effort, coreLanguage,
           ] }} />
+          <StartSettings model={model} />
           <SettingsLocations model={model} config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} />
         </>;
       }
@@ -373,13 +373,13 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
     }
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
-  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" || s === "home" ? t("set.group.start") : s === "index" || s === "instructions" || s === "docs" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
+  const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "index" || s === "instructions" || s === "docs" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView view="settings" title={t("set.title")} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
-  }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.filter(s => s !== "home" || model.homeSelection).map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: s === "home" ? undefined : t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return s === "home" ? [translate("set.section.home")] : [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
-    {section !== "core" && section !== "connections" && section !== "instructions" && section !== "shortcuts" ? <PageHeader title={t(`set.section.${section}`)} description={section === "home" ? undefined : t(`set.sub.${section}`)}
+  }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
+    {section !== "core" && section !== "connections" && section !== "instructions" && section !== "shortcuts" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)}
       actions={section === "studio" ? <External href={userGuide(model.lang.value)}>{t("userGuide.title")}</External> : undefined} /> : null}
     {bodies.get(section)}
   </SubView>;

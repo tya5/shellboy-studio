@@ -1,7 +1,8 @@
 import type { Token } from "markdown-it";
-import { HOME_DIGEST, HOME_SLUG, type HomeOffer } from "../../../../../ui-core/src/home-choice";
+import type { KeysOffer } from "../../../../../ui-core/src/kept-keys";
+import { CONTENT_DIGEST, PROPOSAL_SLUG } from "../../../../../ui-core/src/studio-choice";
 
-export function homeOffer(text: string, tokens: readonly Token[]): HomeOffer | undefined {
+export function keysOffer(text: string, tokens: readonly Token[]): KeysOffer | undefined {
   const [open, inline, close] = tokens.slice(-3);
   if (open?.type !== "paragraph_open" || open.level !== 0 || inline?.type !== "inline" || close?.type !== "paragraph_close") return;
   if (!open.map || text.split(/\r\n?|\n/).slice(open.map[1]).some(line => !/^[\t ]*$/.test(line))) return;
@@ -12,9 +13,9 @@ export function homeOffer(text: string, tokens: readonly Token[]): HomeOffer | u
   const href = link.attrGet("href");
   // Tokens prove the structure; the original destination must not have been normalized.
   if (typeof href !== "string" || !inline.content.startsWith("[") || !inline.content.endsWith(`](${href})`)) return;
-  const match = /^shellboy-(home|keys):([^?]+)\?rev=(.+)$/.exec(href);
-  if (!match || !HOME_SLUG.test(match[2]!) || !HOME_DIGEST.test(match[3]!)) return;
+  const match = /^shellboy-keys:([^?]+)\?rev=(.+)$/.exec(href);
+  if (!match || !PROPOSAL_SLUG.test(match[1]!) || !CONTENT_DIGEST.test(match[2]!)) return;
   const label = body.content;
   if (!label || label.trim() !== label || [...label].length > 64 || /[<>\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029]/u.test(label)) return;
-  return { slug: match[2]!, digest: match[3]!, label, ...(match[1] === "keys" ? { kind: "keys" } : {}) };
+  return { slug: match[1]!, digest: match[2]!, label };
 }

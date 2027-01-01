@@ -42,7 +42,7 @@ export function listenForShortcuts(model: AppModel, targets: () => CommandTarget
     }
     const actions = targets();
     if (!shortcutAvailable(first.command, { sidebar: !!actions.toggleNav, apps: !model.apps.list.peek().unavailable,
-      nextQuestion: !!nextHumanQuestion(model.pending.confirmed?.peek(), model.pending.items.peek()), home: model.homeSelection?.choice.peek()?.kind === "kept" })) return;
+      nextQuestion: !!nextHumanQuestion(model.pending.confirmed?.peek(), model.pending.items.peek()) })) return;
     if ((commands[first.command].scope !== "conversation" || conversation) && invokeCommand(first.command, actions)) e.preventDefault();
   };
   const events = { keydown: onKey, blur, focusin: clear, focusout: blur, pointerdown: clear, compositionstart: start, compositionend: blur };

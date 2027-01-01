@@ -29,7 +29,6 @@ type Panel = "decisions" | "work" | "outputs" | "thread";
 type Action = () => boolean | void;
 export type CommandTargets = {
   showView?(view: Destination): boolean | void;
-  showHome?: Action;
   selectPanel?(tab: Panel): boolean | void;
   toggleNav?: Action; togglePanel?: Action; openNext?: Action; createThread?: Action; searchThreads?: Action;
   newest?: Action; focusComposer?: Action; focusHistory?: Action;
@@ -52,7 +51,6 @@ export const commands = {
   "view.settings": view("settings", "view.settings", 5),
   "view.branches": view("branches", "view.branches", 6),
   "view.apps": view("apps", "view.apps", 8),
-  "view.home": action("commands.home", "studio", "showHome"),
   "nav.toggle": action("commands.nav", "studio", "toggleNav", { kind: "primary", key: "B" }),
   "panel.toggle": action("commands.panel", "conversation", "togglePanel", { kind: "number-row", digit: 9 }),
   "panel.decisions": panel("decisions"), "panel.work": panel("work"), "panel.outputs": panel("outputs"), "panel.thread": panel("thread"),

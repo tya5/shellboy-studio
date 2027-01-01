@@ -1,12 +1,9 @@
 import type { ConversationBinding } from "./conversation-binding";
 import type { PendingOffer } from "./pending-offer";
-import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import type { HomeOffer } from "./home-choice";
-import type { HomeTrialEntry } from "./home-trial";
-import type { KeysChoice, KeysClient, KeysRecord, KeysRow, KeysWrite } from "./kept-keys";
+import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
+import type { KeysChoice, KeysClient, KeysOffer, KeysRecord, KeysRow } from "./kept-keys";
 
-export type KeysTrial = { kind: "keys"; record: KeysRecord; rows: KeysRow[]; restore(): void; id: symbol };
-export type TrialSlot = Signal<HomeTrialEntry | KeysTrial | undefined>;
+export type KeysTrial = { record: KeysRecord; rows: KeysRow[]; restore(): void; id: symbol };
 const defaults: KeysRow[] = [];
 const sameRecord = (a: KeysRecord, b: KeysRecord) => a.slug === b.slug && a.digest === b.digest
   && a.source === b.source && a.label === b.label && a.thread_id === b.thread_id;
@@ -25,7 +22,7 @@ export class ShortcutSelection {
   readonly feedback = computed(() => this.directoryState.value.feedback.value);
   readonly trialFeedback = computed(() => this.feedback.value?.owner === this.trial.value?.id ? this.feedback.value?.state : undefined);
   readonly off = signal(false);
-  readonly trial = computed(() => { const entry = this.slot.value; return entry?.kind === "keys" ? entry : undefined; });
+  readonly trial = signal<KeysTrial>();
   readonly active = computed(() => {
     if (this.trial.value) return this.trial.value.rows;
     if (this.off.value) return defaults;
@@ -36,7 +33,7 @@ export class ShortcutSelection {
   private resetOrder = 0;
   readonly resetPressed = signal(0);
 
-  constructor(private readonly client: KeysClient, readonly slot: TrialSlot,
+  constructor(private readonly client: KeysClient,
     readonly directory: ReadonlySignal<string | undefined>, private readonly connected: () => boolean, private readonly pending: PendingOffer,
     private readonly ownerKey: ReadonlySignal<string | undefined>) {}
 
@@ -60,31 +57,31 @@ export class ShortcutSelection {
     });
   }
 
-  try(binding: ConversationBinding, key: string, offer: HomeOffer, restore: () => void) {
+  try(binding: ConversationBinding, key: string, offer: KeysOffer, restore: () => void) {
     return this.pending.try<Extract<Awaited<ReturnType<KeysClient["proposal"]>>, { kind: "proposal" }>>(binding, key, restore, async signal => {
       const answer = await this.client.proposal(offer.slug, offer.digest, signal);
       return answer.kind === "proposal" ? { value: answer } : { reason: answer.kind === "refused" ? answer.reason : "invalid_format" };
     }, (attempt, answer) => {
-      this.slot.value = { kind: "keys", id: Symbol(), record: { ...answer.record, label: offer.label, thread_id: attempt.binding.threadId }, rows: answer.rows, restore };
+      this.trial.value = { id: Symbol(), record: { ...answer.record, label: offer.label, thread_id: attempt.binding.threadId }, rows: answer.rows, restore };
     });
   }
 
-  directoryChanged() { if (this.trial.peek()) this.slot.value = undefined; }
+  directoryChanged() { if (this.trial.peek()) this.trial.value = undefined; }
   close() { this.disposed = true; }
-  back() { this.pending.cancel(); const trial = this.trial.peek(); if (trial) { this.slot.value = undefined; trial.restore(); } }
+  back() { this.pending.cancel(); const trial = this.trial.peek(); if (trial) { this.trial.value = undefined; trial.restore(); } }
   async keep() { const trial = this.trial.peek(); if (trial) await this.write("keep", trial); }
   async reset() {
     this.pending.cancel();
-    batch(() => { this.resetPressed.value = ++this.resetOrder; this.off.value = true; this.slot.value = undefined; });
+    batch(() => { this.resetPressed.value = ++this.resetOrder; this.off.value = true; this.trial.value = undefined; });
     await this.write("reset");
   }
 
   private current(held: DirectorySelection) { return !this.disposed && this.directoryState.peek() === held; }
   private promote(id: symbol, reset: number) {
     if (reset === this.resetOrder) this.off.value = false;
-    if (this.trial.peek()?.id === id) this.slot.value = undefined;
+    if (this.trial.peek()?.id === id) this.trial.value = undefined;
   }
-  private async write(kind: KeysWrite["kind"], trial?: KeysTrial) {
+  private async write(kind: "keep" | "reset", trial?: KeysTrial) {
     const held = this.directoryState.peek(), directory = this.directory.peek();
     const revision = held.saved.peek()?.revision;
     const owner = trial?.id ?? "reset";
