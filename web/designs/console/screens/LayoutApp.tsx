@@ -87,6 +87,7 @@ export function EmbeddedAppHost({ context, launch, slot, sample }: { context: De
     yield {
       frame: target, params: relayed.params,
       screen: () => model.appScreen(narrow),
+      openQuestion: id => model.openInboxQuestion(id),
       current: () => !cancel.cancelled && frame.current === target && relayed.owner === peekOwnerScope(model.data),
       call: async (op, args) => {
         const out = await model.data.operations.callLayoutApp(thread, relayed.name, relayed.session, op, args, {

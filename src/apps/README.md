@@ -75,6 +75,7 @@ try again. When its launch has ended, for example because Core or Studio restart
 | `shellboy.threads.list({query, limit, cursor, archived})` | `{items, limit, filters, next_cursor?}`; each item has `thread_id`, `title`, `cwd`, `state`, `activity`, `updated_at` and `excerpt`; `parent_thread_id` and `archived_at` may be omitted |
 | `shellboy.screen.onChange(fn)` | Calls `fn(screen)` with the present screen and later changes. Returns an unsubscribe function. Only Apps placed in layout slots can follow a local Conversation; an App on its own page returns `none`. An exception thrown by a listener is an uncaught page error. |
 | `shellboy.thread.onChange(fn, {thread})` | Calls `fn()` when that Thread may have changed; re-read then. Returns a function that stops it. `{list: true}` also watches the Thread list |
+| `shellboy.inbox.open(messageId)` | Shows the person their Inbox on that question; **Back** returns to the app. Works only while your page is shown in Studio and has the focus, so call it from a press on the page; otherwise it rejects with code `not_in_use`. It returns nothing about the question and answers nothing. An ID that is no longer waiting shows what the Inbox shows for it |
 | `shellboy.call(serviceName, path, body?)` | Resolves `serviceName` only among services owned by this app's Thread through Core (there is no cross-Thread service target), then makes one `POST path` with `body` as JSON and the service token. Returns `{status, body}`, where `body` is parsed JSON for a JSON answer, else text. Rejects with `no_backend` (unknown service), `backend_down`, `backend_refused`, `backend_timeout` (25 s), `backend_failed`, `too_large` (over 8 MiB either way) or `invalid_path`. Other HTTP statuses are the service's answer and arrive as results. No retry: the page decides |
 
 These thread calls return the owner's fields directly: use `thread_id`, `title`,
@@ -310,6 +311,79 @@ shellboy.data.onChange(draw);
 draw();
 refresh.onclick = () => shellboy.call("tracker", "/refresh", {}).catch((e) => show(e.code === "backend_down" ? "The tracker service is stopped" : e.code === "no_backend" ? "No tracker service is configured" : e.message));
 ```
+
+**A screen for the day: waiting questions, today's schedules and usage.** Studio has no feed of these facts for an app. A service of your Thread reads them from Core with ordinary commands and writes `data/today.json`; the page draws the file, and a press on a question opens it in the Inbox. `schedule list` answers for one Thread, so name the Threads whose schedules the person wants to see. Put both files in one folder and register it and the service as in the tracker example, with `--name today`.
+
+```python
+# ./today/service.py
+import json, os, subprocess, time
+from datetime import datetime, timedelta
+THREADS = [os.environ["SHELLBOY_THREAD_ID"]]   # whose schedules to show
+def shellboy(*args):
+    done = subprocess.run(["shellboy", *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if done.returncode: raise RuntimeError(done.stdout or done.stderr)
+    return json.loads(done.stdout)["result"]
+def questions(now, start):
+    page = shellboy("message", "list", "--awaiting", "--to", "human")
+    return {"items": [{"id": q["message_id"], "title": q["excerpt"]} for q in page["items"]], "more": bool(page.get("next_cursor"))}
+def schedules(now, start):
+    rows = [s for t in THREADS for s in shellboy("schedule", "list", "--thread", t)["items"] if s["enabled"] and s["next_at"]]
+    rows = [(datetime.fromisoformat(s["next_at"]), s["description"] or s["command"]) for s in rows]
+    return [{"at": at.isoformat(), "title": title} for at, title in sorted(rows) if at < start + timedelta(days=1)]
+def tokens(now, start):
+    page = shellboy("usage", "get", "--group-by", "day", "--since", start.isoformat())
+    totals = [day["total"]["total_tokens"] for day in page["items"]]
+    if page["more"] or not page["scope_complete"] or any(t["known_sum"] is None or t["unknown_count"] for t in totals): return None
+    return sum(t["known_sum"] for t in totals)
+def known(read, *args):
+    try: return read(*args)
+    except Exception as e: print(read.__name__, "failed:", e, flush=True)   # None: this fact is unknown, the others stand
+os.makedirs("data", exist_ok=True)
+while True:
+    now = datetime.now().astimezone()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    facts = {"read_at": now.isoformat(), **{read.__name__: known(read, now, start) for read in (questions, schedules, tokens)}}
+    with open("data/.next", "w", encoding="utf-8") as f: json.dump(facts, f)
+    os.replace("data/.next", "data/today.json")
+    time.sleep(60)
+```
+
+```html
+<!-- ./today/index.html -->
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/_shellboy/ui.css">
+<body class="sb-page">
+<h2>Questions for you</h2><div id="questions"></div>
+<h2>Still to run today</h2><div id="schedules"></div>
+<h2>Tokens today</h2><div id="tokens"></div>
+<p id="read"></p><p id="problem" role="alert"></p>
+<script type="module">
+  const time = (at) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const line = (text) => Object.assign(document.createElement("p"), { textContent: text });
+  const list = (rows, none) => rows === null ? [line("Unknown")] : rows.length ? rows : [line(none)];
+  function question({ id, title }) {
+    const button = Object.assign(document.createElement("button"), { className: "sb-btn", textContent: title });
+    button.onclick = () => shellboy.inbox.open(id).catch((e) => { problem.textContent = e.message; });
+    const row = line("");
+    row.append(button);
+    return row;
+  }
+  async function draw() {
+    const { exists, text } = await shellboy.data.read("today.json");
+    const facts = exists ? JSON.parse(text) : { questions: null, schedules: null, tokens: null };
+    questions.replaceChildren(...list(facts.questions && facts.questions.items.map(question), "None"), ...(facts.questions?.more ? [line("More in the Inbox")] : []));
+    schedules.replaceChildren(...list(facts.schedules && facts.schedules.map((s) => line(`${time(s.at)} ${s.title}`)), "None"));
+    tokens.textContent = facts.tokens === null ? "Unknown" : facts.tokens.toLocaleString();
+    read.textContent = facts.read_at ? `Read at ${new Date(facts.read_at).toLocaleString()}` : "Not read yet";
+  }
+  await shellboy.ready;
+  shellboy.data.onChange(draw);
+  draw();
+</script>
+```
+
+Show a fact you could not read as unknown, never as zero or "none", and keep the time of the last reading on the page: when the service or Core stops, that time is what tells the person how old the rest is. Token totals count what providers reported; an unreported amount makes the day's total unknown.
+
+To have this screen open when Studio starts, the person opens the app and chooses **Open at startup** in its tab menu. That is their choice: tell them where it is, and never set it for them or edit Studio's files to do so.
 
 **Charts.** Draw inline SVG from `data/` files; no library is needed for bars and lines.
 

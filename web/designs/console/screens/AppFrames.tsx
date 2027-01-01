@@ -35,7 +35,7 @@ export function AppFrames({ context }: { context: DesignContext }) {
   const rects = places.rects.value;
   const builtin = context.prefs.value.theme;
   const fallback = useMemo(() => ({theme: builtin}), [builtin]);
-  const frames = useAppFrameRelay(model, context.customThemes?.frameTheme?.value ?? fallback);
+  const frames = useAppFrameRelay(model, context.customThemes?.frameTheme?.value ?? fallback, tab => places.rects.peek().has(tab.id));
   const guards = [useRef<HTMLSpanElement>(null), useRef<HTMLSpanElement>(null)];
   const from = useRef<number>();
   const leaving = (tabIndex: number) => { for (const guard of guards) guard.current!.tabIndex = tabIndex; };

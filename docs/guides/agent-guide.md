@@ -61,6 +61,13 @@ the App's tab to the right or lower edge, or choose **Open to the right** or
 it there for them. When the person asks for the screen beside the conversation,
 give the link and tell them this.
 
+For a screen of the day (the questions waiting for the person, today's schedules,
+today's usage), follow the recipe "A screen for the day" in the app guide: the App's
+own service reads those facts with `shellboy` commands, and a press on a question
+opens it in the Inbox with `shellboy.inbox.open`. To have any App open when Studio
+starts, the person chooses **Open at startup** in the App's tab menu. Tell them
+where it is; never set it yourself.
+
 A saved layout is something else: it places an App in a slot of a fixed height,
 `compact` 112px or `regular` 168px, and themes cannot change it. Write a layout
 only if a strip of that height is what they want, and do not call that strip a
