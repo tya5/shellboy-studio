@@ -16,6 +16,7 @@ let db: FakeOwnerDb;
 /** Answers for one App command before the plain ones; undefined leaves it to them. */
 let refuse: ((command: string) => { ok: false; code: string } | undefined) | undefined;
 let params: unknown[];
+let mode: object;
 let choices: { directory: string | null; reply: Reply }[];
 let arrived: (() => void) | undefined;
 const undo: (() => void)[] = [];
@@ -57,6 +58,7 @@ beforeEach(() => {
   db.details.t = details("t", { title: "Release 2.4" });
   refuse = undefined;
   params = [];
+  mode = { authentication_required: true };
   const plain = db.answer.bind(db);
   db.answer = call => refuse?.(call.command) ?? (call.command === "apps.launch.spec" ? { ok: true, result: { name: "today", title: "Today, renamed", params } }
     : call.command === "apps.open" ? { ok: true, result: { name: "today", title: "Today, renamed", params: {}, labels: [], url: "about:blank#app", session: "s1" } } : plain(call));
@@ -65,7 +67,7 @@ beforeEach(() => {
   vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
   choices = [];
   vi.stubGlobal("fetch", (path: string) => {
-    if (path === "/auth-mode") return Promise.resolve(Response.json({ authentication_required: true }));
+    if (path === "/auth-mode") return Promise.resolve(Response.json(mode));
     const url = new URL(path, "http://studio.test");
     if (url.pathname !== "/start-selection") return Promise.resolve(new Response(null, { status: 404 }));
     return new Promise<Response>(reply => {
@@ -89,9 +91,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The page is as narrow as a phone. */
+const phone = () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({ matches: true, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  document.body.appendChild(document.createElement("style")).textContent = ".shell{--thread-sidebar-mode:drawer}";
+};
 const answer = async (choice: unknown, directory = "/data/a") => (await choiceRequest(directory)).reply(Response.json(choice));
 const tabs = () => [...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent?.trim());
 const selected = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim();
+const title = () => document.querySelector("header.top h1")?.textContent?.trim();
 const frame = () => document.querySelector(".app-frames iframe:not(.off)");
 const opened = (command: string) => transport.sent.filter(sent => sent.t === "call" && sent.command === command).length;
 const back = async (predicate: () => boolean) => { history.back(); await shown(predicate); };
@@ -114,9 +122,37 @@ it("opens the chosen App once, with the conversation as the tab beside it and th
   expect(opened("apps.open")).toBe(1);
 });
 
+it.each([["a desktop", false], ["a phone", true]])("goes back to the page of no Thread on %s, and forward to the App", async (_, narrow) => {
+  if (narrow) phone();
+  db.threads = {};
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  await shown(() => !!frame());
+  if (!narrow) expect(tabs()).toEqual(["Today, renamed"]);
+  document.querySelector<HTMLElement>("[data-page-back]")?.focus();
+  await back(() => !frame() && says("New thread"));
+  expect(location.hash).toBe("#/conversation");
+  expect(document.activeElement).toBe(document.body);
+  expect(tabs()).toEqual([]);
+  history.forward();
+  await shown(() => !!frame());
+  expect(opened("apps.open")).toBe(1);
+});
+
+it.each([["a gateway", false], ["OIDC", true]])("offers no choice on a page that a Team front serves with %s", async (_, team_oidc) => {
+  mode = { authentication_required: true, team: true, team_oidc };
+  await openPage();
+  hello("/data/a", connected("a"));
+  await shown(() => title() === "Release 2.4");
+  location.hash = "#/settings/general";
+  await shown(() => says("Locations"));
+  expect(says("Startup")).toBe(false);
+  expect(choices).toEqual([]);
+});
+
 it("opens the chosen App on a phone without moving the focus, and Back still gives it to the conversation's title", async () => {
-  vi.stubGlobal("matchMedia", (media: string) => ({ matches: true, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
-  document.body.appendChild(document.createElement("style")).textContent = ".shell{--thread-sidebar-mode:drawer}";
+  phone();
   await openPage();
   hello("/data/a", connected("a"));
   await answer(kept("today", "Today"));
@@ -177,7 +213,8 @@ it("leaves the person where they went before the App could open", async () => {
   // Coming back to the same address is a navigation too.
   await back(() => document.querySelector('nav a[aria-current="page"]')?.textContent?.includes("Conversation") === true);
   transport.push({ t: "owner", event: "connected", owner: connected("a") });
-  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+  // The answer was held before Core came: with the Thread of the connected Core on screen, the App had its chance.
+  await shown(() => title() === "Release 2.4");
   expect(opened("apps.launch.spec")).toBe(0);
 });
 
@@ -198,9 +235,13 @@ it("opens nothing from a choice of the directory before, nor of the one that too
   hello("/data/a", { state: "unreachable" });
   const first = await choiceRequest("/data/a");
   reconnect("/data/b", connected("b"));
-  await answer(kept("today", "Today"), "/data/b");
+  await answer(kept("tomorrow", "Tomorrow"), "/data/b");
   first.reply(Response.json(kept("today", "Today")));
-  await shown(() => !!document.querySelector("[data-conversation-composer]"));
+  await shown(() => title() === "Release 2.4");
+  expect(opened("apps.launch.spec")).toBe(0);
+  // Its Settings name the choice of the directory in use, so that one's answer had arrived.
+  location.hash = "#/settings/general";
+  await shown(() => says("Tomorrow"));
   expect(opened("apps.launch.spec")).toBe(0);
 });
 

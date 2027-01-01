@@ -276,6 +276,8 @@ export function revealArrangementAddress(state: Arrangement | undefined, route: 
     return { state: reduceArrangement(state, undefined, { kind: arrangementIds(state).includes(id) ? "reveal" : "place", id }), route };
   }
   if (!state || route.view !== "conversation") return { state, route };
+  // With no Thread among the tabs, the page of no Thread is a place of its own: the tabs wait.
+  if (route.empty && !arrangementThreads(state).length) return { state, route };
   if (!route.threadId) return { state, route: documentRoute(currentPane(state).selected) };
   const beside = !isThreadDocument(currentPane(state).selected) && !arrangementIds(state).includes(route.threadId);
   return { state: reduceArrangement(state, undefined, { kind: beside ? "place" : "reveal", id: route.threadId }), route };

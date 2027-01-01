@@ -128,20 +128,22 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/layout-files/{id}", get(crate::layout_files::file::<O>))
         .route(
             "/start-selection",
-            get(choice::get::<O, choice::StartRecord>).post(
-                move |State(state): State<AppState<O>>, request| {
-                    choice::post::<O, choice::StartRecord>(state, team, request)
-                },
-            ),
+            get(move |State(state): State<AppState<O>>, headers, uri| {
+                choice::get::<O, choice::StartRecord>(state, team, headers, uri)
+            })
+            .post(move |State(state): State<AppState<O>>, request| {
+                choice::post::<O, choice::StartRecord>(state, team, request)
+            }),
         )
         .route("/keys-files/{id}", get(choice::keys_file::<O>))
         .route(
             "/keys-selection",
-            get(choice::get::<O, choice::KeysRecord>).post(
-                move |State(state): State<AppState<O>>, request| {
-                    choice::post::<O, choice::KeysRecord>(state, team, request)
-                },
-            ),
+            get(move |State(state): State<AppState<O>>, headers, uri| {
+                choice::get::<O, choice::KeysRecord>(state, team, headers, uri)
+            })
+            .post(move |State(state): State<AppState<O>>, request| {
+                choice::post::<O, choice::KeysRecord>(state, team, request)
+            }),
         )
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))

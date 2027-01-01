@@ -20,10 +20,10 @@ export function closeConversationTab(model: AppModel, id: string, focus: (id: st
   focus(arrangement ? currentPane(arrangement).selected : model.selectedId.peek() ?? "");
 }
 
-/** On the phone, a focus that went with what was left, or that its menu gave back, goes to the shown header: its title, or Back on an App's page. */
+/** On the phone, a focus that went with what was left, or that its menu gave back, goes to the shown header: its title, or Back on an App's page. The page of no Thread has no title to take it. */
 export function focusHeader(): void {
   const held = document.activeElement as HTMLElement | null;
-  void returnFocusAfterCommit(() => document.querySelector<HTMLElement>("header.top h1, header.top [data-page-back]"), visibleFocusTarget(held) ? document.querySelector("header.top [aria-haspopup=menu]") : held);
+  void returnFocusAfterCommit(() => [...document.querySelectorAll<HTMLElement>("header.top h1, header.top [data-page-back]")].find(target => target.textContent?.trim()) ?? null, visibleFocusTarget(held) ? document.querySelector("header.top [aria-haspopup=menu]") : held);
 }
 
 /** The list of open documents in a phone header's menu. `mode`: whether a chosen document takes the shown page's place. */

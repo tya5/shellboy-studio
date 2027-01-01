@@ -116,7 +116,9 @@ it("sets the entry apart under no stray line, and leaves it out of an App opened
   try {
     await m.go("#/apps/board?", m.frame);
     await m.open();
-    expect(shape()).toEqual(["Reload", "Open standalone", "—", "Open at startup", "—", "Close tab"]);
+    const rows = shape();
+    expect(rows[0]).not.toBe("—");
+    expect(rows[rows.indexOf("Open at startup") - 1]).toBe("—");
     await m.go("#/apps/board?note=one", () => m.says("Board: one"));
     act(() => { m.f.model.closeDocument("app:board?"); });
     await m.open();

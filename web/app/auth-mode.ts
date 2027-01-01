@@ -2,8 +2,10 @@ import type { Lang } from '../ui-core/src/i18n';
 import './auth-mode.css';
 import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
 
-const confirmed = signal(false);
+const confirmed = signal(false), front = signal(false);
 export const teamOidc: ReadonlySignal<boolean> = confirmed;
+/** A Team front serves this page, by either of its sign-ins: Studio's own choices are not a Team's. */
+export const team: ReadonlySignal<boolean> = front;
 let generation = 0;
 let stopWarningLanguage: (() => void) | undefined;
 function decodeMode(value: unknown): 'oidc' | 'authenticated' | 'no-auth' | 'unknown' {
@@ -16,13 +18,18 @@ function decodeMode(value: unknown): 'oidc' | 'authenticated' | 'no-auth' | 'unk
 /** The endpoint reports authentication mode, never credentials or owner data. */
 export async function showAuthMode(language: ReadonlySignal<Lang>): Promise<void> {
   const current = ++generation;
-  let mode: ReturnType<typeof decodeMode> = 'unknown';
+  let mode: ReturnType<typeof decodeMode> = 'unknown', served = false;
   try {
     const response = await fetch('/auth-mode', { credentials: 'same-origin', cache: 'no-store' });
-    if (response.ok) mode = decodeMode(await response.json());
+    if (response.ok) {
+      const value: unknown = await response.json();
+      mode = decodeMode(value);
+      served = (value as { team?: unknown } | null)?.team === true;
+    }
   } catch { /* Unavailable mode confirms neither OIDC nor no-auth. */ }
   if (current !== generation) return;
   confirmed.value = mode === 'oidc';
+  front.value = served;
   if (mode === 'unknown') return;
   if (mode === 'oidc' || mode === 'authenticated') {
     stopWarningLanguage?.();
