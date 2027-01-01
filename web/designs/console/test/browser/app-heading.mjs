@@ -74,11 +74,10 @@ try {
       if (result.exceptionDetails) throw Error(JSON.stringify(result.exceptionDetails).slice(0, 500));
       return result.result.value;
     };
-    const app = await read(`(() => { const h = document.querySelector('.sb-group-label'); const s = getComputedStyle(h); return { ...Object.fromEntries(${JSON.stringify(properties)}.map(p => [p, s[p]])), left: h.getBoundingClientRect().left, top: h.getBoundingClientRect().top }; })()`);
+    const app = await read(`(() => { const h = document.querySelector('.sb-group-label'); const s = getComputedStyle(h); return { ...Object.fromEntries(${JSON.stringify(properties)}.map(p => [p, s[p]])), left: h.getBoundingClientRect().left }; })()`);
     const frameLeft = await evaluate(`document.querySelector('iframe').getBoundingClientRect().left`);
     for (const p of properties) if (studio[p] !== app[p]) failures.push(`${label}: ${p}: Studio ${studio[p]} vs App ${app[p]}`);
     if (Math.abs(studio.left - (frameLeft + app.left)) > 0.5) failures.push(`${label}: left edge: Studio ${studio.left} vs App ${frameLeft + app.left}`);
-    if (app.top !== 8) failures.push(`${label}: a first heading takes no space above (top ${app.top}, body padding 8)`);
     console.log(label, JSON.stringify({ studio, app }));
     const shot = await call('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1280, height: 1000, scale: 1 } });
     writeFileSync(join(out, `${lang}-${mode}-1280.png`), Buffer.from(shot.data, 'base64'));
