@@ -10,8 +10,7 @@ import { Section } from "../system/section/Section";
 
 const details = {
   on: "studio.startup.on", off: "studio.startup.off", approval: "studio.startup.approval",
-  unknown: "studio.startup.unknown", unavailable: "studio.startup.unavailable",
-  no_desktop_launcher: "studio.startup.noLauncher",
+  unknown: "studio.startup.unknown",
 } as const satisfies Record<string, MessageKey>;
 type Status = keyof typeof details;
 type Readback = { state: Status; refused: boolean };
@@ -21,7 +20,6 @@ async function readOS(signal: AbortSignal, enabled?: boolean): Promise<Readback>
     const response = await fetch("/login-startup", enabled === undefined ? { signal } : {
       signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }),
     });
-    if (enabled === undefined && response.status === 404) return { state: "unavailable", refused: false };
     if (response.ok) {
       const body = await response.json();
       if (typeof body?.state === "string" && Object.hasOwn(details, body.state) && typeof body.refused === "boolean") {
@@ -32,12 +30,12 @@ async function readOS(signal: AbortSignal, enabled?: boolean): Promise<Readback>
   return { state: "unknown", refused: enabled !== undefined };
 }
 
-export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?: boolean; linkOpen?: boolean }) {
-  const appQuit = useContext(AppQuit);
+/** The desktop app's card. `login`: this browser can change the login registration; Linux has none (Studio #761). */
+export function LoginStartup({ t, login, linkOpen }: { t: Translate; login: boolean; linkOpen: boolean }) {
   const connectionStatus = useContext(ConnectionStatus);
   const [confirmExit, setConfirmExit] = useState(false);
   const exitOpener = useRef<HTMLButtonElement>(null);
-  const quit = desktop ? appQuit : undefined;
+  const quit = useContext(AppQuit);
   const exitBlock = blocked(linkOpen ? undefined : LOST_CONNECTION, t);
   const openerBlock: Block | undefined = quit?.view.quitting ? { kind: "unavailable" } : exitBlock;
   const closeExit = () => setConfirmExit(false);
@@ -60,6 +58,7 @@ export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?:
   }
 
   useEffect(() => {
+    if (!login) return;
     const onFocus = () => { void refresh(); };
     onFocus();
     window.addEventListener("focus", onFocus);
@@ -68,7 +67,7 @@ export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?:
       current.current?.abort();
       current.current = undefined;
     };
-  }, []);
+  }, [login]);
 
   const label = t("studio.startup.open");
   const state = result?.state;
@@ -76,11 +75,11 @@ export function LoginStartup({ t, desktop, linkOpen }: { t: Translate; desktop?:
   const status = busy ? t("studio.startup.checking") : state === "on" ? t("studio.startup.enabled")
     : state === "off" ? t("studio.startup.notRegistered") : state ? t(details[state]) : undefined;
   const message = result?.refused && !busy ? `${t("studio.startup.refused")} ${status ?? ""}` : status;
-  return <><Section t={t} subject="studio-startup" spec={{ title: t(quit ? "studio.startup.exitTitle" : "studio.startup.title"), state: "ready",
-    actions: quit ? { items: [{ label: t("launcher.exit"), block: openerBlock, buttonRef: exitOpener, run: () => setConfirmExit(true) }] } : undefined, rows: [{
+  return <><Section t={t} subject="studio-startup" spec={{ title: t("studio.startup.exitTitle"), state: "ready",
+    actions: quit ? { items: [{ label: t("launcher.exit"), block: openerBlock, buttonRef: exitOpener, run: () => setConfirmExit(true) }] } : undefined, rows: !login ? [] : [{
     family: "property", id: "startup", settingId: "studio.startup", label,
     value: known ? { kind: "boolean", on: state === "on" } : { kind: "missing" },
-    help: { id: `${statusId}-hint`, text: t("studio.startup.hint") }, feedback: { id: statusId, kind: "status", message: message ?? "" },
+    feedback: { id: statusId, kind: "status", message: message ?? "" },
     editor: known ? { kind: "switch", label, on: state === "on", describedBy: statusId,
       block: busy === "change" ? { kind: "running", words: t("studio.startup.checking") } : busy === "read" ? { kind: "reading" } : state === "approval" ? { kind: "unavailable" } : undefined, change: enabled => void refresh(enabled) } : undefined,
   }] }} />

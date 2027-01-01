@@ -1,7 +1,8 @@
 import type { DesignContext } from "../../../ui-core/src/design";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Section } from "../system/section/Section";
-import { ACTION_PENDING } from "../system/connection-status";
+import { ACTION_PENDING, blocked, LOST_CONNECTION } from "../system/connection-status";
+import { bridgeOpen } from "../../../ui-core/src/owner-connection";
 
 /** The newer release the person has not dismissed; the bottom band slot shows it (Studio 552). */
 export function pendingRelease(context: DesignContext): string | undefined {
@@ -17,9 +18,9 @@ export function StudioUpdates({ context, t }: { context: DesignContext; t: Trans
   const label = t("studio.updates.check");
   return <Section t={t} subject="studio-updates" spec={{ title: t("studio.updates.title"), state: "ready", rows: [{
     family: "property", id: "updates", settingId: "studio.updates", label,
-    value: { kind: "boolean", on: state.enabled }, help: { id: "studio-updates-help", text: t("studio.updates.hint") },
+    value: { kind: "boolean", on: state.enabled },
     feedback: updates.failed.value ? { kind: "status", message: t("studio.updates.failed") } : undefined,
-    editor: { kind: "switch", label, describedBy: "studio-updates-help", on: state.enabled,
-      block: updates.busy.value ? { kind: "running", words: t(ACTION_PENDING) } : undefined, change: enabled => void updates.setEnabled(enabled) },
+    editor: { kind: "switch", label, on: state.enabled,
+      block: updates.busy.value ? { kind: "running", words: t(ACTION_PENDING) } : blocked(bridgeOpen(context.model.data) ? undefined : LOST_CONNECTION, t), change: enabled => void updates.setEnabled(enabled) },
   }] }} />;
 }

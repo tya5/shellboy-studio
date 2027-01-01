@@ -68,7 +68,8 @@ import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./Sched
 import { OwnerDiagnostic, ReadDiagnostic } from "./OwnerDiagnostic";
 import { ACTION_PENDING, HELD, READY, blocked, ConnectionStatus, control, LOST_CONNECTION, menuEntryBlock, running } from "../system/connection-status";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
-import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
+import { External } from "../system/components/External";
+import { userGuide } from "../../../ui-core/src/guide-links";
 import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
@@ -478,7 +479,7 @@ const exitText = (s: Step): string | undefined => (typeof s.exitCode === "number
 
 function ConnectionRecovery({ model }: { model: AppModel }) {
   const t = model.t.value;
-  return <><a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a><External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External></>;
+  return <><a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a><External href={userGuide(model.lang.value, "connectModel")}>{t("userGuide.title")}</External></>;
 }
 
 const emptyStatusWork = threadWork({ read: undefined, connected: false, shells: new Map(), shellSummary: "" });

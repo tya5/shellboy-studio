@@ -39,12 +39,10 @@ afterEach(() => { act(() => render(null, host)); vi.unstubAllGlobals(); });
 it.each([
   ["on", "true", "Enabled by the OS."], ["off", "false", "Not registered."],
   ["unknown", null, "Couldn’t verify startup status"],
-  ["unavailable", null, "Available only from a supported local Studio launcher"],
-  ["no_desktop_launcher", null, "Linux has no Studio desktop launcher"],
 ])("renders OS startup state %s without inferring Off", async (state, checked, status) => {
   const { request, fetch } = startupRequests();
   const initial = request();
-  act(() => render(<LoginStartup t={t} />, host));
+  act(() => render(<LoginStartup t={t} login linkOpen />, host));
   await initial.arrived;
   await initial.answer(state);
   expect(host.querySelector("[role=status]")?.textContent).toContain(status);
@@ -59,7 +57,7 @@ it.each([
 it("keeps the verified setting until mutation readback, and rereads on returning", async () => {
   const { request, fetch } = startupRequests();
   const initial = request();
-  act(() => render(<LoginStartup t={t} />, host));
+  act(() => render(<LoginStartup t={t} login linkOpen />, host));
   await initial.arrived;
   await initial.answer("off");
   expect(toggle()?.getAttribute("aria-checked")).toBe("false");
@@ -81,7 +79,7 @@ it("keeps the verified setting until mutation readback, and rereads on returning
 it("does not cancel or restart a pending read on window focus", async () => {
   const { request, fetch } = startupRequests();
   const initial = request();
-  act(() => render(<LoginStartup t={t} />, host));
+  act(() => render(<LoginStartup t={t} login linkOpen />, host));
   const { signal } = await initial.arrived;
   act(() => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus")); });
   expect(fetch).toHaveBeenCalledTimes(1);

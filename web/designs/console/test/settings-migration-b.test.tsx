@@ -279,7 +279,7 @@ it("starts and stops startup with the exact launcher commands and quits only thr
   expect(host.textContent).toContain("database_migration");
   click(button(host, t("core.stop")));
   expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
-  draw(<AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} desktop linkOpen /></AppQuit.Provider>);
+  draw(<AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} login={false} linkOpen /></AppQuit.Provider>);
   expect(host.querySelector(`[data-section-slot="actions"]`)?.textContent).toBe(t("launcher.exit"));
   click(button(host, t("launcher.exit")));
   click(button(sheet(host), t("core.cancel")));
@@ -297,7 +297,7 @@ it("starts and stops startup with the exact launcher commands and quits only thr
 
 it("shows the shared Quit state on Settings: disabled while quitting, then the bridge's refusal with Quit available again", () => mount((host, draw) => {
   const quit = vi.fn();
-  const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><LoginStartup t={t} desktop linkOpen /></AppQuit.Provider>);
+  const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><LoginStartup t={t} login={false} linkOpen /></AppQuit.Provider>);
   show({ quitting: true });
   expect(button(host, t("launcher.exit")).disabled).toBe(true);
   show({ quitting: false, problem: { error: { kind: "bridge", code: "unavailable", diagnosticText: "Quitting Studio requires the desktop launcher" } } });
@@ -309,7 +309,7 @@ it("shows the shared Quit state on Settings: disabled while quitting, then the b
 
 it("keeps Quit in place over a closed link, blocked by the status bar, and quits again once the link is open (Studio issue 603)", () => mount((host, draw) => {
   const quit = vi.fn();
-  const show = (linkOpen: boolean) => draw(<ConnectionStatus.Provider value="connection-status"><AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} desktop linkOpen={linkOpen} /></AppQuit.Provider></ConnectionStatus.Provider>);
+  const show = (linkOpen: boolean) => draw(<ConnectionStatus.Provider value="connection-status"><AppQuit.Provider value={{ quit, view: { quitting: false } }}><LoginStartup t={t} login={false} linkOpen={linkOpen} /></AppQuit.Provider></ConnectionStatus.Provider>);
   show(false);
   const exit = () => button(host, t("launcher.exit"));
   expect([exit().disabled, exit().getAttribute("aria-disabled"), exit().getAttribute("aria-describedby")?.split(" ")])
