@@ -6,6 +6,10 @@ Say in one or two sentences what you want to see, such as a release board. The a
 
 *We asked for a board showing what was left for 2.4 and what we could defer. Moving CSV export to the next release changed the sample files and brought the forecast back from February 5 to February 3. Three tries with a real model took 3 to 5 minutes; the picture replays the first. The tries were in Japanese; for this picture we rewrote the words in English. [How this picture was made](docs/assets/README.md).*
 
+https://github.com/user-attachments/assets/194fb40e-f826-4c57-a47c-eaef8dde39fb
+
+*The film: 44 seconds, no sound. The team and figures are fictional.*
+
 Studio opens in your browser. The desktop download includes [Shellboy Core](https://github.com/tya5/shellboy), the program that runs commands and saves your conversations.
 
 - Open the board from the link in the reply or from **Apps**. In a wide window, keep it beside the conversation while you ask for changes: open the list at the end of the tab strip and choose **Open to the right** from the app's menu. [Apps](docs/guides/user-guide.md#apps-guides-and-troubleshooting)
@@ -120,6 +124,10 @@ Shellboy Studio で、たとえば「リリースの状況が分かる画面が�
 ![Studio の画面。左に会話、右にその会話で作ったリリース 2.4 の画面。残り 11 件、予定より 2 日遅れ](docs/assets/studio-app.png)
 
 *2.4 の残作業と、次回に回せるものが分かる画面を頼みました。CSV 出力を次のリリースに回すと、サンプルのファイルが書き換わり、完了見込みは 2 月 5 日から 2 月 3 日に戻りました。本物のモデルで 3 回試したところ、頼んでから返事が来るまで 3〜5 分でした。この画像は、その 1 回目を再現したものです。[この画像の作り方](docs/assets/README.md)*
+
+https://github.com/user-attachments/assets/bacae078-ddb6-42c2-9a1b-f829145523fa
+
+*動画は 44 秒、音声なし。チームと数字は架空のものです。*
 
 Studio はブラウザーで開きます。デスクトップ版には、コマンドを実行して会話を保存する本体、[Shellboy Core](https://github.com/tya5/shellboy) が入っています。
 
