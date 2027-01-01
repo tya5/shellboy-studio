@@ -2,7 +2,8 @@ import { computed, signal } from "@preact/signals-core";
 import { issuePairing, pairingHosts } from "../../data/src/pairing";
 
 type Receipt = { host?: string; started: number };
-type State = { hosts: string[]; links: Record<string, { url: string; expires: number }>; error?: string | undefined; pending?: ReadonlyMap<string | undefined, Receipt> };
+/** `hosts` is absent until Studio has answered; an empty list is its answer. */
+type State = { hosts?: string[]; links: Record<string, { url: string; expires: number }>; error?: string | undefined; pending?: ReadonlyMap<string | undefined, Receipt> };
 type Event = { type: "start"; receipt: Receipt } | { type: "hosts"; receipt: Receipt; hosts: string[] }
   | { type: "link"; receipt: Receipt; link: Awaited<ReturnType<typeof issuePairing>> } | { type: "refused"; receipt: Receipt };
 export function transitionPairing(state: State, event: Event): State {
@@ -18,7 +19,7 @@ export function transitionPairing(state: State, event: Event): State {
 }
 
 export class Pairing {
-  private readonly state = signal<State>({ hosts: [], links: {} });
+  private readonly state = signal<State>({ links: {} });
   readonly view = computed(() => this.state.value);
   constructor(private readonly now: () => number) {}
   private advance(event: Event) { this.state.value = transitionPairing(this.state.peek(), event); }

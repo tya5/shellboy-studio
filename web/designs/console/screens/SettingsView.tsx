@@ -309,8 +309,8 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
         return <>
           {desktop && <LoginStartup t={t} login={login} linkOpen={bridgeOpen(model.data)} />}
           <StudioUpdates context={context} t={t} />
-          {phone && pairing.error && pairing.hosts.length > 0 && <Notice tone="bad">{t("pair.error")}</Notice>}
-          {!phone ? null : pairing.hosts.length ? pairing.hosts.map((host, index) => {
+          {phone && pairing.error && !!pairing.hosts?.length && <Notice tone="bad">{t("pair.error")}</Notice>}
+          {!phone ? null : pairing.hosts?.length ? pairing.hosts.map((host, index) => {
             const link = pairing.links[host];
             return <Fragment key={host}>
               <TypedSection t={t} subject={`studio-pairing:${host}`} spec={{ title: t("pair.title"), state: subjectState({ loaded: true, firstLoading: false, error: pairing.error, readiness: "ready" }),
@@ -323,7 +323,7 @@ export function SettingsScreen({ context, canEdit, sidebarAvailable }: { context
             </Fragment>;
           }) : <TypedSection t={t} subject="studio-pairing" spec={{ title: t("pair.title"),
             settingId: search("studio.pair", "pair.title", ["pair.searchWords"]).settingId,
-            state: subjectState({ loaded: false, firstLoading: !pairing.error && !!pairing.pending?.has(undefined), error: pairing.error, emptyAllowed: true, readiness: "ready" }), rows: [],
+            state: subjectState({ loaded: !!pairing.hosts, firstLoading: !pairing.hosts, error: pairing.error, emptyAllowed: !!pairing.hosts, readiness: "ready" }), rows: [],
           }} />}
           {!team && <TypedSection t={t} subject="studio-remote" spec={{ title: t("studio.remote"),
             settingId: search("studio.remote", "studio.remote", ["studio.remote.searchWords"]).settingId,

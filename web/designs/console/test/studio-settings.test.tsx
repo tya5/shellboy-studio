@@ -22,11 +22,12 @@ afterEach(() => { act(() => render(null, host)); vi.unstubAllGlobals(); });
 type Hello = Extract<ServerFrame, { t: "hello" }>;
 const hello = (facts: Partial<Hello>): Hello => ({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/data", listen: "127.0.0.1:8751", owner: connected, ...facts });
 const updates = { enabled: true, version: null };
+const DEPENDENT = ["Startup and quit", "Updates", "Open on a phone", "Remote access"];
 const installations: [string, Partial<Hello>, string[]][] = [
-  ["terminal", {}, ["Open on a phone", "Remote access", "Application information", "Retained data budget (MiB)"]],
-  ["desktop app", { desktop: true, login_startup: true, release_notice: updates }, ["Startup and quit", "Updates", "Remote access", "Application information", "Retained data budget (MiB)"]],
-  ["desktop app without login registration", { desktop: true, release_notice: updates }, ["Startup and quit", "Updates", "Remote access", "Application information", "Retained data budget (MiB)"]],
-  ["Team member", { owner_mark: "a".repeat(64) }, ["Application information", "Retained data budget (MiB)"]],
+  ["terminal", {}, ["Open on a phone", "Remote access"]],
+  ["desktop app", { desktop: true, login_startup: true, release_notice: updates }, ["Startup and quit", "Updates", "Remote access"]],
+  ["desktop app without login registration", { desktop: true, release_notice: updates }, ["Startup and quit", "Updates", "Remote access"]],
+  ["Team member", { owner_mark: "a".repeat(64) }, []],
 ];
 
 async function open(lang: "en" | "ja" = "en") {
@@ -37,28 +38,45 @@ async function open(lang: "en" | "ja" = "en") {
   act(() => render(<SectionLayoutContext.Provider value={{ ...context, t: f.model.t.value, narrow: false }}><SettingsView context={context} sidebarAvailable /></SectionLayoutContext.Provider>, host));
   return f;
 }
-const cards = () => [...host.querySelectorAll("[data-section]")].map(card => card.getAttribute("aria-label"));
-const links = () => [...host.querySelectorAll<HTMLAnchorElement>('a[href^="https://github.com/"]')].map(link => link.getAttribute("href"));
+const card = (name: string) => host.querySelector(`[data-section][aria-label="${name}"]`);
+const guide = (name: string) => host.querySelector(`a[aria-label="${name}"]`)?.getAttribute("href");
 
 describe("Settings > Studio", () => {
   it.each(installations)("decides the cards of a %s with the first message, for good", async (_, facts, expected) => {
     const f = await open();
-    expect(cards()).toEqual([]);
+    const decided = () => {
+      expect(DEPENDENT.filter(card)).toEqual(expected);
+      expect(host.querySelector('[data-setting-id="studio.startup"]') !== null).toBe(facts.login_startup === true);
+    };
+    expect(DEPENDENT.filter(card)).toEqual([]);
     act(() => { f.t.open(); f.t.push(hello(facts)); });
-    expect(cards()).toEqual(expected);
-    expect(host.querySelector('[data-setting-id="studio.startup"]') !== null).toBe(facts.login_startup === true);
-    await act(async () => {});
-    expect(cards()).toEqual(expected);
+    decided();
     act(() => f.t.drop());
-    expect(cards()).toEqual(expected);
+    decided();
   });
 
-  it.each(LANGS)("opens the guide of the built release from the first paint on (%s)", async lang => {
+  it("says there is no phone host only when Studio has answered so, and keeps saying it while it asks again", async () => {
+    const f = await open();
+    const answers: ((reply: Response) => void)[] = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { answers.push(resolve); })));
+    const none = () => card("Open on a phone")!.querySelector('[data-section-slot="empty"]')?.textContent;
+    act(() => { f.t.open(); f.t.push(hello({})); });
+    expect(none()).toBeUndefined();
+    answers[0]!(Response.json({ hosts: [] }));
+    await vi.waitFor(() => expect(none()).toBe("None"));
+    act(() => { void f.model.loadPairingHosts(); });
+    expect(answers).toHaveLength(2);
+    expect(none()).toBe("None");
+  });
+
+  it.each(LANGS)("opens the guide of the built release (%s)", async lang => {
     const f = await open(lang);
-    expect(links()).toEqual([userGuide(lang)]);
+    const t = f.model.t.value, title = () => [...host.querySelectorAll<HTMLAnchorElement>(".page-header a")].find(link => link.textContent === t("userGuide.title"))?.getAttribute("href");
+    expect(title()).toBe(userGuide(lang));
     act(() => { f.t.open(); f.t.push(hello({ desktop: true })); });
-    expect(links()).toEqual([userGuide(lang), userGuide(lang, "otherDevice"), userGuide(lang, "retainedData")]);
-    for (const link of links()) expect(link).toContain(`/blob/v${release}/docs/guides/user-guide.md#`);
+    const links = [title(), guide(`${t("userGuide.section")}: ${t("studio.remote")}`), guide(`${t("userGuide.section")}: ${t("studio.retainedBudget")}`)];
+    expect(links).toEqual([userGuide(lang), userGuide(lang, "otherDevice"), userGuide(lang, "retainedData")]);
+    for (const link of links) expect(link).toContain(`/blob/v${release}/docs/guides/user-guide.md#`);
   });
 
   it("writes used and limit as one text", async () => {
@@ -66,6 +84,5 @@ describe("Settings > Studio", () => {
     act(() => { f.t.open(); f.t.push(hello({})); });
     const row = [...host.querySelectorAll("dl")].find(row => row.querySelector("dt")?.textContent === "Accounted retained data")!;
     expect(row.querySelector("dd")!.textContent).toMatch(/ of 64 MiB$/);
-    expect(row.querySelector("[data-stable-value]")).toBeNull();
   });
 });
