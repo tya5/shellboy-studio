@@ -213,7 +213,7 @@ describe("Thread row menu and delete", () => {
       host.remove();
     }
   });
-  it("opens a visible Menu from the ThreadItem button, and Escape returns to it while it is still shown", async () => {
+  it.each(["Escape", "a press outside"])("opens a visible Menu from the ThreadItem button, and %s returns to it while it is still shown", async how => {
     const host = document.createElement("div");
     // ListRow/style.css: an unhovered row shows ⋮ only while its menu is open (Vitest loads no imported CSS) (#595).
     const rules = document.head.appendChild(document.createElement("style"));
@@ -225,7 +225,9 @@ describe("Thread row menu and delete", () => {
     act(() => { trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
     await act(async () => { await Promise.resolve(); });
     expectVisibleMenu();
-    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { how === "Escape" ? document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+      : document.querySelector<HTMLElement>(".popover-dismiss-layer")!.click(); });
+    expect(document.querySelector("[role=menu]")).toBeNull();
     expect(document.activeElement).toBe(trigger);
     act(() => render(null, host)); host.remove(); rules.remove();
   });

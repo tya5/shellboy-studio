@@ -5,7 +5,9 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { OverlayHost } from "../system/components/OverlayHost";
-import { Menu } from "../system/components/Menu";
+import { Menu, MenuSurface } from "../system/components/Menu";
+import { Popover } from "../system/components/Popover";
+import { domPublication } from "../../../test-support/dom-publication";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Picker } from "../system/components/Picker";
 import { translator } from "../../../ui-core/src/i18n";
@@ -118,4 +120,73 @@ it("does not let a root menu consume Escape from a modal without a child", async
     expect(base.querySelector("dialog[open]")).toBeNull();
     expect(base.querySelector("#commands-menu")).not.toBeNull();
   } finally { await act(async () => render(null, base)); base.remove(); }
+});
+
+type Layer = { open: boolean; anchor: HTMLElement | null; onClose(): void; returnFocusTo?: HTMLElement | null };
+const layers = {
+  Menu: (layer: Layer) => <Menu {...layer} id="layer" labelledBy="opener" entries={[{ key: "one", icon: "thread.rename", label: "One" }]} />,
+  MenuSurface: (layer: Layer) => <MenuSurface {...layer} dialogLabel="List" focusOnOpen><button>One</button></MenuSurface>,
+  Popover: (layer: Layer) => <Popover {...layer} dialogLabel="Chooser" focusOnOpen><button>One</button></Popover>,
+};
+
+/** A layer opened from a button or, as a row's menu asked for while a field has the focus, returning to that field. */
+async function withLayer(kind: keyof typeof layers, returnsTo: "opener" | "field", run: (f: {
+  opener: HTMLElement; field: HTMLElement; turnOff(): Promise<void>; press(pointerType: string): Promise<void> }) => Promise<void>) {
+  const base = document.body.appendChild(document.createElement("div"));
+  const element = (id: string) => base.querySelector<HTMLElement>(`#${id}`)!;
+  let turnOff = () => {};
+  function Fixture() {
+    const [open, setOpen] = useState(false);
+    turnOff = () => setOpen(false);
+    return <OverlayHost><button id="opener" onClick={() => setOpen(true)}>Open</button><input id="field" />
+      {layers[kind]({ open, anchor: element("opener"), onClose: () => setOpen(false), ...(returnsTo === "field" && { returnFocusTo: element("field") }) })}</OverlayHost>;
+  }
+  const when = async (shown: () => boolean, action: () => void) => {
+    const outcome = domPublication(base, shown);
+    try { act(action); await outcome.promise; } finally { outcome.dispose(); }
+  };
+  const panel = () => base.querySelector(".popover-panel");
+  try {
+    act(() => render(<Fixture />, base));
+    const entered = new Promise(resolve => base.addEventListener("focusin", resolve, { once: true }));
+    await when(() => !!panel(), () => element("opener").click());
+    await entered;
+    expect(panel()!.contains(document.activeElement)).toBe(true);
+    await run({ opener: element("opener"), field: element("field"), turnOff: () => when(() => !panel(), () => turnOff()), press: pointerType => when(() => !panel(), () => {
+      const layer = base.querySelector(".popover-dismiss-layer")!;
+      // The layer consumes the pointerdown, so a browser sends no mousedown and moves no focus.
+      const down = new PointerEvent("pointerdown", { pointerType, bubbles: true, cancelable: true });
+      layer.dispatchEvent(down);
+      expect(down.defaultPrevented).toBe(true);
+      layer.dispatchEvent(new PointerEvent("click", { pointerType, bubbles: true, cancelable: true }));
+    }) });
+  } finally { act(() => render(null, base)); base.remove(); vi.unstubAllGlobals(); }
+}
+const kinds = Object.keys(layers) as (keyof typeof layers)[];
+
+it.each(kinds.flatMap(kind => ["touch", "mouse"].map(pointer => [kind, pointer] as const)))(
+  "returns the focus from a %s closed by a %s press outside, without scrolling", (kind, pointer) => withLayer(kind, "opener", async ({ opener, press }) => {
+    const focus = vi.spyOn(opener, "focus");
+    await press(pointer);
+    expect(document.activeElement).toBe(opener);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  }));
+
+it.each(kinds)("returns the focus from a %s that its caller turns off", kind => withLayer(kind, "opener", async ({ opener, turnOff }) => {
+  await turnOff();
+  expect(document.activeElement).toBe(opener);
+}));
+
+it.each(kinds)("leaves the focus where the person moved it when a %s closes", kind => withLayer(kind, "opener", async ({ field, press }) => {
+  field.focus();
+  await press("mouse");
+  expect(document.activeElement).toBe(field);
+}));
+
+it.each([["leaves the field alone on a phone, so no keyboard opens", true], ["goes back to the field on a desktop", false]] as const)("the focus of a menu asked for over a field %s", (_, coarse) => {
+  vi.stubGlobal("matchMedia", (media: string) => ({ matches: coarse && media === "(pointer: coarse)", media, addEventListener() {}, removeEventListener() {} }));
+  return withLayer("Menu", "field", async ({ field, press }) => {
+    await press(coarse ? "touch" : "mouse");
+    expect(document.activeElement).toBe(coarse ? document.body : field);
+  });
 });
