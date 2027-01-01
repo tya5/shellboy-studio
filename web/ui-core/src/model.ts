@@ -2,7 +2,7 @@ import { PendingOffer } from "./pending-offer";
 import { ShortcutSelection } from "./shortcut-selection";
 import type { KeysClient } from "./kept-keys";
 import { StartSelection, type StartClient } from "./start-selection";
-import { appDocument, panesOf, arrangementIds, arrangementThreads, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
+import { appDocument, panesOf, arrangementIds, arrangementThreads, threadArrangement, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -268,7 +268,8 @@ export class AppModel {
   private arrangementLifetime = 0;
   private readonly arrangementState = signal<Arrangement>();
   private readonly deletedTabIds = signal<ReadonlySet<string>>(new Set());
-  readonly arrangement = computed(() => this.arrangementState.value);
+  /** The tabs the conversation area shows: none on the page of no Thread, which they wait behind. */
+  readonly arrangement = computed(() => this.route.value.empty ? undefined : this.arrangementState.value);
   readonly conversationTabRows: ReadonlySignal<ReadonlyMap<string, ThreadPresentation>> = (() => {
     // Construct lazily: the data source is assigned by the constructor.
     let rows: ReturnType<typeof rowsOf> | undefined;
@@ -470,7 +471,7 @@ export class AppModel {
   /** The first detail admits a tab; only confirmed deletion revokes accepted content. */
   conversationSurface(thread: string | undefined) {
     if (this.route.value.view !== "conversation") return { kind: "empty" } as const;
-    const tabbed = !!this.arrangementState.value;
+    const tabbed = !!this.arrangement.value;
     const slot = thread === undefined ? undefined : this.slots.value.get(thread);
     const legacyError = !tabbed ? this.selection.value.error : undefined;
     const refuse = (error: OpError, retry?: () => void) => ({ kind: "refused", error, retry } as const);
@@ -777,7 +778,7 @@ export class AppModel {
       const visible = this.visibleThreadIds.value;
       const showing = this.route.value.view === "conversation";
       const deleted = this.deletedTabIds.value;
-      const arrangement = this.arrangementState.value;
+      const arrangement = this.arrangement.value;
       const legacyError = !arrangement && this.selection.value.error;
       this.source.ownerKey.value;
       untracked(() => this.syncBindings(visible, showing, deleted, !!arrangement, !!legacyError));
@@ -1331,7 +1332,7 @@ export class AppModel {
     return batch(() => {
       const current = this.selection.peek().route;
       if (route.view === "enrolled" && current.view === "enrolled" && route.threadId === current.threadId && route.endpoint === current.endpoint) return true;
-      const tabbed = route.view === "conversation" && this.arrangementState.peek();
+      const tabbed = route.view === "conversation" && !route.empty && this.arrangementState.peek();
       if (tabbed && formatRoute(current) === formatRoute(route)) return true;
       const id = route.view === "conversation" ? route.threadId : undefined;
       // Without tabs an explicit refused open leaves the previous route and binding intact.
@@ -1414,12 +1415,15 @@ export class AppModel {
     const choice = start.choice.value, chosen = start.record.value;
     if (choice ? !chosen : start.failed.value) { start.starting.value = false; return; }
     if (!chosen || this.connection.value !== "connected" || this.source.ownerKey.value !== this.arrangementDirectory.value) return;
-    const arranged = this.arrangementState.value && currentPane(this.arrangementState.value).selected;
+    const tabs = this.arrangementState.value, threads = tabs && threadArrangement(tabs);
+    const arranged = threads && currentPane(threads).selected;
     if (arranged === undefined && this.firstThreadPending.value && !firstSidebarThreadFailed(this.source)) return;
     untracked(() => {
-      this.navigate({ view: "conversation", threadId: arranged ?? this.selectedId.peek() }, "replace");
+      const thread = arranged ?? this.selectedId.peek();
+      this.navigate({ view: "conversation", ...(thread === undefined ? { empty: true } : { threadId: thread }) }, "replace");
       // Without launch values, as a card does: the App says whether it needs any, and then its form asks.
-      this.navigate({ view: "conversation", appName: chosen.artifact_id });
+      const open = arrangementIds(tabs).map(documentRoute).find(tab => tab.appName === chosen.artifact_id && !tab.appQuery);
+      this.navigate(open ?? { view: "conversation", appName: chosen.artifact_id });
       start.opened.value = chosen.artifact_id;
     });
   }

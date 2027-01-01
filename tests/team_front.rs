@@ -115,6 +115,18 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         await_status(&front, 502).await;
         events.send(common::events("alice-owner", "baseline", 1, &[], false)).unwrap();
         await_connected(&front, &backend_path).await;
+        // Studio's own choices are not a Team's: the page is told that a Team front serves it, and neither a read nor a
+        // write of one passes (Studio issue 764).
+        let (_, mode) = send(&front, "GET", "/auth-mode", "").await;
+        assert_eq!(mode, json!({"authentication_required": true, "team": true, "team_oidc": false}));
+        let directory = url::form_urlencoded::byte_serialize(f.0.to_str().unwrap().as_bytes()).collect::<String>();
+        for path in ["/start-selection", "/keys-selection"] {
+            for (method, body) in [("GET", ""), ("POST", r#"{"kind":"reset","revision":"standard"}"#)] {
+                let (head, refusal) = send(&front, method, &format!("{path}?directory={directory}"), body).await;
+                assert!(head.starts_with("HTTP/1.1 403"), "{method} {path}: {head}");
+                assert_eq!(refusal, json!({"kind": "refused", "reason": "forbidden"}), "{method} {path}");
+            }
+        }
         let upgrade = || {
             let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
             upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
@@ -167,6 +179,23 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         token.cancel(); task.await.unwrap();
         back_cancel.cancel(); back_task.await.unwrap();
     }).await;
+}
+
+/// One same-origin request of the signed-in member through the front: its head, and its JSON body.
+async fn send(front: &Path, method: &str, target: &str, body: &str) -> (String, serde_json::Value) {
+    let mut stream = UnixStream::connect(front).await.unwrap();
+    let length = body.len();
+    stream
+        .write_all(format!("{method} {target} HTTP/1.1\r\nHost: studio.example.test\r\nOrigin: https://studio.example.test\r\nX-Team-Identity: alice\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}").as_bytes())
+        .await
+        .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+    (
+        head.to_owned(),
+        serde_json::from_str(body).unwrap_or_default(),
+    )
 }
 
 async fn await_status(front: &Path, expected: u16) {

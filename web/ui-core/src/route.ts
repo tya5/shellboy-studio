@@ -20,6 +20,8 @@ interface LocalRoute {
   fromList?: InboxOpener | undefined;
   /** Branches only: the point chosen on that Thread's path. */
   nodeId?: string;
+  /** Conversation only, kept by the history entry: the page of a Studio without a Thread, which an App opened after it does not replace. */
+  empty?: true;
   /** Conversation: the App document shown, instead of a Thread. */
   appName?: string;
   /** Canonical launch query, or the text of an unreadable one. An absent query requests the app card flow. */
@@ -39,6 +41,7 @@ export type Route = LocalRoute | EnrolledRoute;
 
 export function routeEntryState(route: Route) {
   if (route.view === "enrolled") return route.endpoint ? { enrolled: { endpoint: route.endpoint, threadId: route.threadId } } : null;
+  if (route.view === "conversation" && route.empty) return { conversation: "empty" };
   if (route.view !== "inbox" || !route.inboxRow && !route.fromList) return null;
   return { inbox: { row: route.inboxRow, fromList: route.fromList } };
 }
@@ -118,6 +121,7 @@ export function parseRoute(hash: string, entryState?: unknown): Route {
   }
   // A conversation address names a Thread only; an App document's address is its own.
   if (parts[0] === "conversation" && parts[1] && !decodeURIComponent(parts[1]).startsWith(APP_DOCUMENT)) return { view: "conversation", threadId: decodeURIComponent(parts[1]) };
+  if (parts[0] === "conversation" && (entryState as { conversation?: unknown } | null)?.conversation === "empty") return { ...START_ROUTE, empty: true };
   return START_ROUTE;
 }
 

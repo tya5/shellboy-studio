@@ -880,7 +880,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
 fn auth_mode(team_oidc: bool) -> Response {
     (
         [(header::CACHE_CONTROL, "no-store")],
-        axum::Json(serde_json::json!({"authentication_required": true, "team_oidc": team_oidc})),
+        axum::Json(serde_json::json!({"authentication_required": true, "team": true, "team_oidc": team_oidc})),
     )
         .into_response()
 }

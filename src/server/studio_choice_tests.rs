@@ -463,18 +463,20 @@ async fn choice_http_broken_reset_and_server_refusals() {
         .0,
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(
-        local_request(
-            self::local(&root, true),
-            Method::POST,
-            selection(&root.0),
-            "http://127.0.0.1:8751",
-            blocked
-        )
-        .await
-        .0,
-        StatusCode::FORBIDDEN
-    );
+    for (method, body) in [(Method::POST, blocked), (Method::GET, Value::Null)] {
+        assert_eq!(
+            local_request(
+                self::local(&root, true),
+                method,
+                selection(&root.0),
+                "http://127.0.0.1:8751",
+                body
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+    }
     assert!(!file.exists());
 }
 

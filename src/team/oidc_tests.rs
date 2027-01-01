@@ -321,6 +321,7 @@ async fn oidc_front_session(scenario: Scenario) {
         let body = to_bytes(mode.into_body(), 1024).await.unwrap();
         let mode: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(mode["team_oidc"], true);
+        assert_eq!(mode["team"], true);
     }
     if scenario == Scenario::Expiry {
         tokio::time::pause();

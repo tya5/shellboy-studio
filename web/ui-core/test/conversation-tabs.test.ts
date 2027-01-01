@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { ArrangementRecord } from "../src/arrangement-record";
 import { appDocument, currentPane, oneColumn, project, reduceArrangement as apply, revealArrangementAddress } from "../src/arrangement";
+import { parseRoute, routeEntryState } from "../src/route";
 import { projectConversationTab } from "../src/conversation-tab-presentation";
 
 import { translator } from "../src/i18n";
@@ -24,6 +25,14 @@ test("address replay selects or replaces, bare keeps selected, other routes park
   expect(revealArrangementAddress(tabs, { view: "enrolled", threadId: "a" }).state).toBe(tabs);
   expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "other" }).state)).toEqual({ ids: ["a", "b", "other"], selected: "other" });
   expect(strip(revealArrangementAddress(tabs, { view: "conversation", threadId: "a" }).state)).toEqual({ ids: ["a", "b", "c"], selected: "a" });
+});
+
+test("the page of no Thread stays one while only Apps are arranged", () => {
+  const empty = { view: "conversation", empty: true } as const;
+  const app = appDocument("board", ""), apps = oneColumn([app], app);
+  expect(revealArrangementAddress(apps, empty)).toEqual({ state: apps, route: empty });
+  expect(revealArrangementAddress(open(), empty).route).toEqual({ view: "conversation", threadId: "c" });
+  expect(parseRoute("#/conversation", routeEntryState(empty))).toEqual(empty);
 });
 
 test("a Thread without a tab comes beside a shown App, and takes a shown Thread's place", () => {

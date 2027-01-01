@@ -52,3 +52,21 @@ it("ends the intent and the known choice when another data directory answers", a
   expect(start.choice.value).toBeUndefined();
   start.close();
 });
+
+it("keeps a late answer of the directory before out of the one in use", async () => {
+  const owner = signal<string | undefined>("a"), directory = signal("/data/a"), replies: ((choice: StartChoice) => void)[] = [];
+  const start = new StartSelection({ read: () => new Promise(resolve => { replies.push(resolve); }), write: async () => lost }, directory, owner);
+  start.starting.value = true;
+  const before = start.read();
+  directory.value = "/data/b";
+  owner.value = "b";
+  const now = start.read();
+  replies[0]!(today);
+  await before;
+  expect(start.choice.value).toBeUndefined();
+  replies[1]!(other);
+  await now;
+  expect(start.choice.value).toBe(other);
+  expect(start.starting.value).toBe(false);
+  start.close();
+});

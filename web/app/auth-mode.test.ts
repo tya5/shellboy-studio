@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from '@preact/signals-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { showAuthMode, teamOidc } from './auth-mode';
+import { showAuthMode, team, teamOidc } from './auth-mode';
 const probe = () => showAuthMode(signal('en' as const));
 
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; document.body.className = ''; });
@@ -37,6 +37,13 @@ it('does not duplicate the indicator and only clears it on explicit authenticati
   expect(document.querySelectorAll('.studio-no-auth')).toHaveLength(1);
   fetcher.mockResolvedValue({ ok: true, json: async () => ({ authentication_required: true }) });
   await probe(); expect(document.querySelector('.studio-no-auth')).toBeNull();
+});
+
+it.each([[{ authentication_required: true }, false], [{ authentication_required: true, team: true, team_oidc: false }, true]])('knows a Team front from %o', async (body, served) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => body }));
+  await probe();
+  expect(team.value).toBe(served);
+  expect(teamOidc.value).toBe(false);
 });
 
 it('withdraws OIDC confirmation when a read is unknown without creating a no-auth warning', async () => {

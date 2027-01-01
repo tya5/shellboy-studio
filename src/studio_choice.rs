@@ -288,10 +288,14 @@ fn admit_directory(data: &Path, uri: &Uri) -> Result<(), Refusal> {
 }
 
 pub(crate) async fn get<O: Owner, R: KeptRecord>(
-    State(state): State<AppState<O>>,
+    state: AppState<O>,
+    team: bool,
     headers: HeaderMap,
     uri: Uri,
 ) -> Response {
+    if team {
+        return refused(Refusal::Forbidden);
+    }
     // Sign-in, then the directory, then capacity: as for a write.
     let admitted = if authorized(&state, &headers) {
         admit_directory(&state.config.data_dir, &uri)
