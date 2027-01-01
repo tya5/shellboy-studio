@@ -730,6 +730,7 @@ export class Insights {
 
   private retireOwnerResources(): void {
     this.cancelReads();
+    this.compactionRead.dispose();
     this.shown = undefined;
     this.ownerInstance.value = undefined;
     this.thread.value = { ...nothing, threadId: undefined };
