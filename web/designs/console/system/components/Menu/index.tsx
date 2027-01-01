@@ -70,8 +70,9 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
     focusByPrefix(typeahead.current, key, list, list.indexOf(document.activeElement as HTMLElement));
   };
   // Closed menus build no panel or entries (Radix unmounts closed content); hooks above keep focus state, and the closed
-  // Popover hands its layer's owner the return target of this close.
-  if (!open) return <Popover open={false} anchor={anchor} returnFocusTo={handedOff.current ? null : returnFocusTo} onClose={onClose}>{null}</Popover>;
+  // surface hands its layer's owner the return target of this close. It is the same surface: one that unmounted would retire
+  // its layer with the focus still inside, and the owner would leave it there to be lost.
+  if (!open) return <MenuSurface open={false} anchor={anchor} returnFocusTo={handedOff.current ? null : returnFocusTo} onClose={onClose}>{null}</MenuSurface>;
   const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled || (!entry.href && !!entry.disabledReason));
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;
   return <MenuSurface open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} pointerPosition={pointerPosition}>
