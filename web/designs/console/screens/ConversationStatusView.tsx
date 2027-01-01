@@ -32,7 +32,7 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
     <ConversationRow kind="status" character={rowCharacter(settlement ? "failed" : errorActivity ?? status)} word={settlement ? t("run.stopSettlement.title") : interruption ?? label}
       text={recovery ? recovery.reason : settlement ? t("run.stopSettlement.short", { run: settlement.runId }) : running?.label}
       facts={!recovery && !settlement && running ? <>
-        {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
+        {work.runningCount.count > 1 ? <span>{t(work.runningCount.exact ? "work.runningCount" : "work.runningCountAtLeast", { n: work.runningCount.count })}</span> : null}
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={clock} started={start} /></span>}
       </> : undefined}
       rowActions={recovery?.actions} open={recovery?.open ? { label: t("status.recovery"), run: recovery.open }

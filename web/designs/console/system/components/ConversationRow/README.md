@@ -48,9 +48,10 @@ Slots, left to right, each fact in its own slot:
 | Held ≥ 1 | thinking, still | `muted` |
 | Held 0 | neutral, still | `muted` |
 
-**Status row.** Text is the first running Work description, or in a recovery
-wait the short recovery reason. Facts are the running count and the Run's
-elapsed time. In a recovery wait the trailing slot holds Retry, Stop and Change
+**Status row.** Text is the first running Work row's label (a shell, or a call an
+external agent runs now, #765: the newest start), or in a recovery
+wait the short recovery reason. Facts are the running count, with a `+` only when
+the owner says there are more, and that row's elapsed time. In a recovery wait the trailing slot holds Retry, Stop and Change
 model (a blocked Retry keeps its reason in the shared Tooltip; Stop opens its
 confirmation) as typed `rowActions`. At phone width Retry and Stop stay buttons
 and Change model goes into the row's one overflow, the same phone form as the

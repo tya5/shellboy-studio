@@ -506,6 +506,9 @@ async fn observe<O, F, Read>(
                 history_changes,
                 history_unchanged,
                 named,
+                open_calls: result
+                    .open_calls
+                    .map(|calls| (calls, result.open_calls_incomplete)),
                 losses_seen: Some(losses_seen),
             },
         );

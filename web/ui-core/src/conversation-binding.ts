@@ -94,13 +94,14 @@ export class ConversationBinding {
     }) ?? [];
   });
   readonly rowMarks: ReturnType<typeof observeHistoryBranchMarks>["value"];
+  private readonly openCalls = computed(() => this.ports.data.openCalls(this.threadId));
   readonly work = computed(() => {
     const { handle, ports } = this;
     const modelStep = this.summary.value?.activity === "awaiting_model"
       ? { model: handle.detail.value.value?.model ?? undefined } : undefined;
     return threadWork({ read: handle.work.value, shells: handle.panelReads.shellRows.value, shellSummary: ports.shellSummary(),
       savedMessageIds: this.savedMessageIds.value, messageBodies: handle.workBodies.value,
-      connected: ports.data.owner.value.state === "connected" && ports.connection.value === "connected", modelStep });
+      connected: ports.data.owner.value.state === "connected" && ports.connection.value === "connected", calls: this.openCalls.value, modelStep });
   });
 
   constructor(readonly handle: ThreadHandle, private readonly ports: Ports) {
@@ -109,7 +110,7 @@ export class ConversationBinding {
     this.own(marks.close);
     this.shellActivity = new ShellActivity({ data: ports.data, handle: signal(handle), shown: this.mounted,
       connection: () => ports.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
-      running: () => this.work.value.running, retained: ports.retainedShellOutputs,
+      running: () => this.work.value.running.filter(row => !row.call), retained: ports.retainedShellOutputs,
       holds: () => [...(this.holdFacts.value?.values() ?? [])].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []), threadCancel: () => this.threadReads });
   }
 

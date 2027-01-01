@@ -25,7 +25,8 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { details, settle, summary, type CallFrame } from '../../../data/test/harness';
+import { details, settle, summary, type CallFrame, type FakeOwnerDb } from '../../../data/test/harness';
+import type { ServerFrame } from '../../../data/src/protocol';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { loadPrefs, Preferences, type PrefStore } from '../../../ui-core/src/prefs';
@@ -1946,6 +1947,83 @@ describe('right panel purpose',()=>{
    expect(facts()[0]).toEqual(['コマンド', 'npm test']);
    expect(facts().some(([name]) => name === '説明')).toBe(false);
   }finally{f.model.dispose();f.data.stop();}
+ });
+
+ describe('calls an external agent runs now (#765)', () => {
+  const call = (id: string, at: string, display?: { description?: string; argument_excerpt?: string }) => ({ id, name: 'Bash', received_at: `2026-11-21T${at}Z`, ...(display && { display }) });
+  const unit = call('unit', '00:01:00', { description: 'Run the unit tests', argument_excerpt: 'npm test -- search' });
+  const lint = call('lint', '00:02:00', { argument_excerpt: 'npx eslint src' });
+  const read = call('read', '00:03:00');
+  const lead = (...calls: ReturnType<typeof call>[]) => ({ thread_id: 'lead', attempt_id: 'a', calls });
+  /** The shell is the oldest; the row's text, its count and the titles of the Running list, as a person reads them. */
+  async function shown(configure?: (db: FakeOwnerDb) => void) {
+   const f = await setupExposedPanel({ configure(db) {
+    db.work.lead = db.work.lead!.map(item => item.kind === 'shell' ? { ...item, started_at: '2026-11-21T00:00:00Z' } : item);
+    configure?.(db);
+   } });
+   await observePublication(f.host, () => !!f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"]'));
+   const status = () => f.host.querySelector('.conversation-status')!;
+   return { ...f, push: (frame: ServerFrame) => act(async () => f.t.push(frame)),
+    text: () => status().querySelector('[data-status-description]')?.textContent,
+    facts: () => [...status().querySelectorAll('.conversation-status-facts span:not([data-run-elapsed] *):not([data-run-elapsed])')].map(node => node.textContent).join(),
+    rows: () => [...f.host.querySelectorAll<HTMLElement>('#panel-page-work [data-panel-row-id]:has([data-execution-line])')],
+    count: () => f.host.querySelector('#panel-page-work .sect-count')?.textContent,
+    titles: () => [...f.host.querySelectorAll('#panel-page-work [data-panel-row-id]:has([data-execution-line]) [data-row-title]')].map(node => node.textContent) };
+  }
+
+  it('shows each call from its start to its end, newest first, in the status row and in Running', async () => {
+   const f = await shown();
+   try {
+    expect([f.text(), f.facts(), f.titles()]).toEqual(['Current verification', '', ['Current verification']]);
+    await f.push({ t: 'open_calls', threads: [lead(unit)] });
+    expect([f.text(), f.facts(), f.titles()]).toEqual(['Run the unit tests', '2 件のツール', ['Run the unit tests', 'Current verification']]);
+    await f.push({ t: 'open_calls', threads: [lead(unit, lint)] });
+    expect([f.text(), f.facts(), f.titles()]).toEqual(['npx eslint src', '3 件のツール', ['npx eslint src', 'Run the unit tests', 'Current verification']]);
+    // The later call ends first, then the earlier one: each leaves alone.
+    await f.push({ t: 'open_calls', threads: [lead(unit)] });
+    expect(f.titles()).toEqual(['Run the unit tests', 'Current verification']);
+    await f.push({ t: 'open_calls', threads: [{ thread_id: 'child', attempt_id: 'b', calls: [read] }] });
+    expect([f.text(), f.facts(), f.titles()]).toEqual(['Current verification', '', ['Current verification']]);
+   } finally { f.model.dispose(); f.data.stop(); }
+  });
+
+  it('gives a call no menu and no page, and the same columns as a shell', async () => {
+   const f = await shown();
+   try {
+    await f.push({ t: 'open_calls', threads: [lead(read)] });
+    const [row, shell] = f.rows();
+    expect(row!.querySelector('[data-row-title]')?.textContent).toBe('Bash');
+    expect(row!.querySelector('button')).toBeNull();
+    expect(shell!.querySelector('[data-row-action] button')).not.toBeNull();
+    expect(row!.querySelector(':scope > [data-row-action]')).not.toBeNull();
+   } finally { f.model.dispose(); f.data.stop(); }
+  });
+
+  it('counts calls that are not listed, and adds + only when the owner says there are more', async () => {
+   const f = await shown();
+   try {
+    await f.push({ t: 'open_calls', threads: [{ ...lead(unit), omitted: 2 }] });
+    expect(f.facts()).toBe('4 件のツール');
+    await f.push({ t: 'open_calls', threads: [lead(unit)], incomplete: true });
+    expect(f.facts()).toBe('2 件のツール');
+    // The list leaves this Thread out: its call may have ended, so it is gone, and the + says there may be more.
+    await f.push({ t: 'open_calls', threads: [], incomplete: true });
+    expect([f.text(), f.titles()]).toEqual(['Current verification', ['Current verification']]);
+    expect(f.count()).toBe('1+');
+   } finally { f.model.dispose(); f.data.stop(); }
+  });
+
+  it('keeps the shown calls over a lost connection and takes the new Core\'s empty list', async () => {
+   const f = await shown();
+   try {
+    await f.push({ t: 'open_calls', threads: [lead(unit)] });
+    await f.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } });
+    expect(f.titles()).toEqual(['Run the unit tests', 'Current verification']);
+    await f.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: { protocol_version: 1, instance_id: 'next', capabilities: [] } } });
+    await f.push({ t: 'open_calls', threads: [] });
+    await observePublication(f.host, () => !f.titles().includes('Run the unit tests'));
+   } finally { f.model.dispose(); f.data.stop(); }
+  });
  });
 
  it('keeps the Activity elapsed time following the clock (#171)',async()=>{

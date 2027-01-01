@@ -212,6 +212,13 @@ pub enum ServerFrame {
     PendingHoldLost {
         thread_ids: Vec<String>,
     },
+    /// The calls external agents run now (#765), replaced as a whole by the next frame.
+    OpenCalls {
+        threads: Vec<shellboy_protocol::event_reply::EventOpenCalls>,
+        /// The owner left a Thread out: one that is not in `threads` may have calls.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        incomplete: bool,
+    },
     /// The demand belongs to this selection until it is replaced or released.
     ExecutionSelection {
         selection: u64,

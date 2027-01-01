@@ -11,6 +11,7 @@
 use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState, ServerFrame, SummaryPage};
 use crate::live::{self, Seen};
 use crate::ws::MAX_SERVER_FRAME_BYTES;
+use shellboy_protocol::event_reply::EventOpenCalls;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
@@ -59,6 +60,8 @@ pub struct Pending {
     history: BTreeMap<String, HistoryBody>,
     pub(crate) pending_hold: Option<(String, Arc<str>)>,
     pub(crate) pending_hold_lost: BTreeSet<String>,
+    /// The latest list as its frame; a resync alone replaces nothing of it.
+    pub(crate) open_calls: Option<Arc<str>>,
     pub execution_selection: Option<(u64, bool)>,
     pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
@@ -173,6 +176,8 @@ pub struct EventUpdate<'a> {
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
     /// Requested History keys whose changes in this page did not move the selected path.
     pub history_unchanged: BTreeSet<String>,
+    /// The owner's list of open calls and whether it left a Thread out; `None` on a cut page.
+    pub open_calls: Option<(Vec<EventOpenCalls>, bool)>,
     /// The events loop's wait: the count of reported losses it opened against. A wait opened before a
     /// newer report is retired, not published (Studio #645).
     pub losses_seen: Option<u64>,
@@ -210,6 +215,9 @@ struct Inner {
     desktop_readiness: Option<oneshot::Sender<()>>,
     sessions: HashMap<u64, Session>,
     live: live::Store,
+    /// The latest list of the calls external agents run now, as its frame (#765).
+    /// `None` until the connected owner has listed them. Bound: the owner bounds its list.
+    open_calls: Option<Arc<str>>,
 }
 
 #[cfg(unix)]
@@ -296,6 +304,7 @@ impl Hub {
                 desktop_readiness: None,
                 sessions: HashMap::new(),
                 live: live::Store::default(),
+                open_calls: None,
             }),
         })
     }
@@ -395,6 +404,10 @@ impl Hub {
         inner.next += 1;
         let id = inner.next;
         let wake = Arc::new(Notify::new());
+        let open_calls = inner.open_calls.clone();
+        if open_calls.is_some() {
+            wake.notify_one();
+        }
         inner.sessions.insert(
             id,
             Session {
@@ -402,7 +415,10 @@ impl Hub {
                 lost_fence: None,
                 watch: HashSet::new(),
                 list: false,
-                pending: Pending::default(),
+                pending: Pending {
+                    open_calls,
+                    ..Pending::default()
+                },
                 wake: wake.clone(),
                 live_seen: HashMap::new(),
                 live_dirty: BTreeSet::new(),
@@ -893,6 +909,7 @@ impl Hub {
             history_unchanged,
             shell_placements,
             named,
+            open_calls,
             losses_seen,
         }: EventUpdate<'_>,
     ) -> bool {
@@ -958,6 +975,16 @@ impl Hub {
         } else {
             Vec::new()
         };
+        let open_calls = open_calls.and_then(|(threads, incomplete)| {
+            let frame: Arc<str> = serde_json::to_string(&ServerFrame::OpenCalls {
+                threads,
+                incomplete,
+            })
+            .expect("open calls are plain data")
+            .into();
+            let before = inner.open_calls.replace(frame.clone());
+            (before.as_ref() != Some(&frame)).then_some(frame)
+        });
         let mut replaced = None;
         if let Some((state, _)) = &owner {
             inner.owner = state.clone();
@@ -976,6 +1003,10 @@ impl Hub {
         }
         for (&id, session) in &mut inner.sessions {
             let mut touched = false;
+            if let Some(frame) = &open_calls {
+                session.pending.open_calls = Some(frame.clone());
+                touched = true;
+            }
             if retention_changed && !session.pending.retention_changed {
                 session.pending.retention_changed = true;
                 touched = true;
@@ -1168,6 +1199,8 @@ impl Hub {
     pub fn live_clear(&self) {
         let mut inner = self.lock();
         inner.live.clear();
+        // A tab keeps the calls it shows, as it keeps its running shells (#603).
+        inner.open_calls = None;
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
@@ -1831,6 +1864,93 @@ mod tests {
         hub.live_apply(vec![entry("y", 0)], false);
         hub.live_clear();
         assert!(hub.take_live(&a).is_empty());
+    }
+
+    #[test]
+    fn the_list_of_open_calls_is_replaced_whole_also_when_a_thread_was_left_out() {
+        let calls = |thread: &str, ids: &[&str]| -> EventOpenCalls {
+            serde_json::from_value(serde_json::json!({
+                "thread_id": thread, "attempt_id": "a",
+                "calls": ids.iter().map(|id| serde_json::json!({
+                    "id": id, "name": "Bash", "received_at": "2027-01-01T00:00:00Z",
+                })).collect::<Vec<_>>(),
+            }))
+            .unwrap()
+        };
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        let apply = |owner: Option<(&str, OwnerEvent)>,
+                     open_calls: Option<(Vec<EventOpenCalls>, bool)>| {
+            hub.apply_events(
+                owner.map(|(id, event)| (connected(Some(id.into()), 1, None), event)),
+                [],
+                None,
+                Vec::new(),
+                EventUpdate {
+                    resync: owner.is_some(),
+                    open_calls,
+                    ..EventUpdate::default()
+                },
+            );
+        };
+        // The calls by Thread in the frame the tab is sent, if any, and whether a Thread was left out.
+        let told = |guard: &SessionGuard| {
+            let frame: serde_json::Value =
+                serde_json::from_str(&hub.take(guard).0.open_calls?).unwrap();
+            assert_eq!(frame["t"], "open_calls");
+            let threads = frame["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| {
+                    let ids = entry["calls"].as_array().unwrap().iter();
+                    let ids: Vec<_> = ids.map(|call| call["id"].as_str().unwrap()).collect();
+                    format!("{}:{}", entry["thread_id"].as_str().unwrap(), ids.join(","))
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some((threads, frame["incomplete"] == true))
+        };
+        let whole = |threads: &str| Some((threads.to_owned(), false));
+        let capped = |threads: &str| Some((threads.to_owned(), true));
+
+        let connect = Some(("one", OwnerEvent::Connected));
+        apply(
+            connect,
+            Some((vec![calls("x", &["1", "2"]), calls("y", &["3"])], false)),
+        );
+        assert_eq!(told(&tab), whole("x:1,2 y:3"));
+        apply(None, None);
+        assert_eq!(told(&tab), None, "a cut page says nothing of the list");
+        apply(
+            None,
+            Some((vec![calls("x", &["1", "2"]), calls("y", &["3"])], false)),
+        );
+        assert_eq!(told(&tab), None, "the same list again is not news");
+        apply(None, Some((vec![calls("x", &["1"])], true)));
+        assert_eq!(told(&tab), capped("x:1"), "nothing of the left-out y stays");
+        let (late, _) = hub.register().unwrap();
+        assert_eq!(told(&late), capped("x:1"), "a late tab");
+        apply(None, Some((vec![], false)));
+        assert_eq!(told(&tab), whole(""), "the last call left");
+
+        apply(None, Some((vec![calls("x", &["4"])], false)));
+        told(&tab);
+        let restart = Some(("two", OwnerEvent::Restarted));
+        apply(restart, Some((vec![calls("z", &["5"])], true)));
+        assert_eq!(
+            told(&tab),
+            capped("z:5"),
+            "a capped first list of another Core"
+        );
+        hub.live_clear();
+        assert_eq!(
+            told(&tab),
+            None,
+            "a lost connection leaves what the tab shows"
+        );
+        apply(connect, Some((vec![], false)));
+        assert_eq!(told(&tab), whole(""));
     }
 
     #[test]

@@ -1584,7 +1584,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, owner
   // One Work projection per Thread: the selected Thread's is the one its status and held rows read.
   const detail = handle?.detail.value.value;
   const work = selected ? model.work.value : threadWork({ read: handle?.work.value, shells, shellSummary: model.t.value("output.shellSummary"),
-    savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady,
+    savedMessageIds: model.acceptedSavedMessageIds(context), messageBodies: handle?.workBodies.value, connected: ownerReady, calls: model.data.openCalls(context.threadId),
     modelStep: own.get(context.threadId)?.summary.activity === "awaiting_model" ? { model: detail?.model ?? undefined } : undefined });
   const modelStep = work.modelStep;
   const count = countFact(work.count);
@@ -1740,7 +1740,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
         placement: foreground === undefined ? undefined : foreground ? "foreground" : "background" },
-      target: live ? { kind: "open", open: opener => open(row.id, opener) } : { kind: "none" } });
+      target: live && !row.call ? { kind: "open", open: opener => open(row.id, opener) } : { kind: "none" } });
   }
   for (const row of card?.work.pending ?? []) {
     const holder = live ? model.panelMessageHolder(context, row.id) : undefined;

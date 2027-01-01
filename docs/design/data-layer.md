@@ -277,6 +277,10 @@ Behind the capability `live.text` (`ui-core/src/livetext.ts`), which the bridge 
 when built with the Cargo feature `next-shellboy` (`bridge.md`). Without it no `live` frame ever
 arrives and the Conversation shows saved messages only, as on v0.10.0.
 
+`open_calls` (`bridge.md`) is not part of the preview and not of the history: `ShellboyData.openCalls(threadId)` is one
+Thread's part of the latest frame. Only `threadWork` reads it, together with the running shells: the status row, the
+Work tab and their counts. It is kept over a lost connection, a resync and a restart until the next frame replaces it.
+
 Frames: `live {thread_id, attempt_id, gap, deltas:[{offset, reasoning, text}]}` carries only what
 this tab has not been sent; `live_end {thread_id}` says no text is held for the Thread. They follow
 the client rule of `events-and-external-protocol` 2.5 (Shellboy):
