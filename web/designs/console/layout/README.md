@@ -119,7 +119,7 @@ decided by the width the sidebar has, not by a count of children or a breakpoint
 main area always keeps one row. A row in a bounded sidebar may be lower than its
 content, so a long tab page scrolls itself and an App beside it stays whole. Crossing
 the switch only moves the boxes: nothing is mounted again. Witness:
-`npm run check:sidebar-rows` (real Chrome). Layouts cannot set sizes or resize handles. A right
+`npm run check:sidebar-rows` (real Chrome, run by hand; not part of CI). Layouts cannot set sizes or resize handles. A right
 sidebar whose panels sit in one tab group, however wrapped, is bounded: the tab page
 scrolls. Any other right sidebar is a stack: panels and tab groups keep their own
 height and the sidebar scrolls (#733).

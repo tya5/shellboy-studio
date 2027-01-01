@@ -286,12 +286,12 @@ In `leftSidebar`, `rightSidebar`, and `main`, use `horizontal` for equal-width
 sections, `vertical` for stacked sections, or `tabs` for keyboard-navigable
 pages. In a sidebar, horizontal sections share a row only while each is at
 least 260 px wide; the others continue on the next row, in the same order. At
-the default sidebar widths that is one section per row. On phones, horizontal
-sections always stack in the same order; tabs stay as tabs. A layout has at most
-64 nodes and two levels of containers. Do not nest `tabs` inside `tabs`. Tabs can
-sit inside `horizontal` or `vertical`, or contain them. Header and footer do not
-take containers. There are no owner URLs, permissions, CSS, free positioning, or
-file-viewer slots.
+the default width of a docked sidebar that is one section per row. On phones,
+horizontal sections always stack in the same order; tabs stay as tabs. A layout
+has at most 64 nodes and two levels of containers. Do not nest `tabs` inside
+`tabs`. Tabs can sit inside `horizontal` or `vertical`, or contain them. Header
+and footer do not take containers. There are no owner URLs, permissions, CSS,
+free positioning, or file-viewer slots.
 
 ### Find a registered App for a layout
 
