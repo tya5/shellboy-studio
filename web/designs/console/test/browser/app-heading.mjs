@@ -20,7 +20,11 @@ const { createServer } = await import(pathToFileURL(require.resolve('vite')));
 const tokens = ['console', 'light'].map(n => readFileSync(resolve(`designs/console/system/tokens/${n}.css`), 'utf8')).join('\n');
 const uiCss = tokens + '\n' + readFileSync(resolve('../src/apps/ui.css'), 'utf8');
 const apiJs = readFileSync(resolve('../src/apps/api.js'), 'utf8');
-const appHtml = readFileSync(join(here, 'app-heading-app.html'), 'utf8');
+// The App's body is the one the App guide's example gives its reader, so the witness measures what an author gets by copying it (#767).
+const example = [...readFileSync(resolve('../src/apps/README.md'), 'utf8').matchAll(/```html\r?\n([^]*?)```/g)].map(match => match[1]).find(html => html.includes('sb-group-label'));
+const body = /<body[^>]*>/.exec(example ?? '')?.[0];
+assert(body, "the App guide's heading example has a body");
+const appHtml = readFileSync(join(here, 'app-heading-app.html'), 'utf8').replace('<body>', body);
 // The Japanese capture localises the fixture App's text; its markup and classes are unchanged.
 const japanese = appHtml.replace('lang="en"', 'lang="ja"').replace('>Usage<', '>使用量<').replace('>Weekly<', '>週間<').replace('>5-hour<', '>5時間<').replace('Synthetic sample App', '合成データのサンプル');
 const server = await createServer({ configFile: false, define: releaseVersions, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },

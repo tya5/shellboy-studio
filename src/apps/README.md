@@ -147,7 +147,7 @@ Studio adds no title or header around an App placed in a layout: it shows exactl
 
 ```html
 <link rel="stylesheet" href="/_shellboy/ui.css">
-<body style="padding: var(--space-8) var(--space-12)">
+<body style="margin: 0; padding: var(--space-8) var(--space-12)">
   <h2 class="sb-group-label">Usage</h2>
   <ul>
     <li>Weekly: 62%</li>
@@ -156,7 +156,7 @@ Studio adds no title or header around an App placed in a layout: it shows exactl
 </body>
 ```
 
-The class draws Studio's group-label look from the person's theme: caption type, medium weight and the muted colour; capital letters with letter spacing only when the page's `lang` is English. A heading that is first in its container takes no space above it. Its left edge is your own: pad the body's sides with `var(--space-12)` to line it up with Studio's sidebar headings. An App that wants no heading draws none.
+The class draws Studio's group-label look from the person's theme: caption type, medium weight and the muted colour; capital letters with letter spacing only when the page's `lang` is English. A heading that is first in its container takes no space above it. Its left edge is your own: remove the body's margin and pad its sides with `var(--space-12)` to line it up with Studio's sidebar headings. An App that wants no heading draws none.
 
 ## Patterns
 
