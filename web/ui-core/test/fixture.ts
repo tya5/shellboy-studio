@@ -9,6 +9,8 @@ import { signal } from "@preact/signals-core";
 import { connected, details, FakeOwnerDb, FakeTransport, pendingReply, respondAsOwner, settle, summary, type CallFrame } from "../../data/test/harness";
 import { ShellboyData } from "../../data/src";
 import { AppModel, noPending, type PendingAdapter, type PendingItem, type Route, type ViewName, type Lang } from "../src";
+/** The choice a test does not look at: nothing can be read of it. */
+const noChoice = { read: async () => ({ kind: "refused" as const, reason: "unavailable" as const }), write: async () => ({ kind: "refused" as const, reason: "unavailable" as const }) };
 
 export const NOW = Date.parse("2026-11-07T10:20:00+00:00");
 const at = (minute: number, second = 0) => `2026-11-07T10:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}.000000+00:00`;
@@ -349,7 +351,7 @@ function answerConnectionKind(db: FakeOwnerDb, kind: "http" | "agent") {
     file: { ...side, valid: true, error: null }, differs: false, differing_fields: [], restart: { all_fields_require_restart: true } } } : before(c);
 }
 
-export async function fixtureModel(options: Pick<import("../src/model").AppModelOptions, "onNavigate" | "back" | "arrangementRecord" | "start" | "keys"> & { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; localAttachments?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; unopened?: boolean; copy?: import("../../data/src/session-copy").SessionCopy; dataDir?: string; ownerMark?: string; newId?: () => string; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
+export async function fixtureModel(options: Pick<import("../src/model").AppModelOptions, "onNavigate" | "back" | "arrangementRecord"> & Partial<Pick<NonNullable<import("../src/model").AppModelOptions["choices"]>, "start" | "keys" | "personal">> & { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; initialOwner?: import("../../data/src/protocol").OwnerState; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; localAttachments?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; unopened?: boolean; copy?: import("../../data/src/session-copy").SessionCopy; dataDir?: string; ownerMark?: string; newId?: () => string; ownerContext?: import("../../data/src").OwnerContext; connectionKind?: "http" | "agent" } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
@@ -370,7 +372,7 @@ export async function fixtureModel(options: Pick<import("../src/model").AppModel
   }
   if (options.ownerResponds) respondAsOwner(t, db, options.ownerResponds);
   options.configureData?.(data);
-  const model = new AppModel({ data, scheduler: options.scheduler ?? idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540, copy: options.copy, onNavigate: options.onNavigate, back: options.back, arrangementRecord: options.arrangementRecord, start: options.start, keys: options.keys });
+  const model = new AppModel({ data, scheduler: options.scheduler ?? idleScheduler, unreadPreferences: options.unreadPreferences, lang: options.lang, ...(options.realPending ? {} : { pending: options.pending ?? noPending }), nowMs: options.nowMs ?? (() => NOW), offsetMinutes: () => 540, copy: options.copy, onNavigate: options.onNavigate, back: options.back, arrangementRecord: options.arrangementRecord, choices: (options.start || options.keys) && { start: options.start ?? noChoice, keys: options.keys ?? { ...noChoice, proposal: noChoice.read }, personal: options.personal ?? signal(true) } });
   if (options.route === "conversation" && options.threadId) model.applyRoute({ view: "conversation", threadId: options.threadId });
   else if (options.route) model.applyRoute({ view: options.route, ...(options.section && { section: options.section }), ...(options.route === "analytics" && options.threadId ? { threadId: options.threadId } : {}) });
   model.start();

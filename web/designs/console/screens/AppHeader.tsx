@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
+import { routeDocument } from "../../../ui-core/src/arrangement";
 import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Icon } from "../system/components/Icon";
@@ -28,7 +29,8 @@ export function useAppPage(model: AppModel, narrow: boolean) {
   useLayoutEffect(() => {
     const was = before.current;
     before.current = route;
-    if (route.appName !== undefined && route.appName === model.startSelection?.opened.peek()) return;
+    const shown = routeDocument(route);
+    if (shown !== undefined && shown === model.startSelection?.opened.peek()) return;
     if (!narrow || (was.appName === undefined) === (route.appName === undefined)) return;
     focusHeader();
   }, [route]);

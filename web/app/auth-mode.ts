@@ -1,11 +1,11 @@
 import type { Lang } from '../ui-core/src/i18n';
 import './auth-mode.css';
-import { effect, signal, type ReadonlySignal } from '@preact/signals-core';
+import { computed, effect, signal, type ReadonlySignal } from '@preact/signals-core';
 
-const confirmed = signal(false), front = signal(false);
+const confirmed = signal(false), front = signal<boolean>();
 export const teamOidc: ReadonlySignal<boolean> = confirmed;
-/** A Team front serves this page, by either of its sign-ins: Studio's own choices are not a Team's. */
-export const team: ReadonlySignal<boolean> = front;
+/** Confirmed: no Team front serves this page, by either of its sign-ins. Studio's own choices are not a Team's. */
+export const personal: ReadonlySignal<boolean> = computed(() => front.value === false);
 let generation = 0;
 let stopWarningLanguage: (() => void) | undefined;
 function decodeMode(value: unknown): 'oidc' | 'authenticated' | 'no-auth' | 'unknown' {
@@ -29,8 +29,8 @@ export async function showAuthMode(language: ReadonlySignal<Lang>): Promise<void
   } catch { /* Unavailable mode confirms neither OIDC nor no-auth. */ }
   if (current !== generation) return;
   confirmed.value = mode === 'oidc';
-  front.value = served;
   if (mode === 'unknown') return;
+  front.value = served;
   if (mode === 'oidc' || mode === 'authenticated') {
     stopWarningLanguage?.();
     stopWarningLanguage = undefined;

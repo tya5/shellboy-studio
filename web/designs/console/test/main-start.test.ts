@@ -17,6 +17,8 @@ let db: FakeOwnerDb;
 let refuse: ((command: string) => { ok: false; code: string } | undefined) | undefined;
 let params: unknown[];
 let mode: object;
+/** The first read of the sign-in mode has no answer. */
+let modeUnread: boolean;
 let choices: { directory: string | null; reply: Reply }[];
 let arrived: (() => void) | undefined;
 const undo: (() => void)[] = [];
@@ -59,6 +61,7 @@ beforeEach(() => {
   refuse = undefined;
   params = [];
   mode = { authentication_required: true };
+  modeUnread = false;
   const plain = db.answer.bind(db);
   db.answer = call => refuse?.(call.command) ?? (call.command === "apps.launch.spec" ? { ok: true, result: { name: "today", title: "Today, renamed", params } }
     : call.command === "apps.open" ? { ok: true, result: { name: "today", title: "Today, renamed", params: {}, labels: [], url: "about:blank#app", session: "s1" } } : plain(call));
@@ -67,7 +70,11 @@ beforeEach(() => {
   vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
   choices = [];
   vi.stubGlobal("fetch", (path: string) => {
-    if (path === "/auth-mode") return Promise.resolve(Response.json(mode));
+    if (path === "/auth-mode") {
+      const answer = modeUnread ? new Response(null, { status: 503 }) : Response.json(mode);
+      modeUnread = false;
+      return Promise.resolve(answer);
+    }
     const url = new URL(path, "http://studio.test");
     if (url.pathname !== "/start-selection") return Promise.resolve(new Response(null, { status: 404 }));
     return new Promise<Response>(reply => {
@@ -149,6 +156,29 @@ it.each([["a gateway", false], ["OIDC", true]])("offers no choice on a page that
   await shown(() => says("Locations"));
   expect(says("Startup")).toBe(false);
   expect(choices).toEqual([]);
+});
+
+it("offers no choice while the sign-in mode is unknown, nor once it turns out to be a Team's", async () => {
+  modeUnread = true;
+  mode = { authentication_required: true, team: true, team_oidc: false };
+  await openPage();
+  hello("/data/a", connected("a"));
+  await shown(() => title() === "Release 2.4");
+  location.hash = "#/settings/general";
+  await shown(() => says("Locations"));
+  expect(says("Startup")).toBe(false);
+  expect(choices).toEqual([]);
+});
+
+it("starts with the conversation when the sign-in mode could not be read, and offers the choice once it is", async () => {
+  modeUnread = true;
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  await shown(() => title() === "Release 2.4");
+  location.hash = "#/settings/general";
+  await shown(() => says("Startup") && says("Today"));
+  expect(opened("apps.launch.spec")).toBe(0);
 });
 
 it("opens the chosen App on a phone without moving the focus, and Back still gives it to the conversation's title", async () => {

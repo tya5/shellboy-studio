@@ -15,7 +15,7 @@ import type { PageFileEffects } from "../data/src/thread-export";
 import { parseStandaloneLaunch } from "../ui-core/src/app-launch-route";
 import { browserScheduler } from "../ui-core/browser-scheduler";
 import { RetainedBudget } from "../data/src/retained-budget";
-import { showAuthMode, team, teamOidc } from "./auth-mode";
+import { personal, showAuthMode, teamOidc } from "./auth-mode";
 import { signOut } from "./team-session";
 import { customThemes } from "./custom-themes";
 import { createUpdatePreference } from "./update-preference";
@@ -123,8 +123,7 @@ async function main(): Promise<void> {
   const model = new AppModel({
     scheduler,
     data,
-    keys: standalone || team.peek() ? undefined : createKeysClient(),
-    start: standalone || team.peek() ? undefined : createStartClient(),
+    choices: standalone ? undefined : { keys: createKeysClient(), start: createStartClient(), personal },
     enrolledAnswers,
     copy,
     lang: prefs.value.lang,

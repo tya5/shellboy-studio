@@ -2,7 +2,7 @@ import { PendingOffer } from "./pending-offer";
 import { ShortcutSelection } from "./shortcut-selection";
 import type { KeysClient } from "./kept-keys";
 import { StartSelection, type StartClient } from "./start-selection";
-import { appDocument, panesOf, arrangementIds, arrangementThreads, threadArrangement, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
+import { appDocument, routeDocument, panesOf, arrangementIds, arrangementThreads, threadArrangement, currentPane, documentRoute, isThreadDocument, currentThreadPane, hasMultiplePanes, oneColumn, offersSplit, paneFor, project, reduceArrangement, revealArrangementAddress, type Arrangement, type ArrangementAct, type ArrangementSize, type SplitDirection, type TabMove } from "./arrangement";
 import type { ArrangementRecord } from "./arrangement-record";
 import { refusalDiagnostic, refusalWords, type RefusalOperation } from "./refusal-words";
 import type { PendingHoldCut } from "../../data/src/pending-hold";
@@ -176,8 +176,8 @@ export interface AppModelOptions {
   /** Goes to the Studio screen before this one; false when there is none. */
   back?: () => boolean;
   arrangementRecord?: ArrangementRecord;
-  start?: StartClient;
-  keys?: KeysClient;
+  /** Studio's own choices. They are one person's: nobody has them while a Team front serves the page, or while that is not known. */
+  choices?: { keys: KeysClient; start: StartClient; personal: ReadonlySignal<boolean> };
 }
 
 type RetainedReceivedAsk = { fact: ReceivedAsk; exact?: boolean };
@@ -553,9 +553,10 @@ export class AppModel {
   readonly scheduler: AppModelOptions["scheduler"];
 
   private readonly rescueConversation: boolean;
-  readonly pendingOffer?: PendingOffer;
-  readonly shortcuts?: ShortcutSelection;
-  readonly startSelection?: StartSelection;
+  private readonly choices = signal<ReturnType<AppModel["openChoices"]>>();
+  get pendingOffer(): PendingOffer | undefined { return this.choices.value?.pending; }
+  get shortcuts(): ShortcutSelection | undefined { return this.choices.value?.shortcuts; }
+  get startSelection(): StartSelection | undefined { return this.choices.value?.start; }
 
   constructor(options: AppModelOptions) {
     this.rescueConversation = options.rescueConversation === true;
@@ -563,37 +564,14 @@ export class AppModel {
     this.unreadPreferences = options.unreadPreferences;
     this.source = options.data;
     this.data = options.data;
-    if (options.keys) {
-      const pending = this.pendingOffer = new PendingOffer(() => {
-        const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
-        return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
-          directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
-          connected: this.data.availability.value === "connected" };
-      });
-      this.disposers.push(() => pending.close());
-      const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, this.data.dataDir,
-        () => bridgeOpen(this.data), pending, this.data.bridgeOwnerKey);
-      let directory: string | undefined;
+    if (options.choices) {
+      const { keys, start, personal } = options.choices;
       this.disposers.push(effect(() => {
-        const next = this.data.bridgeOwnerKey.value, open = bridgeOpen(this.data);
-        untracked(() => {
-          if (directory !== next) { directory = next; shortcuts.directoryChanged(); }
-          if (open) void shortcuts.read();
-        });
-      }), () => shortcuts.close());
-    }
-    if (options.start) {
-      const start = this.startSelection = new StartSelection(options.start, this.data.dataDir, this.data.bridgeOwnerKey);
-      const open = computed(() => bridgeOpen(this.data));
-      const shown = computed(() => this.route.value.view === "settings" && settingsSection(this.route.value) === "general");
-      let wasShown = false;
-      // Read when the bridge opens, and again when its card is opened.
-      this.disposers.push(effect(() => {
-        void this.data.bridgeOwnerKey.value;
-        const now = shown.value, left = wasShown && !now;
-        wasShown = now;
-        if (open.value && !left) untracked(() => void start.read());
-      }), start.close);
+        if (!personal.value) return;
+        const choices = untracked(() => this.openChoices(keys, start));
+        this.choices.value = choices;
+        return () => { this.choices.value = undefined; choices.close(); };
+      }));
     }
 
     this.enrolledAnswers = options.enrolledAnswers;
@@ -628,7 +606,7 @@ export class AppModel {
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = (hash, route, mode) => {
-      this.startSelection?.moved(route.appName);
+      this.choices.peek()?.start.moved(route);
       options.onNavigate?.(hash, route, mode);
     };
     this.back = options.back;
@@ -773,7 +751,7 @@ export class AppModel {
         if (saved || route.appName !== undefined) this.changeRoute(route);
       }));
     }));
-    if (this.startSelection) this.disposers.push(effect(() => this.openStartApp(this.startSelection!)));
+    this.disposers.push(effect(() => { const start = this.startSelection; if (start) this.openStartApp(start); }));
     this.disposers.push(effect(() => {
       const visible = this.visibleThreadIds.value;
       const showing = this.route.value.view === "conversation";
@@ -1178,11 +1156,42 @@ export class AppModel {
     if (now - this.coarseNow.peek() >= COARSE_TICK_MS) this.coarseNow.value = now;
   }
 
+  /** Studio's own choices for the time they are offered: the shortcuts with their trial, and the App of a start. */
+  private openChoices(keys: KeysClient, startClient: StartClient) {
+    const pending = new PendingOffer(() => {
+      const owner = this.source.owner.value, binding = this.route.value.view === "conversation" ? this.binding.value : undefined;
+      return { binding: binding && this.visibleThreadIds.value.includes(binding.threadId) && !binding.missingThread.value ? binding : undefined,
+        directory: this.data.ownerDataDir.value, instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined,
+        connected: this.data.availability.value === "connected" };
+    });
+    const shortcuts = new ShortcutSelection(keys, this.data.dataDir, () => bridgeOpen(this.data), pending, this.data.bridgeOwnerKey);
+    let directory: string | undefined;
+    const readKeys = effect(() => {
+      const next = this.data.bridgeOwnerKey.value, open = bridgeOpen(this.data);
+      untracked(() => {
+        if (directory !== next) { directory = next; shortcuts.directoryChanged(); }
+        if (open) void shortcuts.read();
+      });
+    });
+    const start = new StartSelection(startClient, this.data.dataDir, this.data.bridgeOwnerKey);
+    const open = computed(() => bridgeOpen(this.data));
+    const shown = computed(() => this.route.value.view === "settings" && settingsSection(this.route.value) === "general");
+    let wasShown = false;
+    // Read when the bridge opens, and again when its card is opened.
+    const readStart = effect(() => {
+      void this.data.bridgeOwnerKey.value;
+      const now = shown.value, left = wasShown && !now;
+      wasShown = now;
+      if (open.value && !left) untracked(() => void start.read());
+    });
+    return { pending, shortcuts, start, close: () => { readKeys(); readStart(); start.close(); shortcuts.close(); pending.close(); } };
+  }
+
   // ---- navigation ----
 
   /** The location changed from outside (a link, the back button). */
   applyRoute(route: Route): void {
-    this.startSelection?.moved(route.appName);
+    this.choices.peek()?.start.moved(route);
     // Both popstate and hashchange may report the same replay.
     this.changeRoute(route);
   }
@@ -1285,6 +1294,7 @@ export class AppModel {
     const next = reduceArrangement(state, undefined, { kind: "reveal", id, replacing: from })!;
     if (formatRoute(this.route.peek()) !== formatRoute(asked)) { this.setArrangement({ ...next, current: state.current, activation: state.activation }); return; }
     const route = documentRoute(id);
+    this.choices.peek()?.start.answered(from, id);
     batch(() => { this.setArrangement(next); this.tryRoute(route); });
     this.onNavigate(formatRoute(route), route, "replace");
   }
@@ -1424,7 +1434,7 @@ export class AppModel {
       // Without launch values, as a card does: the App says whether it needs any, and then its form asks.
       const open = arrangementIds(tabs).map(documentRoute).find(tab => tab.appName === chosen.artifact_id && !tab.appQuery);
       this.navigate(open ?? { view: "conversation", appName: chosen.artifact_id });
-      start.opened.value = chosen.artifact_id;
+      start.opened.value = routeDocument(this.route.peek());
     });
   }
 
@@ -1893,7 +1903,7 @@ export class AppModel {
         record = sending;
       }
       if (kind === "plain" && draftTarget) this.pageDrafts.clear(draftTarget);
-      if (!retry && draftTarget) this.pendingOffer?.dispatched(threadId);
+      if (!retry && draftTarget) this.choices.peek()?.pending.dispatched(threadId);
     });
     const out: Outcome<MessageAccepted> = payload.command === "draft.submit" && withImages
       ? await this.ops.submitAttachmentDraft(payload.thread, instance, payload.draft, dispatchCurrent, operationId)

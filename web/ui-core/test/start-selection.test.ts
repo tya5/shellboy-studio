@@ -1,5 +1,6 @@
 import { signal } from "@preact/signals-core";
 import { expect, it, vi } from "vitest";
+import { appDocument, documentRoute } from "../src/arrangement";
 import { StartSelection, type StartChoice, type StartClient } from "../src/start-selection";
 import type { ChoiceAnswer } from "../src/studio-choice";
 
@@ -68,5 +69,20 @@ it("keeps a late answer of the directory before out of the one in use", async ()
   await now;
   expect(start.choice.value).toBe(other);
   expect(start.starting.value).toBe(false);
+  start.close();
+});
+
+it("knows what this start opened through its launch's own answer only, in this directory only", () => {
+  const owner = signal<string | undefined>("a"), asked = appDocument("today"), answered = appDocument("today", "month=June");
+  const start = new StartSelection({ read: async () => today, write: async () => lost }, signal("/data"), owner);
+  const open = () => { start.opened.value = asked; start.answered(asked, answered); start.moved(documentRoute(answered)); };
+  open();
+  expect(start.opened.value).toBe(answered);
+  // The same App with other values is another document, which a person asked for.
+  start.moved(documentRoute(appDocument("today", "month=July")));
+  expect(start.opened.value).toBeUndefined();
+  open();
+  owner.value = "b";
+  expect(start.opened.value).toBeUndefined();
   start.close();
 });

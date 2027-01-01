@@ -1,5 +1,7 @@
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
+import { routeDocument } from "./arrangement";
 import type { MessageKey } from "./i18n";
+import type { Route } from "./route";
 import type { ChoiceAnswer, ChoiceClient, ChoiceWrite } from "./studio-choice";
 
 /** The App that opens when Studio starts. `title` names it where the App itself cannot be read. */
@@ -27,8 +29,8 @@ export class StartSelection {
    */
   readonly starting = signal(false);
   /**
-   * The App this start opened, until the page goes elsewhere. No person asked for it on this page, so showing it puts the
-   * focus on no control (the page stays where a loaded page starts).
+   * The document (arrangement key) this start opened, until the page goes elsewhere or to another data directory. No
+   * person asked for it on this page, so showing it puts the focus on no control (the page stays where a loaded page starts).
    */
   readonly opened = signal<string>();
   private readonly held = computed(() => { void this.ownerKey.value; return new Held(); });
@@ -45,16 +47,19 @@ export class StartSelection {
     let known: string | undefined;
     this.close = effect(() => {
       const next = ownerKey.value;
-      if (known !== undefined && next !== undefined && next !== known) this.starting.value = false;
+      if (known !== undefined && next !== undefined && next !== known) batch(() => { this.starting.value = false; this.opened.value = undefined; });
       known = next ?? known;
     });
   }
 
-  /** The page goes to `app`, or to a screen of no App: the intent ends, and so does what it opened unless that is still shown. */
-  moved(app: string | undefined): void {
+  /** The page goes to `route`: the intent ends, and so does what it opened unless that is still shown. */
+  moved(route: Route): void {
     this.starting.value = false;
-    if (this.opened.peek() !== app) this.opened.value = undefined;
+    if (this.opened.peek() !== routeDocument(route)) this.opened.value = undefined;
   }
+
+  /** The launch this start asked for was answered: the App's own address takes the place of the asked one. */
+  answered(asked: string, document: string): void { if (this.opened.peek() === asked) this.opened.value = document; }
 
   async read() {
     const held = this.held.peek(), directory = this.directory.peek();
