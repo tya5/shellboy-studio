@@ -50,7 +50,8 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
 /** The close icon's name is always the Close word; WorkSheet owns it, so no caller can name the icon otherwise (Studio 640). */
 type CloseControl = {
   placement?: "header" | "footer" | "compact-footer";
-  focus?: "initial" | { transition: string } | undefined;
+  /** `sheet`: nobody pressed anything to open this sheet, so where the body has no field the sheet itself takes the focus. */
+  focus?: "initial" | "sheet" | { transition: string } | undefined;
   /**
    * The footer Cancel (Studio 640). Its word never changes: `state` is `running` while a sent action cannot be stopped,
    * and absent where Cancel still stops the work. A sheet with no action left passes none, and its footer goes.
@@ -148,13 +149,14 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   const bodyId = `work-sheet-body-${useId()}`;
   const { placement = "header", focus } = close;
   const dialog = useWorkSheetDialog({ open, onClose, getReturnFocusTarget, dismissOnOutside, committedReturn });
-  const focusRequested = focus !== undefined;
+  const onSheet = focus === "sheet";
+  const focusRequested = focus !== undefined && !onSheet;
   const transition = typeof focus === "object" ? focus.transition : undefined;
   useLayoutEffect(() => {
     if (open && focusRequested) (cancelButton.current ?? closeButton.current)?.focus();
     // Without a requested target, the body's first tab stop takes the focus, and the heading's close icon only when the body has
     // none (Studio 640). Focus the body already took stays.
-    else if (open && body.current && !body.current.contains(document.activeElement)) (tabStops(body.current)[0] ?? closeButton.current)?.focus();
+    else if (open && body.current && !body.current.contains(document.activeElement)) (tabStops(body.current)[0] ?? (onSheet ? dialog.ref.current : closeButton.current))?.focus();
   }, [open, focusRequested, transition]);
   const retireAction = (action: HTMLElement) => {
     if (action.contains(document.activeElement)) (cancelButton.current ?? closeButton.current)?.focus({ preventScroll: true });
@@ -180,7 +182,7 @@ function WorkSheetDialog({ t, outcome, open, title, close, onClose, children, ro
   const iconClose = <IconButton buttonRef={closeButton} onClick={onClose} glyph="settings.close" label={t("common.close")} />;
   const cancel = close.cancel;
   const closeAction = inFooter && cancel ? <Button buttonRef={cancelButton} variant="ghost" state={cancel.state} onClick={onClose}>{cancel.label}</Button> : null;
-  return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
+  return <dialog {...dialog} tabIndex={onSheet ? -1 : undefined} autofocus={onSheet || undefined} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{iconClose}</div>
     <div ref={body} id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider></div>
     {outcome ? <div class="work-sheet-outcome" data-sheet-outcome={outcome.kind}>{outcome.kind !== "result" ? <Notice tone={outcome.kind === "refused" ? "bad" : "wait"} actions={outcome.action ? <OutcomeRetry t={t} action={outcome.action} buttonRef={bindRetryButton} /> : outcome.dismiss ? <IconButton glyph="settings.close" label={t("conn.noticeDismiss")} onClick={outcome.dismiss} /> : undefined}>{outcome.message}{outcome.diagnostic && <> {outcome.diagnostic}</>}</Notice>

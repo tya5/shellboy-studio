@@ -26,6 +26,11 @@ export class StartSelection {
    * it, the App's own included, and so does another data directory.
    */
   readonly starting = signal(false);
+  /**
+   * The App this start opened, until the page goes elsewhere. No person asked for it on this page, so showing it puts the
+   * focus on no control (the page stays where a loaded page starts).
+   */
+  readonly opened = signal<string>();
   private readonly held = computed(() => { void this.ownerKey.value; return new Held(); });
   readonly choice = computed(() => this.held.value.choice.value);
   readonly reading = computed(() => this.held.value.reading.value);
@@ -43,6 +48,12 @@ export class StartSelection {
       if (known !== undefined && next !== undefined && next !== known) this.starting.value = false;
       known = next ?? known;
     });
+  }
+
+  /** The page goes to `app`, or to a screen of no App: the intent ends, and so does what it opened unless that is still shown. */
+  moved(app: string | undefined): void {
+    this.starting.value = false;
+    if (this.opened.peek() !== app) this.opened.value = undefined;
   }
 
   async read() {

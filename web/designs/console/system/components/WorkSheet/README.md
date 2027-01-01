@@ -74,7 +74,9 @@ Use `compact-footer` when confirmation and refusal share the compact title,
 body and footer spacing. Pass the main action as `confirmation`, `visible` while it can be confirmed. Use `focus: { transition }` to refocus Cancel on a change of interaction phase
 without reopening the modal or depending on its label. Without `close.focus`, the body's first tab stop
 (`tabStops`: never a hidden or retired control) takes the focus, and the icon only when the body has none;
-focus the body already holds stays.
+focus the body already holds stays. Use `focus: "sheet"` for a sheet that no press opened (the App that Studio's
+start opens): where the body has no field, the sheet itself takes the focus instead of the icon, and Tab goes to
+its first control. The sheet is not a control and draws no ring of its own.
 
 `WorkSheetRetiringRegion` holds content that retires with its source (a preview's options). On retirement it hands
 off only the focus it owned, to Cancel (else the icon), then drops what it showed; it never keeps a retired
