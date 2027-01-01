@@ -530,9 +530,10 @@ export class Insights {
   readonly byThread: UsageReader;
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
-  private readonly ownerScope = signal<{ instanceId: string | null; directory: string | undefined } | undefined>(undefined);
+  private readonly ownerInstance = signal<string | null | undefined>(undefined);
   private readonly drilldownThread = signal<ThreadContext | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
+  private readonly stopOwnerMoves: () => void;
   private readonly compactionThread = signal<ThreadContext | undefined>(undefined);
   private readonly compactionRead: EpochReader<CompactionRows, ReadSource<CompactionRows>>;
   readonly compaction = computed(() => ({ ...this.compactionRead.state.value, threadId: this.compactionThread.value?.threadId }));
@@ -559,6 +560,7 @@ export class Insights {
     private readonly options: InsightsOptions,
   ) {
     this.sel = signal(this.capture("days", 7));
+    this.stopOwnerMoves = options.observeUsageTransport(event => { if (event === "owner-moved") this.retireOwnerResources(); });
     const epoch = () => this.epoch.value;
     const period = () => this.sel.value;
     this.daily = new UsageReader(epoch, ops, () => periodBucket(period()), period, options.observeUsageTransport);
@@ -566,10 +568,10 @@ export class Insights {
     this.byThread = new UsageReader(epoch, ops, "thread", period, options.observeUsageTransport);
     this.compactionRead = new EpochReader(() => {
       const thread = this.compactionThread.value;
-      return thread === undefined ? undefined : JSON.stringify([epoch(), this.ownerScope.value, thread.threadId]);
+      return thread === undefined ? undefined : JSON.stringify([epoch(), this.ownerInstance.value, thread.threadId]);
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
-      const owner = this.ownerScope.value?.instanceId;
+      const owner = this.ownerInstance.value;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
@@ -726,14 +728,25 @@ export class Insights {
     return new UsageWalk(this.ops, "model", period, context, this.options.observeUsageTransport);
   }
 
-  /** Owner identity fences non-period reads without restarting the bound usage walks. */
-  observePeriodOwner(instanceId: string | null, directory: string | undefined): void {
-    const prior = this.ownerScope.peek();
-    if (prior && prior.instanceId === instanceId && prior.directory === directory) return;
+  private retireOwnerResources(): void {
+    this.cancelReads();
+    this.shown = undefined;
+    this.ownerInstance.value = undefined;
+    this.thread.value = { ...nothing, threadId: undefined };
+    for (const target of [this.memory, this.storage, this.index, this.receipts, this.bridge, this.catalog] as Signal<ReadState<unknown>>[]) {
+      // Late replies from the retired owner cannot republish a cleared fact.
+      latestRead.set(target, (latestRead.get(target) ?? 0) + 1);
+      target.value = nothing;
+    }
+  }
+
+  /** A Core restart fences non-period reads but keeps the same owner's accepted facts. */
+  observePeriodOwner(instanceId: string | null): void {
+    if (this.ownerInstance.peek() === instanceId) return;
     this.rolling.clearSelection();
     this.cancelReads();
     this.freshResources = true;
-    this.ownerScope.value = { instanceId, directory };
+    this.ownerInstance.value = instanceId;
   }
 
   selectBucketThreads(key: string): void {
@@ -758,6 +771,7 @@ export class Insights {
   }
 
   dispose(): void {
+    this.stopOwnerMoves();
     this.disposeDrilldown();
     this.clearBucketThreads();
     this.activate(undefined);
@@ -929,8 +943,6 @@ export class Insights {
 
   /** One GET to the connection's model list. Only ever from an explicit press. */
   async readCatalog(connection?: string): Promise<void> {
-    this.catalog.value = { ...this.catalog.peek(), loading: true };
-    const out = await this.ops.modelList(connection !== undefined ? { connection } : {});
-    this.catalog.value = out.ok ? { loading: false, value: out.value, error: undefined } : { ...this.catalog.peek(), loading: false, error: out.error };
+    await readInto(this.catalog, () => this.ops.modelList(connection !== undefined ? { connection } : {}), value => value);
   }
 }
