@@ -5,7 +5,7 @@
 - **Why:** A compact row is scannable and leaves the answer controls to the selected question.
 - **Source:** 出典なし（この Studio で決めた）
 
-One question in the Awaiting you list: Thread title, age and the question. The current one takes the `wait` ground. It opens the QuestionCard.
+One question in the Awaiting you list: Thread title, age and the question. The current one takes the `wait` ground beside its card; the phone's Inbox shows no card beside the list, so no row is current there (#756). It opens the QuestionCard.
 
 Styles are colocated in `system/components/QuestionItem/style.css`.
 

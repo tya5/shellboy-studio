@@ -285,6 +285,8 @@ export class AppModel {
       !this.rescueConversation && (anchor === undefined || !!paneFor(this.arrangement.value, anchor)) && !this.tabDeleted(id);
   }
   readonly route = computed(() => this.selection.value.route);
+  /** The shown entry's visit, by identity: a replay keeps it; leaving and coming back does not. */
+  readonly visit = computed(() => this.selection.value.visit);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
   readonly insights: Insights;
   readonly branches: Branches;
@@ -1400,10 +1402,13 @@ export class AppModel {
     }
   }
 
-  openInboxQuestion(id: string): void {
+  openInboxQuestion(id: string, fromList?: true, mode?: "push" | "replace"): void {
     this.pending.handoff?.(id);
-    this.navigate({ view: "inbox", messageId: id });
+    this.navigate({ view: "inbox", messageId: id, fromList }, mode);
   }
+
+  /** From a question that stands alone to the Inbox list: a step back when the list opened it, else the list in its place. */
+  leaveInboxQuestion(): void { if (!this.route.peek().fromList || !this.back?.()) this.navigate({ view: "inbox" }, "replace"); }
 
   openSentQuestionInInbox(id: string): void {
     const detail = this.panelDetail.peek();

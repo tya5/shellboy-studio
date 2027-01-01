@@ -13,6 +13,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import { WatchClock, watchBaseline, watchReady } from "../../../test-support/enrolled-watch";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
+import type { InboxEntry } from "../screens/Inbox";
 import { EnrolledInboxFixture } from "./fixtures/enrolled-inbox-view";
 
 /** The state mark in the group heading, by its name (Studio 608). */
@@ -308,8 +309,10 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
     if (path === "changes" || path === "question-changes") {
       return new Promise(resolve => { waits.push({ path, body, resolve }); for (const notify of watchers) notify(); });
     }
+    if (path === "answer") return new Promise(resolve => { answer = resolve; });
     return new Promise(() => {});
   };
+  let answer: (reply: unknown) => void;
   /** The next unanswered wait request; it must satisfy `expectation`. */
   const nextWait = (expectation: (wait: Wait) => boolean) => new Promise<Wait>((resolve, reject) => {
     const take = () => {
@@ -348,11 +351,44 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budg
     await act(async () => { join.resolve(ready("joined", named({ fence: { position: "at", coverage: "covered" } }))); });
   };
   const close = async () => { await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); }); host.remove(); };
-  return { answers, host, t, label, button, nextWait, ready, named, open, close, nextQuestionsRead, replaceQuestions: (next: typeof replacement) => { replacement = next; }, reads: () => reads };
+  return { answers, owners, endpoint, grant, answered: (result: string) => answer({ owner: endpoint, state: "ready", result }), host, t, label, button, nextWait, ready, named, open, close, nextQuestionsRead, replaceQuestions: (next: typeof replacement) => { replacement = next; }, reads: () => reads };
 }
 
 const namedQuestion = (i: number) => ({ thread_id: "asking-thread", message_id: `seed-${i}`, excerpt: `Prior question ${i}`, text_answer: true,
   order_key: ["2026-12-13T01:00:00Z", String(i).padStart(3, "0")] });
+
+it("opens another Core's question alone at phone width, for its own grant only, and takes its accepted answer also after it closed", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0), namedQuestion(1)]);
+  const clear = vi.fn(), sent: Promise<boolean>[] = [];
+  const entry = (grant: string, messageId: string): InboxEntry => ({ narrow: true, question: undefined, row: { messageId, endpoint: owner.endpoint, grant }, fromList: true,
+    visit: { grant }, directory: undefined, answered: { current: false }, next() {}, leave() {}, clear });
+  const show = (grant: string, messageId: string) => act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry(grant, messageId)} sent={accepted => sent.push(accepted)} />, owner.host); });
+  const field = () => owner.host.querySelector("textarea");
+  try {
+    await owner.open();
+    const shown = domPublication(owner.host, () => !!field());
+    try { await show(owner.grant, "seed-0"); await shown.promise; } finally { shown.dispose(); }
+    expect(owner.button("Back to Inbox")).toBeDefined();
+    expect(owner.host.textContent).toContain("Prior question 0");
+    expect(owner.host.textContent).not.toContain("Prior question 1");
+    await act(async () => { field()!.value = "Yes."; field()!.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { owner.button(owner.t("inbox.answerResume"))!.click(); });
+    const change = await owner.nextWait(wait => wait.body.cursor === "joined");
+    const gone = domPublication(owner.host, () => !!owner.host.textContent?.includes(owner.t("panel.requestUnavailable")));
+    try {
+      await act(async () => { change.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-0" }] }))); });
+      await gone.promise;
+    } finally { gone.dispose(); }
+    expect(owner.host.textContent).not.toContain("Prior question 1");
+    owner.answered("answered");
+    expect(await Promise.all(sent)).toEqual([true]);
+    expect(clear).not.toHaveBeenCalled();
+    await show("c".repeat(64), "seed-1");
+    expect(clear).toHaveBeenCalled();
+    expect(owner.button("Back to Inbox")).toBeUndefined();
+    expect(owner.host.textContent).toContain("Prior question 1");
+  } finally { await owner.close(); }
+});
 
 it("applies an enrolled answer-grant withdrawal without rereading questions", async () => {
   const owner = await namedEnrolledOwner([namedQuestion(0)]);

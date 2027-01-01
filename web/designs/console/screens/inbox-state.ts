@@ -1,11 +1,13 @@
 import { formatAge } from "../../../ui-core/src/format";
 import type { OwnerScope } from "../../../ui-core/src/owner-connection";
 import type { PendingAdapter } from "../../../ui-core/src/pending";
+import type { InboxRow } from "../../../ui-core/src/route";
+import { readFailed } from "../../../ui-core/src/accepted-page";
 
 export type InboxAction =
   | { type: "answer"; id: string; input: Parameters<PendingAdapter["answer"]>[1] }
   | { type: "cancel"; id: string };
-export type InboxIntent = InboxAction | { type: "pick"; id: string }
+export type InboxIntent = InboxAction | { type: "pick"; id: string; recipient?: string } | { type: "openEnrolled"; row: InboxRow }
   | { type: "clearTarget" | "moreHuman" | "retryHuman" | "retryHandoff" | "moreRecipients" | "retryRecipients" } | { type: "moreGroup" | "retryGroup"; name: string };
 export type InboxState = {
   owner?: OwnerScope;
@@ -24,6 +26,18 @@ export function nextHumanQuestion(loaded: boolean | undefined, items: readonly {
   const index = items.findIndex(item => item.id === shown);
   const next = items[(index + 1) % items.length]?.id;
   return next === shown ? undefined : next;
+}
+
+/**
+ * The question a history entry names by its row, against that row's list. `absent`: the last accepted list does not hold it, nor
+ * did one in this visit, so the entry names nothing; a question that was shown and then left the list is `unavailable`.
+ */
+export type RowStatus = "shown" | "loading" | "failed" | "unavailable" | "absent";
+export function rowStatus(list: { loaded?: boolean; error?: unknown } | undefined, held: boolean, seen: boolean): RowStatus {
+  if (held) return "shown";
+  if (seen) return "unavailable";
+  if (readFailed(list?.error)) return "failed";
+  return list?.loaded ? "absent" : "loading";
 }
 
 export function inboxAges(items: readonly { id: string; askedAt?: string | undefined }[], now: number) {

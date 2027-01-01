@@ -335,23 +335,31 @@ export class EnrolledAnswers {
     return true;
   }
 
-  async send(): Promise<void> {
+  /** True only when the remote accepted the answer, also when its question closed before the reply. */
+  async send(): Promise<boolean> {
     const question = this.current.peek(), scope = this.liveScope();
-    if (!question || !scope || !this.canSend.peek()) return;
+    if (!question || !scope || !this.canSend.peek()) return false;
     const { owner, grant, instance } = scope;
     const { epoch, thread_id, message_id } = question;
     const id = key(question), text = this.draft.peek();
     const pending = new AbortController();
     this.setAction(id, { sending: pending });
     const target = { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() };
-    // The press ends only by its own abort: a refusal, another grant, store or enrollment, or its question closing.
+    // The press ends only by its own abort: a refusal, another grant, store or enrollment.
     const reply = object(await this.request("answer", { target, text }, pending.signal).catch(() => undefined));
-    if (pending.signal.aborted) return;
+    if (pending.signal.aborted) return false;
     const qualified = reply?.owner === owner ? reply : undefined;
     const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
+    const accepted = qualified?.state === "ready" && value === "answered";
+    const action = this.actions.peek().get(id);
+    // The question closed meanwhile: nothing waits.
+    if (!action || !("sending" in action) || action.sending !== pending) {
+      const now = this.liveScope();
+      return accepted && now?.owner === owner && now.grant === grant;
+    }
     if (qualified && (qualified.state === "not_applied" || qualified.state === "ready" && value === "not_applied")) {
       this.setAction(id, { failure: "not_applied" });
-      return;
+      return false;
     }
     batch(() => {
       // Without a definite refusal, keep the existing wait for a read begun after the reply (#602).
@@ -363,6 +371,7 @@ export class EnrolledAnswers {
         this.binding.peek()?.pages.reread();
       } else this.binding.peek()?.pages.rereadKept();
     });
+    return accepted;
   }
 
   private setAction(id: string, action: Action | undefined): void {
@@ -382,7 +391,6 @@ export class EnrolledAnswers {
     const drafts = this.drafts.peek(), actions = this.actions.peek(), focus = this.focus.peek();
     if ([...drafts.keys()].some(gone)) this.drafts.value = new Map([...drafts].filter(([id]) => !gone(id)));
     if ([...actions.keys()].some(gone)) {
-      for (const [id, action] of actions) if (gone(id) && "sending" in action) action.sending.abort();
       this.actions.value = new Map([...actions].filter(([id]) => !gone(id)));
     }
     if (focus && gone(focus)) this.focus.value = undefined;

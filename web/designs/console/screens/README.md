@@ -98,6 +98,22 @@ an instance. New App requests start with the selected Thread's working folder,
 when available. Type a path or use the shared Core folder picker when browsing
 is available; a folder is required before review.
 
+## Inbox
+
+At desktop width the list and one question stand side by side. At phone width they take turns (#756): the list
+alone, without a marked row, or one question alone under `SidePanelBack`. The history entry, and nothing else, says
+which question is open: a question to the person by its address, a read-only row or a row of another Core by the
+entry's own state (`routeEntryState`), which also says whether the list opened it. A row is named with its data
+directory, or its endpoint and grant, and names nothing anywhere else. The list's own first selection is never an
+open question.
+
+Back steps back when the list opened the question, and otherwise puts the list in its place. Only the accepted
+outcome of the person's own answer or withdrawal makes the same movement, and only in the visit it was sent from; a
+question that somebody else closes stays with its status. `useInboxTurns` owns the list's position and the focus:
+the row that opened the question, the row now in its place after the person's own answer, or the heading. Nothing
+else moves the focus except the loss of the focused control. A list's failure and Retry stand under the question
+they block, so they never move it.
+
 ## Activity panel
 
 Activity sections appear in this order: Running, pending deliveries, Services,

@@ -19,9 +19,10 @@ export function panelFocusReturn(opener?: HTMLElement | null): (() => boolean) |
   };
 }
 
-export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel: string; onBack: () => void }) {
+/** `arrived` is false when Back joins a page the person is already on (a width change): the focus stays where it is. */
+export function SidePanelBack({ t, tabLabel, onBack, arrived = true }: { t: Translate; tabLabel: string; onBack: () => void; arrived?: boolean }) {
   const backRef = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (backRef.current?.offsetParent) backRef.current.focus(); }, []);
+  useLayoutEffect(() => { if (arrived && backRef.current?.offsetParent) backRef.current.focus(); }, []);
   return <PanelBack t={t} tabLabel={tabLabel} onBack={onBack} buttonRef={backRef} />;
 }
 
