@@ -11,8 +11,8 @@ glyph shape. The active theme owns the role-to-glyph mapping. Menu entries use `
 
 - Pointer opening focuses the menu panel, not its first entry; keyboard opening
   (ArrowDown, Enter, or Space on the trigger) moves focus to the first enabled item.
-- Selection closes the menu and restores focus to its trigger. Escape closes and
-  restores the captured focus target; Tab closes and lets focus move naturally.
+- Selection closes the menu and restores focus to its trigger. Escape and a press outside
+  close it and restore the captured focus target; Tab closes and lets focus move naturally.
 - ArrowUp/ArrowDown stop at the ends (Radix default `loop=false`); Home/PageUp and
   End/PageDown jump to the first and last enabled item. Printable characters use
   typeahead; Menu consumes those presses. Enter/Space activate the focused entry.

@@ -20,13 +20,18 @@ export function isLayerEscape(event: KeyboardEvent): boolean {
   return event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event);
 }
 
+/** A touch device opens its keyboard for a text field that gets the focus. */
+const opensKeyboard = (node: HTMLElement) => matchMedia("(pointer: coarse)").matches
+  && node.matches('textarea,[contenteditable],input:not([type="checkbox"],[type="radio"],[type="button"],[type="range"])');
+
 function createOwner() {
   type Layer = Child & { scope: Element | null };
   const layers: Layer[] = [];
-  /** A closed layer's focus goes to its return target, or else to the first stop of its open modal. */
-  const restore = (layer: Layer) => {
+  /** A closed layer's focus goes to its return target, or else to the first stop of its open modal. Nothing scrolls for it. */
+  const restore = (layer: Layer, takes: (node: HTMLElement) => boolean = () => true) => {
     const scope = layer.scope?.matches(modalSelector) ? layer.scope : null;
-    (visibleFocusTarget(layer.returnFocus()) ?? (scope ? tabStops(scope).find(node => !layer.slot.contains(node)) : null))?.focus();
+    const target = visibleFocusTarget(layer.returnFocus()) ?? (scope ? tabStops(scope).find(node => !layer.slot.contains(node)) : null);
+    if (target && takes(target)) target.focus({ preventScroll: true });
   };
   const escape = (event: KeyboardEvent) => {
     if (!isLayerEscape(event)) return;
@@ -47,17 +52,26 @@ function createOwner() {
   return {
     escape,
     /**
-     * The one owner of where the focus goes when a layer closes, whoever closed it: Escape restores it at once, and
-     * any other close (a choice, its caller) that leaves the focus nowhere restores it when the layer retires. A focus
-     * the person moved elsewhere stays there.
+     * The one owner of where the focus goes when a layer closes, whoever closed it: Escape and a press outside (`dismiss`)
+     * restore it at once, and any other close (a choice, its caller) that leaves the focus nowhere restores it when the
+     * layer retires. A focus the person moved elsewhere stays there.
      */
     register(child: Child) {
       const entry = { ...child, scope: child.slot.closest(modalSelector) };
       layers.push(entry);
-      return () => {
-        const index = layers.indexOf(entry);
-        if (index !== -1) layers.splice(index, 1);
-        if (!document.activeElement || document.activeElement === document.body) restore(entry);
+      const nowhere = () => !document.activeElement || document.activeElement === document.body;
+      const giveBack = () => restore(entry, node => !opensKeyboard(node));
+      return {
+        dismiss() {
+          const owned = nowhere() || entry.slot.contains(document.activeElement);
+          entry.close();
+          if (owned) giveBack();
+        },
+        retire() {
+          const index = layers.indexOf(entry);
+          if (index !== -1) layers.splice(index, 1);
+          if (nowhere()) giveBack();
+        },
       };
     },
     retire(dialog: HTMLDialogElement) {
@@ -97,10 +111,13 @@ export function useFloatingSurface(open: boolean, anchor: HTMLElement | null, cl
   const owner = host?.owner;
   const slot = host?.root ? host.owner.slot(host.root, anchor) : null;
   const latest = useRef({ close, returnFocus });
+  const layer = useRef<{ dismiss(): void }>();
   latest.current = { close, returnFocus };
   useLayoutEffect(() => {
     if (!open || !slot || !owner) return;
-    return owner.register({ slot, close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() });
+    const registered = owner.register({ slot, close: () => latest.current.close(), returnFocus: () => latest.current.returnFocus() });
+    layer.current = registered;
+    return registered.retire;
   }, [open, slot, owner]);
-  return slot;
+  return { slot, dismiss: () => layer.current?.dismiss() };
 }
