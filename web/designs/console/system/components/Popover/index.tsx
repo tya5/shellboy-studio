@@ -51,7 +51,7 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   // The element the panel hung from stays its return target when the caller clears the anchor to close it.
   const placedAt = useRef(anchor);
   if (anchor) placedAt.current = anchor;
-  const { slot, dismiss } = useFloatingSurface(open, anchor, onClose, () => returnFocusTo === undefined ? placedAt.current : returnFocusTo);
+  const { slot, dismiss } = useFloatingSurface(open, anchor, () => panel.current, onClose, () => returnFocusTo === undefined ? placedAt.current : returnFocusTo);
   const [point, setPoint] = useState<PanelPlacement>();
 
   useLayoutEffect(() => {
