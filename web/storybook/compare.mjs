@@ -40,7 +40,7 @@ async function build(commit, catalogue, side) {
   const target = join(scratch, side);
   await mkdir(target);
   const archive = join(scratch, `${side}.tar`);
-  execFileSync('git', ['-C', repo, 'archive', '-o', archive, commit, 'web']);
+  execFileSync('git', ['-C', repo, 'archive', '-o', archive, commit, 'web', 'Cargo.lock']);
   execFileSync('tar', ['-xf', archive, '-C', target]);
   const source = join(target, 'web');
   if (catalogue !== commit) {

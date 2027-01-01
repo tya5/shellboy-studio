@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../web/node_modules/vite/dist/node/index.js';
+import { releaseVersions } from '../web/release-versions.ts';
 import { removeBrowserScratch } from '../web/test-support/remove-browser-scratch.mjs';
 import { launchChrome } from './chrome-pipe.mjs';
 import { watchReadingAnchor, checkReadingAnchor } from './reading-anchor-witness.mjs';
@@ -13,7 +14,7 @@ const chrome = process.argv[2];
 assert(chrome, 'Pass the Chrome executable');
 for (const key of ['SHELLBOY_SOCKET', 'SHELLBOY_INSTANCE', 'SHELLBOY_ORIGIN']) assert(!(key in process.env), `Unset ${key}`);
 const root = fileURLToPath(new URL('../web', import.meta.url));
-const server = await createServer({ root, configFile: false, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
+const server = await createServer({ root, configFile: false, define: releaseVersions, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } }, plugins: [{ name: 'append-anchor-fixture', configureServer(vite) {
     vite.middlewares.use('/fixture', (_, response) => {
       response.setHeader('Content-Type', 'text/html');
