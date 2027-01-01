@@ -16,6 +16,10 @@ On macOS, if Studio launches with `/` as its working folder, a bundled Core it s
 
 The macOS and Windows ZIPs and the Linux desktop AppImage include the pinned Shellboy Services tools and recipes. On macOS, look inside `Shellboy Studio.app/Contents/Resources`: the tools are in `bin/` and the recipes in `recipes/`. On Windows, the tools sit next to `shellboy.exe`, and the recipes are in `recipes/` in the extracted folder. The tools are on the PATH of Core that Studio starts, not on the system PATH or the PATH of an already running Core. Studio does not configure or start these services.
 
+### Check for Studio updates
+
+Each time it starts, the desktop app asks GitHub once whether a newer Studio is published, and shows a notice if there is one. It downloads and installs nothing. To stop asking, turn off **Settings > Studio > Updates > Check for Studio updates**. The CLI version never asks.
+
 ### Run the Linux desktop AppImage
 
 On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, make it executable (for example, `chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage`), and run it from a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when Core is not already running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
@@ -264,8 +268,8 @@ Studio counts and deletes only published startup failure reports. It leaves unfi
 
 A Thread can write a version 1 JSON theme to `studio/themes/<name>.json` inside
 the Core data directory. See the [theme authoring guide](agent-guide.md#write-a-studio-theme)
-for the full path, token schema, and limits (`shellboy-studio guide agent` prints
-the bundled copy). In global **Settings > Appearance**,
+for the full path, token schema, and limits (in the CLI version, `shellboy-studio guide agent`
+prints the bundled copy). In global **Settings > Appearance**,
 find **Theme files** and choose the file's name; a check marks the theme in use.
 Use **Reload themes** to discover new or changed files. If an entry shows a
 validation reason instead of being selectable, ask the Thread to correct it. If
@@ -288,8 +292,8 @@ the Core data directory. A layout arranges Studio's parts (the route content and
 header, the Thread lists, the Decisions, Activity, Outputs and Thread panels, the
 connection status) in fixed regions and can place a registered App. It does not
 set colors or sizes. See the [layout authoring guide](agent-guide.md#write-a-studio-layout)
-for the path, parts and limits (`shellboy-studio guide agent` prints the bundled
-copy). In global **Settings > Appearance**, find **Layout** and choose the file's
+for the path, parts and limits (in the CLI version, `shellboy-studio guide agent`
+prints the bundled copy). In global **Settings > Appearance**, find **Layout** and choose the file's
 name; a check marks the layout in use. Writing a file never applies it, and the
 list is read when you open **Appearance**, so reopen it to find new or changed
 files. If an entry shows a reason instead of being selectable, ask the Thread to
@@ -314,7 +318,7 @@ Check `extra_instructions_move` and `docs_source_move` separately in `shellboy c
 
 ## Studio retained data
 
-In **Settings > Studio > Application information**, **Retained data budget (MiB)** sets the per-tab budget for reusable data. The default is 64 MiB and is saved in this browser, independently of Core settings. In-use data stays pinned, so the retained amount can exceed the budget. Under pressure, Studio evicts the least recently used unpinned data first. The displayed totals estimate data Studio accounts for, not browser memory use.
+**Settings > Studio > Retained data budget (MiB)** sets the per-tab budget for reusable data. The default is 64 MiB and is saved in this browser, independently of Core settings. In-use data stays pinned, so the retained amount can exceed the budget. Under pressure, Studio evicts the least recently used unpinned data first. The displayed totals estimate data Studio accounts for, not browser memory use.
 
 ## Remove a connection
 
@@ -330,9 +334,9 @@ To remove a connection, open its row, open **⋯** beside the connection title, 
 
 ## Open Studio at login
 
-In authenticated desktop Studio, go to **Settings > Studio > Startup** and choose **Open Studio at login**. It is off by default and Studio does not prompt during setup. This opens Studio as if you opened the app normally, with the default launch arguments. It does not register Core as an OS service.
+In authenticated desktop Studio, go to **Settings > Studio > Startup and quit** and choose **Open Studio at login**. It is off by default and Studio does not prompt during setup. This opens Studio as if you opened the app normally, with the default launch arguments. It does not register Core as an OS service.
 
-On macOS, manage or approve the app in **System Settings > General > Login Items & Extensions > Open at Login**. macOS may refuse registration, including for a bundle that does not meet its code-signing requirements. On Windows, Studio creates one shortcut for your account in `shell:startup`. If Studio cannot verify if Windows will launch it, check **Settings > Apps > Startup**; if it is not listed there, remove the **Shellboy Studio** shortcut from `shell:startup` to turn it off. Changes made outside Studio aren't undone. This option is unavailable on the Linux desktop AppImage and in remote browsers.
+On macOS, manage or approve the app in **System Settings > General > Login Items & Extensions > Open at Login**. macOS may refuse registration, including for a bundle that does not meet its code-signing requirements. On Windows, Studio creates one shortcut for your account in `shell:startup`. If Studio cannot verify if Windows will launch it, check **Settings > Apps > Startup**; if it is not listed there, remove the **Shellboy Studio** shortcut from `shell:startup` to turn it off. Changes made outside Studio aren't undone. The option appears only in the desktop app for macOS and Windows.
 
 ## Stop or restart the desktop app
 
@@ -346,6 +350,8 @@ For an independently started Core, the page offers **Stop Core** and a terminal 
 
 ## Open on another device
 
+Opening Studio on a phone or another computer needs the CLI version of Studio, started from a terminal. The desktop app answers only browsers on its own computer.
+
 Keep Studio on loopback. Use a private HTTPS endpoint and add its exact hostname to Studio with `--allow-host HOSTNAME`. A VPN alone is not HTTPS or user authentication. For example, with both devices on the same Tailscale tailnet and access allowed to the Studio computer:
 
 ```sh
@@ -355,11 +361,21 @@ tailscale serve --bg http://127.0.0.1:8751
 tailscale serve status
 ```
 
+Studio reads `--allow-host` when it starts. If it is already running, stop it and start it again with this option, and keep the other options you use.
+
 Use your computer's full MagicDNS hostname. See [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve). Do not use Funnel. In global **Settings > Studio**, under **Open on a phone**, choose **Create QR code** and scan it on the phone. The code is usable once and expires after 120 seconds. Never share the local token URL, QR code, or its contents. If pairing fails, check the exact hostname, HTTPS and network access, then reissue an expired code.
 
 If you lose a paired device, revoke its access in the Tailscale admin console first, then restart the Studio server to drop all Studio sessions. Restarting only the Core does not revoke Studio sessions. Pair your remaining devices again as needed.
 
 After pairing, use the phone browser at the same private HTTPS address. Open the Thread sidebar to navigate, then **Thread panel** to switch between Decisions, Work, Outputs, and Thread. Keep Studio and the private tunnel running on the host; the phone is a browser client, not a separate Core installation.
+
+### Replace the access token
+
+The access token signs a browser in to Studio. Replace it if someone else may have seen it:
+
+1. Stop every Studio that uses the same settings folder. In the desktop app, choose **Quit Studio**; stop the CLI version in its terminal.
+2. Delete only the file named `token` in the settings folder: `~/Library/Application Support/shellboy-studio` on macOS, `%APPDATA%\shellboy-studio` on Windows, or `${XDG_CONFIG_HOME:-$HOME/.config}/shellboy-studio` on Linux. If you start the CLI version with `--config-dir DIR`, the folder is `DIR`.
+3. Start Studio again. It creates a new token. Every browser that was signed in, phones included, has to sign in again.
 
 ## Read Threads from another Studio
 
@@ -407,7 +423,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread panel under **Outputs > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. The agent guide and the app API guide are available from `studio-guide` when the selected Core has that source; the app API guide is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread panel under **Outputs > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. **Settings > Studio > User guide** opens this guide on GitHub, for the version you run. In the CLI version, `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. The agent guide and the app API guide are available from `studio-guide` when the selected Core has that source; the app API guide is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -448,6 +464,10 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 macOS で Studio の起動フォルダが `/` の場合、Studio が起動する同梱の Core は、開ける場合はホームフォルダーを使います。それ以外の起動フォルダは変わりません。
 
 macOS・Windows のデスクトップ ZIP と Linux の AppImage には、バージョンを固定した Shellboy Services のツールとレシピが同梱されています。macOS では `Shellboy Studio.app/Contents/Resources` 内の `bin/` にツール、`recipes/` にレシピがあります。Windows では展開したフォルダの `shellboy.exe` と同じ場所にツールがあり、`recipes/` にレシピがあります。ツールは Studio が起動した Core の PATH で使えます。システムや、すでに稼働中の Core の PATH は変わりません。Studio はこれらのサービスの設定や起動を行いません。
+
+### Studio のアップデートを確認する
+
+デスクトップ版は、起動するたびに新しい Studio が公開されているかを GitHub に一度だけ問い合わせ、あれば通知を表示します。ダウンロードやインストールは行いません。問い合わせを止めるには、**設定 > Studio > アップデート > Studio のアップデートを確認** をオフにします。CLI 版は問い合わせません。
 
 ### Linux でデスクトップ版 AppImage を起動する
 
@@ -651,7 +671,7 @@ Studio は公開済みの起動失敗レポートだけを集計・削除しま�
 
 #### レイアウトファイルを使う
 
-スレッドは Core のデータディレクトリ内の `studio/layouts/<name>.json` にバージョン 1 のレイアウトを書けます。レイアウトは Studio の部品（画面の本体とヘッダー、スレッド一覧、判断・アクティビティ・成果物・スレッドの各パネル、接続状態）を決まった領域に配置し、登録済みのアプリを置くこともできます。色や大きさは決めません。パス、部品、上限は[レイアウト作成ガイド](agent-guide.md#write-a-studio-layout)を参照してください（`shellboy-studio guide agent` で同梱版を表示できます）。全体の **設定 > 外観** の **レイアウト** からファイル名を選びます。使用中のレイアウトにはチェックが付きます。ファイルを書いただけでは適用されません。一覧は **外観** を開いたときに読み込まれるので、新規作成や変更後は開き直してください。選べる行の代わりに理由が表示されたら、スレッドに直してもらいます。拒否されたファイルは組み込みのデザインを変えません。通知には誤っている箇所と項目が示されるので、その行をスレッドに伝えます。元に戻すには **組み込みの既定デザイン** を選びます（拒否の通知にも **既定のデザインを使用** があります）。どちらもテーマは変えません。
+スレッドは Core のデータディレクトリ内の `studio/layouts/<name>.json` にバージョン 1 のレイアウトを書けます。レイアウトは Studio の部品（画面の本体とヘッダー、スレッド一覧、判断・アクティビティ・成果物・スレッドの各パネル、接続状態）を決まった領域に配置し、登録済みのアプリを置くこともできます。色や大きさは決めません。パス、部品、上限は[レイアウト作成ガイド](agent-guide.md#write-a-studio-layout)を参照してください（CLI 版では `shellboy-studio guide agent` で同梱版を表示できます）。全体の **設定 > 外観** の **レイアウト** からファイル名を選びます。使用中のレイアウトにはチェックが付きます。ファイルを書いただけでは適用されません。一覧は **外観** を開いたときに読み込まれるので、新規作成や変更後は開き直してください。選べる行の代わりに理由が表示されたら、スレッドに直してもらいます。拒否されたファイルは組み込みのデザインを変えません。通知には誤っている箇所と項目が示されるので、その行をスレッドに伝えます。元に戻すには **組み込みの既定デザイン** を選びます（拒否の通知にも **既定のデザインを使用** があります）。どちらもテーマは変えません。
 
 #### 指示と Docs ソースを管理する
 
@@ -665,7 +685,7 @@ Docs の検索ソースは **設定 > ドキュメント** で指示とは別に
 
 ### Studio の保持データ
 
-**設定 > Studio > アプリの情報** の **保持データの上限 (MiB)** で、タブごとに再利用するデータの上限を設定します。初期値は 64 MiB で、Core の設定とは別にこのブラウザーへ保存されます。使用中のデータは固定されるため、保持量が上限を超えることがあります。上限を超える場合、固定されていないデータを最後に使われた時刻が古い順に削除します。表示値は Studio が計上したデータ量の概算で、ブラウザーのメモリー使用量ではありません。
+**設定 > Studio > 保持データの上限 (MiB)** で、タブごとに再利用するデータの上限を設定します。初期値は 64 MiB で、Core の設定とは別にこのブラウザーへ保存されます。使用中のデータは固定されるため、保持量が上限を超えることがあります。上限を超える場合、固定されていないデータを最後に使われた時刻が古い順に削除します。表示値は Studio が計上したデータ量の概算で、ブラウザーのメモリー使用量ではありません。
 
 ### 接続を削除する
 
@@ -679,9 +699,9 @@ Docs の検索ソースは **設定 > ドキュメント** で指示とは別に
 
 ### ログイン時に Studio を開く
 
-認証付きのデスクトップ版で **設定 > Studio > 起動 > ログイン時に Studio を開く** を選びます。既定はオフで、初期設定時に確認は出ません。通常どおり既定の起動引数で Studio を開きます。Core を OS のサービスとして登録することはありません。
+認証付きのデスクトップ版で **設定 > Studio > 起動と終了 > ログイン時に Studio を開く** を選びます。既定はオフで、初期設定時に確認は出ません。通常どおり既定の起動引数で Studio を開きます。Core を OS のサービスとして登録することはありません。
 
-macOS では **システム設定 > 一般 > ログイン項目と機能拡張 > ログイン時に開く** で管理・承認できます。署名の要件を満たさない場合など、macOS が登録を拒否することがあります。Windows では自分の `shell:startup` にショートカットを 1 つ作ります。Studio で起動状態を確認できない場合は **設定 > アプリ > スタートアップ** を確認してください。そこに表示されない場合は、`shell:startup` から **Shellboy Studio** のショートカットを削除すると無効にできます。Studio が外部での変更を元に戻すことはありません。Linux 版 AppImageとリモートブラウザでは利用できません。
+macOS では **システム設定 > 一般 > ログイン項目と機能拡張 > ログイン時に開く** で管理・承認できます。署名の要件を満たさない場合など、macOS が登録を拒否することがあります。Windows では自分の `shell:startup` にショートカットを 1 つ作ります。Studio で起動状態を確認できない場合は **設定 > アプリ > スタートアップ** を確認してください。そこに表示されない場合は、`shell:startup` から **Shellboy Studio** のショートカットを削除すると無効にできます。Studio が外部での変更を元に戻すことはありません。この項目は macOS 版と Windows 版のデスクトップ版にだけ表示されます。
 
 ### デスクトップ版の終了と再起動
 
@@ -695,11 +715,21 @@ macOS では **システム設定 > 一般 > ログイン項目と機能拡張 >
 
 ### スマホなど別の端末で開く
 
-Studio はループバックのまま、別の端末から届くプライベート HTTPS の入口を用意し、正確なホスト名を `--allow-host HOSTNAME` で許可します。VPN だけでは HTTPS や利用者認証にはなりません。[Tailscale Serve の例](#open-on-another-device)は同じ tailnet に両端末を参加させて使います。公開する Funnel は使わないでください。全体の **設定 > Studio > スマホで開く** で **QR コードを作成** を選び、スマホで読み取ります。コードは一度だけ使え、120 秒で失効します。トークン付き URL や QR コードは共有しないでください。接続できない場合はホスト名、HTTPS、ネットワークを確認し、期限切れならコードを発行し直します。
+スマホや別のパソコンで開くには、ターミナルから起動する CLI 版の Studio が必要です。デスクトップ版は、同じパソコンのブラウザからしか開けません。
+
+Studio はループバックのまま、別の端末から届くプライベート HTTPS の入口を用意し、正確なホスト名を `--allow-host HOSTNAME` で許可します。VPN だけでは HTTPS や利用者認証にはなりません。[Tailscale Serve の例](#open-on-another-device)は同じ tailnet に両端末を参加させて使います。公開する Funnel は使わないでください。`--allow-host` は起動時に読み込まれます。Studio がすでに動いている場合は終了し、使用中のほかのオプションも付けたまま、`--allow-host` を加えて起動し直してください。全体の **設定 > Studio > スマホで開く** で **QR コードを作成** を選び、スマホで読み取ります。コードは一度だけ使え、120 秒で失効します。トークン付き URL や QR コードは共有しないでください。接続できない場合はホスト名、HTTPS、ネットワークを確認し、期限切れならコードを発行し直します。
 
 ペアリングした端末を紛失した場合は、先に Tailscale 管理画面でその端末のアクセスを取り消し、その後 Studioを再起動して Studio の全セッションを失効させます。Coreだけを再起動しても Studio のセッションは失効しません。残りの端末は必要に応じて再ペアリングしてください。
 
 ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **判断**、**作業**、**スレッド** を切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
+
+#### アクセストークンを再発行する
+
+アクセストークンは、ブラウザが Studio にサインインするためのものです。ほかの人に見られた可能性がある場合は、次の手順で作り直します。
+
+1. 同じ設定フォルダを使う Studio をすべて終了します。デスクトップ版は **Studio を終了** を選び、CLI 版は起動したターミナルで止めます。
+2. 設定フォルダにある `token` ファイルだけを削除します。設定フォルダは、macOS では `~/Library/Application Support/shellboy-studio`、Windows では `%APPDATA%\shellboy-studio`、Linux では `${XDG_CONFIG_HOME:-$HOME/.config}/shellboy-studio` です。CLI 版を `--config-dir DIR` を付けて起動している場合は `DIR` です。
+3. Studio を起動し直すと、新しいトークンが作られます。サインイン済みのブラウザは、スマホも含めて再度サインインが必要です。
 
 ### 別の Studio のスレッドを読む
 
@@ -720,7 +750,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**成果 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。選択中の Core で `studio-guide` が利用できる場合は、agent ガイドとアプリ API のガイドをその Docs ソースから読めます。アプリ API のガイドは `/_shellboy/guide.md` でも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**成果 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。**設定 > Studio > ユーザーガイド** を選ぶと、使用中のバージョンのガイドが GitHub で開きます。CLI 版では、`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。選択中の Core で `studio-guide` が利用できる場合は、agent ガイドとアプリ API のガイドをその Docs ソースから読めます。アプリ API のガイドは `/_shellboy/guide.md` でも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
