@@ -9,6 +9,7 @@ import { connected } from "../../../data/test/harness";
 import { LANGS } from "../../../ui-core/src/i18n";
 import { userGuide } from "../../../ui-core/src/guide-links";
 import { fixtureModel } from "../../../ui-core/test/fixture";
+import { domPublication } from "../../../test-support/dom-publication";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SettingsView } from "../screens/SettingsView";
 import { createUpdatePreference } from "../../../app/update-preference";
@@ -57,13 +58,17 @@ describe("Settings > Studio", () => {
 
   it("says there is no phone host only when Studio has answered so, and keeps saying it while it asks again", async () => {
     const f = await open();
-    const answers: ((reply: Response) => void)[] = [];
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(resolve => { answers.push(resolve); })));
+    const shared = fetch, answers: ((reply: Response) => void)[] = [];
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => url === "/pairing" && (init?.method ?? "GET") === "GET"
+      ? new Promise<Response>(resolve => { answers.push(resolve); }) : shared(url, init));
     const none = () => card("Open on a phone")!.querySelector('[data-section-slot="empty"]')?.textContent;
     act(() => { f.t.open(); f.t.push(hello({})); });
     expect(none()).toBeUndefined();
-    answers[0]!(Response.json({ hosts: [] }));
-    await vi.waitFor(() => expect(none()).toBe("None"));
+    const answered = domPublication(host, () => none() === "None");
+    try {
+      answers[0]!(Response.json({ hosts: [] }));
+      await answered.promise;
+    } finally { answered.dispose(); }
     act(() => { void f.model.loadPairingHosts(); });
     expect(answers).toHaveLength(2);
     expect(none()).toBe("None");

@@ -13,6 +13,6 @@ it.each(LANGS)("finds every linked section in the user guide (%s)", lang => {
 });
 
 it("names Core's settings guide at the Core release this Studio is built with", () => {
-  const core = /^name = "shellboy-protocol"\nversion = "([^"]+)"/m.exec(text("Cargo.lock"))![1];
+  const core = /^name = "shellboy"\nversion = "([^"]+)"/m.exec(text("Cargo.lock"))![1];
   expect(CORE_SETTINGS_GUIDE).toContain(`/shellboy/blob/v${core}/docs/guides/configuration.md#`);
 });
