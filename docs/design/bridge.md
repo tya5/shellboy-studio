@@ -136,8 +136,8 @@ differs from the one before; a new tab is sent the one that is held.
 - Every list replaces the one before as a whole, also when it is the first after a resync or from another Core instance.
 - `open_calls_incomplete` means that a Thread was left out. Nothing of it is kept: its call may have ended. `incomplete`
   tells the tab that a Thread the list does not name may have calls.
-- A lost connection forgets what the bridge holds and tells the tabs nothing: a tab keeps the calls it shows, as it
-  keeps its running shells.
+- The change to an unreachable owner drops the held list and every frame of it that is not sent yet. A tab keeps the
+  calls it shows, as it keeps its running shells.
 - Bound: one value, one frame; Core bounds its list.
 
 ## Seams
