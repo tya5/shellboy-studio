@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { releaseVersions } from "./release-versions.ts";
 
 // Emit only the approved brand SVG/PNG/ICO files, not generator scripts or private files.
 const brandFiles = ["studio-favicon.svg", "studio-teal.ico", "studio-teal-master.svg", "studio-teal-16.svg", "studio-teal-32.svg", "studio-teal-maskable-192.png", "studio-teal-maskable-512.png", ...[16, 32, 48, 180, 192, 512].map(size => `studio-teal-${size}.png`)];
@@ -29,6 +30,7 @@ const shippedModules = {
 // Node is needed at build time only. The output in web/dist is embedded into the bridge.
 export default defineConfig({
   root: "app",
+  define: releaseVersions,
   // Permit dev-only fixture imports from this package while keeping production build output rooted at app.
   server: { fs: { allow: [fileURLToPath(new URL("..", import.meta.url))] } },
   publicDir: false,

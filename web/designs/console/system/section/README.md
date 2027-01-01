@@ -57,6 +57,10 @@ For a table view, the Section continuation's first glyph aligns with the first c
 
 A text `headingAction` may supply a full accessible `name` containing its visible `label`; use it when the card title supplies the object of a short action word. (#636).
 
+An `external` heading action is a link to a page outside Studio about this card, such as its section of the user guide, drawn by [External](../components/External/README.md). Give it only to a card a person cannot finish from the card itself; a card whose own action stands in the heading keeps that action. Section names it by its label followed by the card's title (#761).
+
+An amount used of a limit is one `bounded-bytes` value, drawn as one text; never two sizes with a mark between them (#761).
+
 Table continuations use the same cell inset as DataTable, resolved from its layout token; end-aligned card actions opt out of the start-aligned ActionRow text offset.
 
 The property copy editor places its value and copy control in one centered line. It keeps the control's original target size and does not change the property-row spacing.

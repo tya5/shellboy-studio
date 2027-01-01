@@ -491,48 +491,39 @@ async fn login_startup_request<O: Owner>(
     enabled: Option<bool>,
 ) -> Response {
     use crate::login_startup::{Readback, State as StartupState};
-    let authority = state.config.listen.to_string();
     if !authorized(state, headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let local = state.config.listen.ip().is_loopback()
-        && state.config.extra_hosts.is_empty()
-        && state.launcher.is_some()
-        && header_str(headers, header::HOST) == Some(authority.as_str());
-    if enabled.is_some()
-        && (!local
-            || header_str(headers, header::ORIGIN) != Some(format!("http://{authority}").as_str()))
-    {
+    if !login_startup_here(state, headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let result = if local {
-        let Ok(guard) = state.login_startup_requests.clone().try_lock_owned() else {
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        };
-        tokio::task::spawn_blocking(move || {
-            let _guard = guard;
-            crate::login_startup::desktop(enabled)
-        })
-        .await
-        .unwrap_or(Readback {
-            state: StartupState::Unknown,
-            refused: enabled.is_some(),
-        })
-    } else {
-        let status = if cfg!(target_os = "linux")
-            && state.config.listen.ip().is_loopback()
-            && header_str(headers, header::HOST) == Some(authority.as_str())
-        {
-            StartupState::NoDesktopLauncher
-        } else {
-            StartupState::Unavailable
-        };
-        Readback {
-            state: status,
-            refused: false,
-        }
+    let origin = format!("http://{}", state.config.listen);
+    if enabled.is_some() && header_str(headers, header::ORIGIN) != Some(origin.as_str()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(guard) = state.login_startup_requests.clone().try_lock_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let result = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        crate::login_startup::desktop(enabled)
+    })
+    .await
+    .unwrap_or(Readback {
+        state: StartupState::Unknown,
+        refused: enabled.is_some(),
+    });
     ([(header::CACHE_CONTROL, "no-store")], axum::Json(result)).into_response()
+}
+
+/// Login registration belongs to the desktop app on this computer, on a system that has one. The page learns it
+/// from the first message and shows the row only then (Studio #761).
+fn login_startup_here<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
+    crate::login_startup::SUPPORTED
+        && state.launcher.is_some()
+        && state.config.listen.ip().is_loopback()
+        && state.config.extra_hosts.is_empty()
+        && header_str(headers, header::HOST) == Some(state.config.listen.to_string().as_str())
 }
 
 async fn ws_upgrade<O: Owner>(
@@ -582,6 +573,7 @@ async fn ws_upgrade<O: Owner>(
         peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
         &headers,
     );
+    let login_startup = login_startup_here(&state, &headers);
     let enrolled_owner = crate::enrolled::hello_owner(&state, &headers);
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
@@ -595,6 +587,7 @@ async fn ws_upgrade<O: Owner>(
                 ws::HelloContext {
                     has_origin,
                     local_reveal,
+                    login_startup,
                     enrolled_owner,
                     owner_mark,
                 },

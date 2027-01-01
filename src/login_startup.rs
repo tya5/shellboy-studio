@@ -11,8 +11,6 @@ pub(crate) enum State {
     #[cfg(any(test, target_os = "macos"))]
     Approval,
     Unknown,
-    Unavailable,
-    NoDesktopLauncher,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +45,9 @@ fn transact(adapter: &impl Registration, enabled: Option<bool>) -> Readback {
     }
 }
 
+/// Only these systems have a registration Studio can read and change.
+pub(crate) const SUPPORTED: bool = cfg!(any(target_os = "macos", windows));
+
 pub(crate) fn desktop(enabled: Option<bool>) -> Readback {
     #[cfg(target_os = "macos")]
     return transact(&mac::MainApp, enabled);
@@ -56,7 +57,7 @@ pub(crate) fn desktop(enabled: Option<bool>) -> Readback {
     {
         let _ = enabled;
         Readback {
-            state: State::NoDesktopLauncher,
+            state: State::Unknown,
             refused: false,
         }
     }
@@ -68,7 +69,6 @@ fn mac_state(status: Option<isize>) -> State {
         Some(0) => State::Off,
         Some(1) => State::On,
         Some(2) => State::Approval,
-        Some(3) => State::Unavailable,
         _ => State::Unknown,
     }
 }
@@ -284,7 +284,7 @@ mod tests {
                 State::Off,
                 State::On,
                 State::Approval,
-                State::Unavailable,
+                State::Unknown,
                 State::Unknown
             ]
         );

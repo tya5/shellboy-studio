@@ -45,7 +45,9 @@ clients cannot list or mutate docs source registrations.
 
 ## Desktop startup registration
 
-`GET /login-startup` reads effective OS login registration; authenticated loopback desktop `POST /login-startup` requests a change and returns fresh OS readback. The OS owns this state: the bridge and client do not persist it or recreate an item removed outside Studio. An unreadable state remains unknown; unsupported launchers and remote clients cannot write. This endpoint does not register or supervise Core.
+`GET /login-startup` reads effective OS login registration; authenticated loopback desktop `POST /login-startup` requests a change and returns fresh OS readback. The OS owns this state: the bridge and client do not persist it or recreate an item removed outside Studio. An unreadable state remains unknown. Where this Studio cannot register itself, both methods answer 403; remote clients cannot write. This endpoint does not register or supervise Core.
+
+The first WebSocket message, `hello`, says what this installation has: `login_startup` is true where the endpoint above answers, and `release_notice` carries the update check's state where that check runs. A page draws its cards from that message, so none appears or leaves later. A changed update state follows as its own `release_notice` message.
 
 ## Bounds (limits, not performance claims)
 
