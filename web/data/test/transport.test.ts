@@ -1,7 +1,7 @@
+import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import type { ClientFrame } from "../src/protocol";
-import { flush } from "./harness";
-import { WebSocketTransport, type PageRead, type SocketLike, type TransportHandlers } from "../src/transport";
+import { WebSocketTransport, type SocketLike, type TransportHandlers, type WebSocketTransportOptions } from "../src/transport";
 
 class FakeSocket implements SocketLike {
   readyState = 0;
@@ -29,13 +29,15 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function setup(read?: PageRead) {
+function setup(options: Pick<WebSocketTransportOptions, "read" | "backoff"> = {}) {
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const events: string[] = [];
   const transport = new WebSocketTransport({
     url: () => "ws://x/ws",
-    ...(read && { read }),
+    // Held for good unless a test answers, so at most one question is open and it has one deadline.
+    read: () => new Promise(() => {}),
+    ...options,
     createSocket: (u) => {
       const s = new FakeSocket(u);
       sockets.push(s);
@@ -59,7 +61,13 @@ function setup(read?: PageRead) {
     onFrame: (f) => events.push(`frame:${f.t}`),
     onInvalidFrame: (r) => events.push(`invalid:${r}`),
   };
-  return { transport, sockets, timers, events, handlers };
+  /** The waiting reconnect. The question's deadline is the first 10 s timer: it is set at the first close, where reconnect waits 1 s. */
+  const reconnect = () => {
+    const deadline = timers.find(t => t.ms === 10000);
+    return timers.find(t => t.live && t !== deadline)!;
+  };
+  const fire = (timer: { fn: () => void; live: boolean }) => { timer.live = false; timer.fn(); };
+  return { transport, sockets, timers, events, handlers, reconnect, fire };
 }
 
 describe("WebSocketTransport", () => {
@@ -78,28 +86,27 @@ describe("WebSocketTransport", () => {
   });
 
   it("reconnects with doubling delay up to the cap, and resets after an open", () => {
-    const { transport, sockets, timers, handlers } = setup();
+    const { transport, sockets, reconnect, fire, handlers } = setup();
     transport.start(handlers);
     const delays: number[] = [];
     for (let i = 0; i < 6; i++) {
       sockets.at(-1)!.fail();
-      const t = timers.at(-1)!;
+      const t = reconnect();
       delays.push(t.ms);
-      t.fn();
+      fire(t);
     }
     expect(delays).toEqual([1000, 2000, 4000, 8000, 10000, 10000]);
     sockets.at(-1)!.open();
     sockets.at(-1)!.fail();
-    expect(timers.at(-1)!.ms).toBe(1000);
+    expect(reconnect().ms).toBe(1000);
   });
 
   it("stop closes the socket, cancels the retry timer and never reconnects", () => {
     const { transport, sockets, timers, events, handlers } = setup();
     transport.start(handlers);
     sockets[0]!.fail();
-    const pending = timers.at(-1)!;
     transport.stop();
-    expect(pending.live).toBe(false);
+    expect(timers.filter(t => t.live)).toEqual([]);
     expect(sockets).toHaveLength(1);
 
     const second = setup();
@@ -120,13 +127,13 @@ describe("WebSocketTransport", () => {
 
 describe("socket callback ownership", () => {
   it("ignores old open/message callbacks after replacement and accepts current callbacks", () => {
-    const { transport, sockets, timers, events, handlers } = setup();
+    const { transport, sockets, reconnect, fire, events, handlers } = setup();
     transport.start(handlers);
     const old = sockets[0]!;
     const open = old.onopen!;
     const message = old.onmessage!;
     old.fail();
-    timers.at(-1)!.fn();
+    fire(reconnect());
     const current = sockets[1]!;
     open();
     message({ data: '{"t":"resync"}' });
@@ -156,13 +163,13 @@ describe("socket callback ownership", () => {
   });
 
   it("does not let an old open reset current reconnect backoff", () => {
-    const { transport, sockets, timers, handlers } = setup();
+    const { transport, sockets, reconnect, fire, handlers } = setup();
     transport.start(handlers);
     const oldOpen = sockets[0]!.onopen!;
-    sockets[0]!.fail(); timers.at(-1)!.fn();
+    sockets[0]!.fail(); fire(reconnect());
     oldOpen();
     sockets[1]!.fail();
-    expect(timers.at(-1)!.ms).toBe(2000);
+    expect(reconnect().ms).toBe(2000);
     transport.stop();
   });
 });
@@ -211,32 +218,63 @@ it('N2 binary types retain rejection without conversion',()=>{
 describe("the question why an attempt did not open", () => {
   type Answer = { status: number; text(): Promise<string> };
   const says = (status: number, words = ""): Answer => ({ status, text: async () => words });
+  const RECONNECT = 7;
   function held() {
-    const asked: { path: string; init: Parameters<PageRead>[1]; answer(a: Answer): Promise<void>; fail(): Promise<void> }[] = [];
-    const h = setup((path, init) => new Promise((resolve, reject) => {
-      asked.push({ path, init, answer: a => { resolve(a); return flush(); }, fail: () => { reject(new TypeError("no answer")); return flush(); } });
-    }));
+    type Question = { path: string; redirect: string; cache: string; ended: () => boolean; settled: Promise<void>; answer(a: Answer): void; fail(): void };
+    const asked: Question[] = [];
+    const h = setup({
+      // One delay that only reconnect uses, so its timer and the question's deadline are told apart by what they are.
+      backoff: { initialMs: RECONNECT, maxMs: RECONNECT },
+      read: (path, { redirect, cache, signal }) => new Promise((resolve, reject) => {
+        // The transport ends a question by its signal: after a taken answer, an open, a stop or the deadline.
+        const settled = new Promise<void>(done => signal.addEventListener("abort", () => done(), { once: true }));
+        asked.push({ path, redirect, cache, ended: () => signal.aborted, settled, answer: resolve, fail: () => reject(new TypeError("no answer")) });
+      }),
+    });
     const link = new Link(h.transport);
+    // Every fact Link published, in order: a wrong one cannot be hidden by a later one.
+    const facts: (string | undefined)[] = [];
+    const stopFacts = effect(() => { facts.push(link.refusal.value); });
+    const fire = (reconnect: boolean) => {
+      const timer = h.timers.find(t => t.live && (t.ms === RECONNECT) === reconnect);
+      if (!timer) throw new Error(reconnect ? "no reconnect is waiting" : "no question is open");
+      timer.live = false;
+      timer.fn();
+    };
+    const refuse = () => h.sockets.at(-1)!.fail();
     link.start();
-    // A close asks first and schedules the next attempt last.
-    const retry = () => { const t = h.timers.filter(t => t.live).at(-1)!; t.live = false; t.fn(); };
-    const deadline = () => h.timers.find(t => t.live && t.ms === 10000);
-    return { ...h, asked, link, retry, deadline, fact: () => link.refusal.value, last: () => h.sockets.at(-1)! };
+    return {
+      ...h, asked, link, facts, refuse, open: () => h.sockets.at(-1)!.open(),
+      reconnect: () => fire(true), deadline: () => fire(false),
+      /** A later question, answered after everything before it: once its fact is out, an earlier late answer has had its turn. */
+      async nextQuestionSaysSignedOut() {
+        const question = asked.at(-1)!;
+        question.answer(says(401, "signed_out"));
+        await question.settled;
+      },
+      end: () => { stopFacts(); link.stop(); },
+    };
   }
 
   it("asks once per open question, without following a redirect, and never delays an attempt", async () => {
     const h = held();
-    h.last().fail(); h.retry(); h.last().fail(); h.retry();
-    expect(h.sockets).toHaveLength(3);
-    expect(h.asked.map(q => [q.path, q.init.redirect, q.init.cache])).toEqual([["/pairing", "manual", "no-store"]]);
-    await h.asked[0]!.answer(says(401, "no session"));
-    expect(h.fact()).toBe("token");
-    h.last().fail(); h.retry();
-    expect(h.asked).toHaveLength(2);
-    expect(h.sockets).toHaveLength(4);
-    await h.asked[1]!.answer(says(401, "signed_out"));
-    expect(h.fact()).toBe("signedOut");
-    h.link.stop();
+    h.refuse();
+    h.reconnect();
+    h.refuse();
+    h.reconnect();
+    const whileHeld = { attempts: h.sockets.length, ended: h.asked[0]!.ended(), questions: h.asked.map(q => [q.path, q.redirect, q.cache]) };
+    h.asked[0]!.answer(says(401, "no session"));
+    await h.asked[0]!.settled;
+    const first = h.link.refusal.value;
+    h.refuse();
+    h.reconnect();
+    const second = { attempts: h.sockets.length, questions: h.asked.length, ended: h.asked[1]!.ended() };
+    await h.nextQuestionSaysSignedOut();
+    expect(whileHeld).toEqual({ attempts: 3, ended: false, questions: [["/pairing", "manual", "no-store"]] });
+    expect(first).toBe("token");
+    expect(second).toEqual({ attempts: 4, questions: 2, ended: false });
+    expect(h.facts).toEqual([undefined, "token", "signedOut"]);
+    h.end();
   });
 
   it.each([
@@ -244,56 +282,83 @@ describe("the question why an attempt did not open", () => {
     ["another 401", says(401, "<h1>Sign in</h1>")], ["an empty 401", says(401)], ["403", says(403, "no session")], ["502", says(502)], ["503", says(503)],
   ])("%s leaves the fact as it is", async (_, answer) => {
     const h = held();
-    h.last().fail();
-    await h.asked[0]!.answer(answer);
-    expect(h.fact()).toBeUndefined();
-    h.retry(); h.last().fail();
-    await h.asked[1]!.answer(says(401, "no session"));
-    h.retry(); h.last().fail();
-    await h.asked[2]!.answer(answer);
-    expect(h.fact()).toBe("token");
-    h.link.stop();
+    for (const each of [answer, says(401, "no session"), answer]) {
+      h.refuse();
+      const question = h.asked.at(-1)!;
+      question.answer(each);
+      await question.settled;
+      h.reconnect();
+    }
+    expect(h.asked).toHaveLength(3);
+    expect(h.facts).toEqual([undefined, "token"]);
+    h.end();
   });
 
   it("a long cut without any answer stays without a fact", async () => {
     const h = held();
-    h.last().open(); h.last().fail();
-    expect(h.asked).toHaveLength(0);
-    for (let i = 0; i < 6; i++) { h.retry(); h.last().fail(); await h.asked[i]!.fail(); }
-    expect(h.fact()).toBeUndefined();
-    h.link.stop();
+    h.open();
+    h.refuse();
+    const askedByTheBreak = h.asked.length;
+    for (let i = 0; i < 6; i++) {
+      h.reconnect();
+      h.refuse();
+      const question = h.asked.at(-1)!;
+      question.fail();
+      await question.settled;
+    }
+    expect(askedByTheBreak).toBe(0);
+    expect(h.asked).toHaveLength(6);
+    expect(h.facts).toEqual([undefined]);
+    h.end();
   });
 
   it("an opened connection drops the open question and clears the fact", async () => {
     const h = held();
-    h.last().fail(); await h.asked[0]!.answer(says(401, "no session"));
-    h.retry(); h.last().fail(); h.retry(); h.last().open();
-    expect(h.fact()).toBeUndefined();
-    expect(h.asked[1]!.init.signal.aborted).toBe(true);
-    await h.asked[1]!.answer(says(401, "no session"));
-    expect(h.fact()).toBeUndefined();
-    expect(h.deadline()).toBeUndefined();
-    h.link.stop();
+    h.refuse();
+    h.asked[0]!.answer(says(401, "no session"));
+    await h.asked[0]!.settled;
+    h.reconnect();
+    h.refuse();
+    h.reconnect();
+    h.open();
+    await h.asked[1]!.settled;
+    h.asked[1]!.answer(says(401, "no session"));
+    h.refuse();
+    h.reconnect();
+    h.refuse();
+    await h.nextQuestionSaysSignedOut();
+    expect(h.asked).toHaveLength(3);
+    expect(h.facts).toEqual([undefined, "token", undefined, "signedOut"]);
+    h.end();
   });
 
   it("a stopped connection takes no answer, also after the next start", async () => {
     const h = held();
-    h.last().fail(); h.link.stop();
-    expect(h.timers.filter(t => t.live)).toEqual([]);
-    h.link.start();
-    await h.asked[0]!.answer(says(401, "no session"));
-    expect(h.fact()).toBeUndefined();
+    h.refuse();
     h.link.stop();
+    await h.asked[0]!.settled;
+    const waiting = h.timers.filter(t => t.live).length;
+    h.link.start();
+    h.asked[0]!.answer(says(401, "no session"));
+    h.refuse();
+    await h.nextQuestionSaysSignedOut();
+    expect(waiting).toBe(0);
+    expect(h.asked).toHaveLength(2);
+    expect(h.facts).toEqual([undefined, "signedOut"]);
+    h.end();
   });
 
   it("a question without an answer ends at its deadline and the next failed attempt asks again", async () => {
     const h = held();
-    h.last().fail(); h.deadline()!.fn();
-    expect(h.asked[0]!.init.signal.aborted).toBe(true);
-    await h.asked[0]!.answer(says(401, "no session"));
-    expect(h.fact()).toBeUndefined();
-    h.retry(); h.last().fail();
+    h.refuse();
+    h.deadline();
+    await h.asked[0]!.settled;
+    h.asked[0]!.answer(says(401, "no session"));
+    h.reconnect();
+    h.refuse();
+    await h.nextQuestionSaysSignedOut();
     expect(h.asked).toHaveLength(2);
-    h.link.stop();
+    expect(h.facts).toEqual([undefined, "signedOut"]);
+    h.end();
   });
 });
