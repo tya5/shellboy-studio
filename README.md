@@ -20,7 +20,7 @@ Shellboy is [MIT-licensed](LICENSE). Connect a supported model API or a compatib
 
 > **Safety:** Commands run with Core's account permissions, without a sandbox or a prompt before each command. For a first test, use a restricted account, container or VM. [Safety model](https://github.com/tya5/shellboy/blob/main/docs/guides/user-guide.md#safety-model)
 
-[Start](#start) · [User guide](docs/guides/user-guide.md) · [Japanese guide](docs/guides/user-guide.md#日本語)
+[Start](#start) · [User guide](docs/guides/user-guide.md) · [Japanese guide](docs/guides/user-guide.md#日本語) · [日本語](#日本語)
 
 ## Start
 
@@ -84,7 +84,7 @@ The desktop package includes [Shellboy Services tools and recipes](docs/guides/u
    shellboy serve --data-dir "$HOME/Library/Application Support/shellboy/data"
    ```
 
-4. In another terminal, run `shellboy-studio` from the extracted folder and open the printed URL. Keep its token private.
+4. In another terminal, run `./shellboy-studio` (Windows: `.\shellboy-studio.exe`) from the extracted folder and open the printed URL. Keep its token private.
 
 ## Upgrading and connecting
 
@@ -109,3 +109,29 @@ Move the Core pin with `tools/pin-core.sh <full Core commit SHA>`. It rewrites t
 The bridge embeds the built frontend; plain Vite runs only the frontend. See [AGENTS.md](AGENTS.md), the [architecture](docs/design/architecture.md), and the [terminology glossary](docs/README.md). Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` from the root, and `npm run check` from `web/`. The `real-owner-tests` suite uses the paired Core and temporary data in CI. The other checks don't establish that the two programs work together.
 
 MIT. See [LICENSE](LICENSE). For dependency notices in Studio packages, see [Third-party notices](docs/guides/user-guide.md#third-party-notices).
+
+## 日本語
+
+### Shellboy Studio: 欲しい画面を頼む
+
+Shellboy Studio で、たとえば「リリースの状況が分かる画面がほしい」と、見たいものを 1〜2 文で伝えます。エージェントが小さなアプリを作り、数分後には自分の画面を Studio で開けます。画面を直したいときも、日程の遅れを毎晩調べて知らせてほしいときも、同じ会話で頼めます。画面も、その裏で動く処理も、頼んだ会話が受け持ちます。
+
+![Studio の画面。左に会話、右にその会話で作ったリリース 2.4 の画面。残り 11 件、予定より 2 日遅れ](docs/assets/studio-app.png)
+
+*2.4 の残作業と、次回に回せるものが分かる画面を頼みました。CSV 出力を次のリリースに回すと、サンプルのファイルが書き換わり、完了見込みは 2 月 5 日から 2 月 3 日に戻りました。本物のモデルで 3 回試したところ、頼んでから返事が来るまで 3〜5 分でした。この画像は、その 1 回目を再現したものです。[この画像の作り方](docs/assets/README.md)*
+
+Studio はブラウザーで開きます。デスクトップ版には、コマンドを実行して会話を保存する本体、[Shellboy Core](https://github.com/tya5/shellboy) が入っています。
+
+- 作った画面は、返事の中のリンクか「アプリ」から開きます。ウィンドウの幅が十分なら、会話の横に並べて、見ながら直しを頼めます。タブの列の右端にある一覧を開き、アプリのメニューから「右に並べて開く」を選びます。
+- 「ホームを作って」とも頼めます。載せられるのは、未回答の質問、その会話の今日の予定、今日の使用量です。「ホームを試す」で確かめてから、「ホームにする」で保存します。
+- 「日程が遅れたらここに知らせて」と、毎晩の確認を頼めます。確認は Core が実行するので、パソコンと Core を動かしたままにしておきます。知らせが届くと、モデルへのリクエストが新たに発生することがあります。
+- シェルのステップを開くと、実行したコマンドと、記録された出力を確認できます。
+- 作業の途中でも訂正を送れます。ただし、実行中のコマンドが終わるまで待つことがあります。「モデルを止める」を押しても、実行中のコマンドは止まりません。コマンドを止めるには「このシェルを停止」を使います。
+- 「判断」では、自分宛ての質問に答えたり、まだ返事が来ていない依頼を確認したりできます。
+- スマートフォンのブラウザーからも使えます。非公開の HTTPS 接続を用意してペアリングし、Studio とトンネルは動かしたままにします。
+
+Shellboy は MIT ライセンスです。対応するモデルの API か、互換性のあるローカルサーバーにつないで使います。API の利用には料金がかかることがあります。Claude Code や Codex など、インストール済みのエージェントを使う場合は、「外部エージェント」を選び、対応するハンドラーを設定します。
+
+> **安全について：** コマンドは Core を動かしているアカウントの権限で実行されます。サンドボックスはなく、実行前の確認もありません。初めて試すときは、権限を絞ったアカウント、コンテナ、仮想マシンのいずれかを使ってください。
+
+[導入手順（英語）](#start) · [日本語ガイド](docs/guides/user-guide.md#日本語)
