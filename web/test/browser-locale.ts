@@ -6,11 +6,12 @@ if (typeof document !== "undefined") {
   Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" });
 
   const unexpected = new AsyncLocalStorage<Set<string>>();
+  // This scope only keeps a ledger; the test body still has its own watchdog.
   aroundEach(async runTest => {
     const reads = new Set<string>();
     await unexpected.run(reads, runTest);
     if (reads.size) throw new Error(`Unprepared mounted-test fetch: ${[...reads].join(", ")}`);
-  });
+  }, 0);
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, location.href);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
