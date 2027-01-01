@@ -9,7 +9,7 @@ Shellboy Core v0.15.0（protocol 18）と組み合わせて使用します。こ
 - [macOS desktop ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.4.0/shellboy-studio-desktop-v0.4.0-aarch64-apple-darwin.zip) (Apple silicon, macOS 14+): extract and open **Shellboy Studio.app**.
 - [Windows desktop ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.4.0/shellboy-studio-desktop-v0.4.0-x86_64-pc-windows-msvc.zip) (x64): extract the entire ZIP, keep both executables together, and open **Shellboy Studio.exe**.
 
-Core is included in both desktop ZIPs. Verify with [SHA256SUMS](https://github.com/tya5/shellboy-studio/releases/download/v0.4.0/SHA256SUMS). These packages are unsigned; see the [macOS](../README.md#macos-desktop-zip) or [Windows](guides/windows-desktop.txt) guide and follow your organization's security policy.
+Core is included in both desktop ZIPs. Verify with [SHA256SUMS](https://github.com/tya5/shellboy-studio/releases/download/v0.4.0/SHA256SUMS). These packages are unsigned; see the [macOS](guides/user-guide.md#install-and-open-studio) or [Windows](guides/windows-desktop.txt) guide and follow your organization's security policy.
 
 デスクトップ ZIP には Core が同梱されています。別途インストールは不要です。ZIP 全体を展開して上記のアプリを開いてください。署名なし（Mac は公証なし）のため、チェックサムを照合し、組織のセキュリティ方針に従ってください。
 
