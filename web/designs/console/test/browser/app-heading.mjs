@@ -1,6 +1,6 @@
 // App section-heading witness (Studio #577). Manual, like sidebar-overflow.mjs: it starts its own loopback Vite server on a fixture owner
 // and a disposable Chrome profile. From web/:  node designs/console/test/browser/app-heading.mjs CHROME PROFILE_DIR OUT_DIR
-// A synthetic App (app-heading-app.html) that heads its section with the documented `.sb-group-label` sits last in the left sidebar. At 1280,
+// The App guide's example (src/apps/README.md), which heads its section with the documented `.sb-group-label`, sits last in the left sidebar. At 1280,
 // in English and Japanese, Console and Light, the App's heading must compute the same type, weight, colour, case, letter spacing and left
 // edge as Studio's own "Threads" heading, and a screenshot of the left sidebar is written to OUT_DIR. No style is injected into the page.
 import assert from 'node:assert/strict';
@@ -20,13 +20,13 @@ const { createServer } = await import(pathToFileURL(require.resolve('vite')));
 const tokens = ['console', 'light'].map(n => readFileSync(resolve(`designs/console/system/tokens/${n}.css`), 'utf8')).join('\n');
 const uiCss = tokens + '\n' + readFileSync(resolve('../src/apps/ui.css'), 'utf8');
 const apiJs = readFileSync(resolve('../src/apps/api.js'), 'utf8');
-// The App's body is the one the App guide's example gives its reader, so the witness measures what an author gets by copying it (#767).
+// The App is the guide's own example, so the witness measures what an author gets by copying it (#767). Around it stands only what the
+// example leaves out: the page's language and, as Studio adds to every App page (src/apps/host.rs), api.js. Japanese translates its text.
 const example = [...readFileSync(resolve('../src/apps/README.md'), 'utf8').matchAll(/```html\r?\n([^]*?)```/g)].map(match => match[1]).find(html => html.includes('sb-group-label'));
-const body = /<body[^>]*>/.exec(example ?? '')?.[0];
-assert(body, "the App guide's heading example has a body");
-const appHtml = readFileSync(join(here, 'app-heading-app.html'), 'utf8').replace('<body>', body);
-// The Japanese capture localises the fixture App's text; its markup and classes are unchanged.
-const japanese = appHtml.replace('lang="en"', 'lang="ja"').replace('>Usage<', '>使用量<').replace('>Weekly<', '>週間<').replace('>5-hour<', '>5時間<').replace('Synthetic sample App', '合成データのサンプル');
+assert(example, 'the App guide has a heading example');
+const page = (lang, content) => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><script src="/_shellboy/api.js"></script>\n${content}</html>`;
+const appHtml = page('en', example);
+const japanese = page('ja', example.replace('Usage', '使用量').replace('Weekly', '週間').replace('5-hour', '5時間'));
 const server = await createServer({ configFile: false, define: releaseVersions, optimizeDeps: { noDiscovery: true, include: [] }, resolve: { alias: [{ find: 'react/jsx-dev-runtime', replacement: 'preact/jsx-dev-runtime' }] },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [resolve('..')] } },
   plugins: [{ name: 'fixture', enforce: 'pre', resolveId(id) { if (id === '/app-heading-fixture.tsx') return join(here, 'app-heading.tsx'); },
