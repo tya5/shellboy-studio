@@ -64,7 +64,7 @@ import { EmbeddingSetup } from "./embedding";
 import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
-import { formatRoute, type Route, type ViewName } from "./route";
+import { formatRoute, type InboxOpener, type Route, type ViewName } from "./route";
 import { type RecoveryProjection, type RecoveryRunTarget, type ThreadControls } from "./status"
 import { displayThreadTitle, projectThread, rowsOf, type ThreadPresentation } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, isRefusal, type ContextFacts, type RecoveryFacts } from "./usage";
@@ -1402,7 +1402,7 @@ export class AppModel {
     }
   }
 
-  openInboxQuestion(id: string, fromList?: true, mode?: "push" | "replace"): void {
+  openInboxQuestion(id: string, fromList?: InboxOpener, mode?: "push" | "replace"): void {
     this.pending.handoff?.(id);
     this.navigate({ view: "inbox", messageId: id, fromList }, mode);
   }
