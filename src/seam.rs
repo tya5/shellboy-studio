@@ -44,6 +44,7 @@ pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWait
         named_request_fence: None,
         include_text: cfg!(feature = "next-shellboy"),
         include_reasoning_activity: false,
+        include_calls: true,
     }
 }
 

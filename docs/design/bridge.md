@@ -126,6 +126,20 @@ only what they have not seen. Rules, from the core's client rule (events-and-ext
   deltas dropped), shared by all tabs; per tab one position and one dirty mark per watched Thread (64
   at most). They are not a memory measurement.
 
+## Open calls
+
+The same wait asks with `include_calls` ([Studio #765](https://github.com/tya5/shellboy-studio/issues/765),
+Shellboy #820). The `Hub` holds one value, the latest list, and sends it whole to every tab as `open_calls` when it
+differs from the one before; a new tab is sent the one that is held.
+
+- A page with `more: true` has no list and changes nothing.
+- Every list replaces the one before as a whole, also when it is the first after a resync or from another Core instance.
+- `open_calls_incomplete` means that a Thread was left out. Nothing of it is kept: its call may have ended. `incomplete`
+  tells the tab that a Thread the list does not name may have calls.
+- A lost connection forgets what the bridge holds and tells the tabs nothing: a tab keeps the calls it shows, as it
+  keeps its running shells.
+- Bound: one value, one frame; Core bounds its list.
+
 ## Seams
 
 `src/seam.rs` is the only place that knows about work not on Shellboy main:

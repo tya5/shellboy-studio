@@ -205,7 +205,7 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | Tab | What to look for |
 | --- | --- |
 | **Decisions** | **For you** lists questions for you from this Thread and its direct children. **Requests received** are duties this Thread owes; **Requests sent** are duties it is waiting on. Open a row to see **From → To** and its available actions. **Asked back** means Core reports that this Thread is waiting for an answer to its own question. |
-| **Work** | **Running** contains running shells and pending deliveries; **Direct children** shows immediate child Threads. Open a shell row for its output or use its menu to move it to the background or stop it. A queued row takes you to its message in Conversation. |
+| **Work** | **Running** contains running shells, the calls an external agent runs now, and pending deliveries; **Direct children** shows immediate child Threads. Open a shell row for its output or use its menu to move it to the background or stop it. A queued row takes you to its message in Conversation. |
 | **Outputs** | **Artifacts** and **Attachments**; artifact versions reference files rather than copying them. |
 | **Thread** | **Usage** shows token and model-request metrics. **Settings** is specific to this Thread. **Schedules**, **Services**, and **Context commands** show the saved definitions. |
 
@@ -601,7 +601,7 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 | タブ | 内容 |
 | --- | --- |
 | **判断** | **あなたへの依頼** は、このスレッドと直接の子スレッドからあなたへの質問です。**スレッドの依頼** に **受けた依頼** と **出した依頼** が並びます。Core がこのスレッド自身の質問への答えを待っていると報告した場合、受けた依頼に **質問返し中** と表示されます。 |
-| **作業** | **実行中** に実行中のシェルと配信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。シェルの詳細で出力を確認でき、行メニューで **バックグラウンドに移動** や **このシェルを停止** を選べます。配信待ちの行から会話のメッセージへ移動できます。 |
+| **作業** | **実行中** に実行中のシェル、外部エージェントが実行中の呼び出し、配信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。シェルの詳細で出力を確認でき、行メニューで **バックグラウンドに移動** や **このシェルを停止** を選べます。配信待ちの行から会話のメッセージへ移動できます。 |
 | **成果** | **成果物** と **添付** を確認できます。 |
 | **スレッド** | **使用量** と、このスレッドの **設定** を確認できます。**スケジュール**、**サービス**、**コンテキストコマンド** では登録内容を確認できます。 |
 

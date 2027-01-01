@@ -37,7 +37,9 @@ import type {
   HistoryItem,
   HistoryWindowArgs,
   HistoryWindowResult,
+  ServerFrame,
   ThreadDetails,
+  ThreadOpenCalls,
   ThreadSummary,
   WorkItem,
   Page,
@@ -50,6 +52,7 @@ export const PAGE_LIMIT = 50;
 /** The owner reads `history.window` (Shellboy #268). With it, history is read by position and never walked. */
 export const CAPABILITY_HISTORY_WINDOW = "history.window";
 export const CAPABILITY_HISTORY_WINDOW_PLACEMENT = "history.window.placement";
+const NO_CALLS: ThreadOpenCalls = { calls: [], omitted: 0, exact: true }, UNKNOWN_CALLS: ThreadOpenCalls = { ...NO_CALLS, exact: false };
 const CAPABILITY_THREAD_TAGS = "thread.tags";
 
 export interface Resource<T> {
@@ -1488,6 +1491,25 @@ export class ShellboyData {
     this.link.selectExecution(number, threadId ?? null);
   }
 
+  /** The latest list of the calls external agents run now (#765). Kept over a lost connection, as a running shell's row is. */
+  private readonly openCallsCut = signal<{ readonly threads: ReadonlyMap<string, ThreadOpenCalls>; readonly incomplete: boolean } | undefined>();
+
+  /** One Thread's part of it. A list that left a Thread out does not say that an unnamed Thread has none. */
+  openCalls(threadId: string): ThreadOpenCalls | undefined {
+    const cut = this.openCallsCut.value;
+    return cut && (cut.threads.get(threadId) ?? (cut.incomplete ? UNKNOWN_CALLS : NO_CALLS));
+  }
+
+  private acceptOpenCalls(f: Extract<ServerFrame, { t: "open_calls" }>): void {
+    const before = this.openCallsCut.peek()?.threads;
+    this.openCallsCut.value = { incomplete: f.incomplete === true, threads: new Map(f.threads.map(thread => {
+      const next: ThreadOpenCalls = { calls: thread.calls, omitted: thread.omitted ?? 0, exact: true };
+      const held = before?.get(thread.thread_id);
+      // Another Thread's call leaves this one's part, and what reads it, as it is.
+      return [thread.thread_id, held && JSON.stringify(held) === JSON.stringify(next) ? held : next];
+    })) };
+  }
+
   private invalidateExecution(): void {
     const current = this.selectedExecution.peek();
     if (current) this.selectedExecution.value = { ...current, execution: undefined };
@@ -1558,6 +1580,9 @@ export class ShellboyData {
           this.invalidateExecution();
           this.runLifecycle({ kind: "resync" });
         });
+        break;
+      case "open_calls":
+        this.acceptOpenCalls(f);
         break;
       case "execution_selection": {
         const current = this.selectedExecution.peek();

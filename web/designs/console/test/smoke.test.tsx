@@ -3600,9 +3600,9 @@ describe("Character status information", () => {
       const description = status.querySelector<HTMLElement>("[data-status-description]")!;
       expect(description.textContent).toContain("Verify query ranking and compare the resulting search relevance");
       expect(description.tabIndex).toBe(0);
-      expect(status.querySelector(".conversation-status-facts")?.textContent).toContain("2+ tools");
+      expect(status.querySelector(".conversation-status-facts")?.textContent).toContain("2 tools");
       expect(status.querySelector(".conversation-status-facts [data-run-elapsed]")).not.toBeNull();
-      expect(status.textContent).toContain("2+ tools");
+      expect(status.textContent).toContain("2 tools");
       expect(status.textContent).toContain("1m");
       expect(el.querySelector(".dock")?.contains(status)).toBe(false);
       expect(status.querySelector(".character-status")).not.toBeNull();

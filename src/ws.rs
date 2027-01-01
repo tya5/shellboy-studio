@@ -425,6 +425,14 @@ async fn publish_pending<O: Owner>(
     {
         return false;
     }
+    if let Some(frame) = pending.open_calls
+        && socket
+            .send(Message::Text(frame.as_ref().into()))
+            .await
+            .is_err()
+    {
+        return false;
+    }
     if let Some((selection, execution)) = pending.execution
         && !send(
             socket,

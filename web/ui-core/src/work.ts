@@ -1,4 +1,4 @@
-import type { Page, RunStopSettlementFailure, ShellEntry, WorkItem } from "../../data/src";
+import type { Page, RunStopSettlementFailure, ShellEntry, ThreadOpenCalls, WorkItem } from "../../data/src";
 import { readFailed, type CountEvidence, type SubjectState } from "./accepted-page";
 
 export interface WorkRow {
@@ -8,6 +8,8 @@ export interface WorkRow {
   command?: string;
   description?: string;
   startedAt?: string;
+  /** An external agent's own call (#765): it has no page of its own, no placement and no stop. */
+  call?: true;
 }
 export interface WorkRegions {
   running: WorkRow[];
@@ -74,7 +76,9 @@ export interface ThreadWorkInputs {
   readonly messageBodies?: ReadonlyMap<string, string> | undefined;
   /** The owner is connected; without it the retained facts stay as they are (a lost connection is the status bar's, Studio #603), never unavailable. */
   readonly connected: boolean;
-  /** The model is responding (a Work row of its own). */
+  /** The calls the Thread's external agent runs now (`data.openCalls`). `exact` is false while the owner left this Thread out. */
+  readonly calls?: ThreadOpenCalls | undefined;
+  /** The model is responding (a Work row of its own). It is not listed while a call runs: the call is the step then, as a shell is. */
   readonly modelStep?: { readonly model?: string | undefined } | undefined;
 }
 
@@ -85,6 +89,8 @@ export interface WorkSubject {
 }
 
 export interface ThreadWork extends WorkRegions, WorkSubject {
+  /** Running shells and calls, those that are not listed included. Exact unless the owner says there are more. */
+  readonly runningCount: { readonly count: number; readonly exact: boolean };
   readonly modelStep?: { readonly model?: string | undefined };
   /** The held messages in send order, oldest first: the held row (its newest is the last), the Work tab's
    * Pending rows and the pending part of its badge. */
@@ -96,17 +102,28 @@ export interface ThreadWork extends WorkRegions, WorkSubject {
  * times, and the count and state of the Work section and of its held messages. The status row, the held
  * row and the Work tab read this one result for a Thread.
  */
-export function threadWork({ read, shells, shellSummary, savedMessageIds, messageBodies, connected, modelStep }: ThreadWorkInputs): ThreadWork {
+export function threadWork({ read, shells, shellSummary, savedMessageIds, messageBodies, connected, calls, modelStep: step }: ThreadWorkInputs): ThreadWork {
   const regions = workRegions(read?.value, shells, shellSummary, savedMessageIds, messageBodies);
+  const open = calls?.calls ?? [], omitted = calls?.omitted ?? 0, callsExact = calls?.exact ?? true;
+  const modelStep = open.length ? undefined : step;
+  if (open.length) {
+    regions.running.push(...open.map((call): WorkRow => ({ id: call.id, state: "running", call: true, startedAt: call.received_at,
+      label: toolLabel(call.display?.description, call.display?.argument_excerpt, call.name),
+      ...(call.display?.argument_excerpt !== undefined && { command: call.display.argument_excerpt }),
+      ...(call.display?.description !== undefined && { description: call.display.description }) })));
+    // Newest start first: Core's Work page already gives running shells in that order.
+    regions.running.sort((a, b) => -compareSendKeys(sendKey(a.startedAt), sendKey(b.startedAt)));
+  }
   const loaded = read?.value !== undefined;
-  const complete = loaded && regions.coverage === "complete";
-  const subject = (rows: number): WorkSubject => ({
+  const pageComplete = loaded && regions.coverage === "complete";
+  const subject = (rows: number, complete: boolean): WorkSubject => ({
     count: loaded || rows ? { count: rows, exact: complete } : undefined,
     // A lost connection keeps the shown rows in their state; only a read that failed while connected is stale (#603).
     state: readFailed(read?.error) ? loaded || rows ? "stale" : "failed"
       : !connected && !loaded && !rows ? "unavailable"
-      : rows ? "ready" : complete ? "empty" : regions.coverage === "partial" ? "partial" : "loading",
+      : rows ? "ready" : complete ? "empty" : loaded ? "partial" : "loading",
   });
-  const rows = regions.running.length + regions.pending.length + (modelStep ? 1 : 0);
-  return { ...regions, ...(modelStep ? { modelStep } : {}), ...subject(rows), held: { rows: regions.pending, ...subject(regions.pending.length) } };
+  const running = regions.running.length + omitted;
+  const rows = running + regions.pending.length + (modelStep ? 1 : 0);
+  return { ...regions, runningCount: { count: running, exact: regions.coverage !== "partial" && callsExact }, ...(modelStep ? { modelStep } : {}), ...subject(rows, pageComplete && callsExact), held: { rows: regions.pending, ...subject(regions.pending.length, pageComplete) } };
 }

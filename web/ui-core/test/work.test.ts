@@ -28,6 +28,19 @@ describe("bounded conversation work", () => {
     expect(workRegions({ items: [shell], next_cursor: "more" }, new Map(), "Shell execution")).toMatchObject({ running: [{ id: "x" }], coverage: "partial" });
   });
 
+  it("lists the calls of an external agent as the running step, and counts what the owner left out (#765)", () => {
+    const calls = { calls: [{ id: "c", name: "Bash", received_at: "2026-01-01T00:00:01Z" }], omitted: 0, exact: true };
+    const work = (input: Partial<ThreadWorkInputs>) => threadWork({ read: { value: { items: [] } }, shells: new Map(), shellSummary: "", connected: true, modelStep: {}, ...input });
+    expect(work({})).toMatchObject({ modelStep: {}, running: [], count: { count: 1, exact: true } });
+    expect(work({ calls })).toMatchObject({ running: [{ label: "Bash", call: true }], count: { count: 1, exact: true }, runningCount: { count: 1, exact: true } });
+    expect(work({ calls }).modelStep).toBeUndefined();
+    expect(work({ calls, read: { value: { items: [], next_cursor: "more" } } }).runningCount).toEqual({ count: 1, exact: false });
+    // The owner left this Thread out of its list: no call is known, and there may be one.
+    const unknown = { calls: [], omitted: 0, exact: false };
+    expect(work({ calls: unknown })).toMatchObject({ modelStep: {}, count: { count: 1, exact: false }, runningCount: { count: 0, exact: false }, held: { count: { count: 0, exact: true } } });
+    expect(work({ calls: unknown, modelStep: undefined })).toMatchObject({ state: "partial", held: { state: "empty" } });
+  });
+
   it("uses descriptions before commands and falls back to the shell start time", () => {
     expect(toolLabel("  inspect files  ", "ls")).toBe("inspect files");
     expect(toolLabel("  ", "ls")).toBe("ls");
