@@ -17,7 +17,7 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 
 The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The count is the full localized caption (for example `Threads: 7`) as plain text in the band's flow, right before the chevron (#503): no reserved count lane and no numeral cap, so the name truncates first. A partial count is followed by ` !`. Thread groups use thread captions, enrolled Inbox uses question captions, and Needs you shows the number of waiting questions only while every machine's cut proves it (Studio issue 654). While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
 
-An expanded, non-checkbox band, or a heading without a fold, may show one owner-scoped refresh icon between the count and the trailing chevron. The chevron remains in the fold control and keeps its usual column. Refresh uses the same compact icon treatment as a Section heading and is a separate button that does not toggle the band.
+An expanded, non-checkbox band may show one owner-scoped refresh icon between the count and the trailing chevron. The chevron remains in the fold control and keeps its usual column. Refresh uses the same compact icon treatment as a Section heading and is a separate button that does not toggle the band.
 
 ## Checkbox variant
 

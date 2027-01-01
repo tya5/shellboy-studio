@@ -360,8 +360,8 @@ const namedQuestion = (i: number) => ({ thread_id: "asking-thread", message_id: 
 it("opens another Core's question alone at phone width, for its own grant only, and takes its accepted answer also after it closed", async () => {
   const owner = await namedEnrolledOwner([namedQuestion(0), namedQuestion(1)]);
   const clear = vi.fn(), sent: Promise<boolean>[] = [];
-  const entry = (grant: string, messageId: string): InboxEntry => ({ narrow: true, question: undefined, row: { messageId, endpoint: owner.endpoint, grant }, fromList: true,
-    visit: { grant }, directory: undefined, answered: { current: false }, next() {}, leave() {}, clear });
+  const entry = (grant: string, messageId: string): InboxEntry => ({ narrow: true, question: undefined, row: { messageId, endpoint: owner.endpoint, grant }, fromList: { list: owner.endpoint, id: messageId },
+    visit: { grant }, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear });
   const show = (grant: string, messageId: string) => act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry(grant, messageId)} sent={accepted => sent.push(accepted)} />, owner.host); });
   const field = () => owner.host.querySelector("textarea");
   try {
@@ -387,6 +387,40 @@ it("opens another Core's question alone at phone width, for its own grant only, 
     expect(clear).toHaveBeenCalled();
     expect(owner.button("Back to Inbox")).toBeUndefined();
     expect(owner.host.textContent).toContain("Prior question 1");
+  } finally { await owner.close(); }
+});
+
+it("keeps another Core's question while its list is partial or failed, and reads that list again from the same screen", async () => {
+  const owner = await namedEnrolledOwner(Array.from({ length: HUMAN_PAGE_LIMIT + 1 }, (_, i) => namedQuestion(i)));
+  const clear = vi.fn(), last = `seed-${HUMAN_PAGE_LIMIT}`;
+  const entry: InboxEntry = { narrow: true, question: undefined, row: { messageId: last, endpoint: owner.endpoint, grant: owner.grant }, fromList: undefined,
+    visit: {}, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear };
+  const until = async (predicate: () => boolean, action: () => void) => {
+    const shown = domPublication(owner.host, predicate);
+    try { await act(async () => { action(); }); await shown.promise; } finally { shown.dispose(); }
+  };
+  const says = (words: string) => !!owner.host.textContent?.includes(words);
+  const show = () => render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry} />, owner.host);
+  try {
+    await owner.open();
+    await until(() => says(owner.t("panel.partial")), show);
+    owner.replaceQuestions(async () => ({ owner: owner.endpoint, state: "unavailable" }));
+    await until(() => says(owner.t("owners.unavailable")) && owner.button("Retry")?.getAttribute("aria-disabled") !== "true", () => owner.answers.refresh());
+    expect([!!owner.button("Back to Inbox"), says(owner.label)]).toEqual([true, true]);
+    owner.replaceQuestions(undefined);
+    await until(() => says(owner.t("panel.partial")) && !owner.button("Retry"), () => owner.button("Retry")!.click());
+    expect(clear).not.toHaveBeenCalled();
+  } finally { await owner.close(); }
+});
+
+it("says that another Core's question is loading, not unavailable, until that Core first answers", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0)]);
+  const entry: InboxEntry = { narrow: true, question: undefined, row: { messageId: "seed-0", endpoint: owner.endpoint, grant: owner.grant }, fromList: undefined,
+    visit: {}, directory: undefined, answered: { current: undefined }, next() {}, leave() {}, clear() {} };
+  try {
+    await act(async () => { render(<EnrolledInboxFixture answers={owner.answers} owners={owner.owners} t={owner.t} entry={entry} />, owner.host); });
+    expect(owner.host.querySelector(".qdetail")!.textContent).toContain(owner.t("common.loading"));
+    expect(owner.host.textContent).not.toContain(owner.t("owners.unavailable"));
   } finally { await owner.close(); }
 });
 

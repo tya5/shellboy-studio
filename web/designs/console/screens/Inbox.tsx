@@ -2,7 +2,7 @@ import { displayThreadTitle } from "../../../ui-core/src/threads";
 import { QuestionBody, useChoicePictures, useQuestionBody } from "./question-body";
 import { ConversationImageViewer } from "./ConversationImageViewer";
 import { refusalWords } from "../../../ui-core/src/refusal-words";
-import type { EnrolledRoute, InboxRow as EntryRow } from "../../../ui-core/src/route";
+import type { EnrolledRoute, InboxOpener, InboxRow as EntryRow } from "../../../ui-core/src/route";
 import { useInboxTurns, type InboxList } from "./inbox-alone";
 import { SidePanelBack } from "./SidePanelBinding";
 import { countFact } from "../system/components/StableValue";
@@ -12,7 +12,6 @@ import { formatAge } from "../../../ui-core/src/format";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRef } from "preact/hooks";
-import type { ComponentChildren } from "preact";
 import { CONNECTION_STATUS_ID } from "./AppConnection";
 import { ACTION_PENDING, HELD, READY, type ControlState } from "../system/connection-status";
 import { statusLabel, type AppModel, type DesignContext } from "../../../ui-core/src";
@@ -82,9 +81,9 @@ export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "targ
 export type InboxEntry = {
   /** Phone width: a question and the list take turns. */
   narrow: boolean;
-  question: string | undefined; row: EntryRow | undefined; fromList: boolean; visit: object | undefined; directory: string | undefined;
-  /** The person's own answer in this visit was accepted. */
-  answered: { current: boolean };
+  question: string | undefined; row: EntryRow | undefined; fromList: InboxOpener | undefined; visit: object | undefined; directory: string | undefined;
+  /** The visit whose own answer or withdrawal was accepted. */
+  answered: { current: object | undefined };
   next(id: string, replace: boolean): void; leave(): void; clear(): void;
 };
 
@@ -99,14 +98,17 @@ export function Inbox({ model, narrow = false, owners, context, nextQuestion }: 
   const route = model.route.value;
   const requested = route.view === "inbox" ? route.messageId : undefined;
   const row = route.view === "inbox" ? route.inboxRow : undefined;
-  const alone = useRef(false); // An answer may be accepted after the width has changed.
-  alone.current = narrow && (requested ?? row) !== undefined;
-  const answered = useRef(false);
-  /** The person's own accepted answer or withdrawal leaves its question, only while the visit it was sent from still shows. */
+  const alone = narrow && (requested ?? row) !== undefined;
+  const answered = useRef<object>();
+  /**
+   * The person's own accepted answer or withdrawal leaves its question, only while the visit it was sent from still shows.
+   * The press decides that it leaves: a question that stood alone. The width when the outcome arrives decides nothing.
+   */
   const follow = async (sent: Promise<boolean>, same: () => boolean = () => true) => {
+    if (!alone) return;
     const visit = model.visit.peek();
-    if (!await sent || !same() || model.visit.peek() !== visit || !alone.current) return;
-    answered.current = true;
+    if (!await sent || !same() || model.visit.peek() !== visit) return;
+    answered.current = visit;
     model.leaveInboxQuestion();
   };
   const facts = inboxFacts(model, inbox);
@@ -140,11 +142,11 @@ export function Inbox({ model, narrow = false, owners, context, nextQuestion }: 
         local.value = at(local.peek(), action);
         if (narrow) {
           if ((requested ?? row?.messageId) === action.id) return;
-          if (action.recipient === undefined || action.recipient === "human") model.openInboxQuestion(action.id, true);
-          else model.navigate({ view: "inbox", inboxRow: { messageId: action.id, recipient: action.recipient, directory }, fromList: true });
+          if (action.recipient === undefined || action.recipient === "human") model.openInboxQuestion(action.id, { list: "human", id: action.id });
+          else model.navigate({ view: "inbox", inboxRow: { messageId: action.id, recipient: action.recipient, directory }, fromList: { list: action.recipient, id: action.id } });
         } else if (requested !== undefined || row) model.navigate({ view: "inbox" });
         return;
-      case "openEnrolled": model.navigate({ view: "inbox", inboxRow: action.row, fromList: true }); return;
+      case "openEnrolled": model.navigate({ view: "inbox", inboxRow: action.row, fromList: { list: action.row.endpoint, id: action.row.messageId } }); return;
       case "moreHuman": await pending.more?.(); return;
       case "retryHuman": pending.retry?.(); return;
       case "retryHandoff": pending.retryHandoff?.(); return;
@@ -159,8 +161,8 @@ export function Inbox({ model, narrow = false, owners, context, nextQuestion }: 
       }
     }
   };
-  const entry: InboxEntry = { narrow, question: requested, row, fromList: route.view === "inbox" && !!route.fromList, visit: model.visit.value, directory, answered,
-    next: (id, replace) => replace ? model.openInboxQuestion(id, route.view === "inbox" ? route.fromList : undefined, "replace") : model.openInboxQuestion(id, true),
+  const entry: InboxEntry = { narrow, question: requested, row, fromList: route.view === "inbox" ? route.fromList : undefined, visit: model.visit.value, directory, answered,
+    next: (id, replace) => replace ? model.openInboxQuestion(id, route.view === "inbox" ? route.fromList : undefined, "replace") : model.openInboxQuestion(id, { list: "human", id }),
     leave: () => model.leaveInboxQuestion(), clear: () => model.navigate({ view: "inbox" }, "replace") };
   return <InboxView model={model} context={context} nextQuestion={nextQuestion} entry={entry} view={{ ...facts, local: current, ages, rows }} onIntent={action => void intent(action)}
     enrolled={owners && model.enrolledAnswers && { answers: model.enrolledAnswers, owners, now: model.now.value, open: route => model.navigate(route), sent: accepted => void follow(accepted) }} locale={model.lang.value} />;
@@ -194,7 +196,8 @@ function useEnrolledQuestions(source: EnrolledInput | undefined, t: AppModel["t"
   if (!source || !answers || !endpoint) return undefined;
   const owner = new URL(endpoint).host, ja = locale === "ja";
   const page = answers.state.value, permission = answers.permission.value;
-  const mark = source.owners.state.value ?? (permission === "sign_in_needed" ? "sign_in_needed" : open && page?.unavailable ? "unavailable" : undefined);
+  const mark = source.owners.state.value ?? (permission === "sign_in_needed" ? "sign_in_needed"
+    : open && page?.unavailable && (page.loaded || page.error) ? "unavailable" : undefined); // Before its first answer nothing has failed.
   const blockedBy = mark ? markId : undefined;
   const titleOf = (id: string) => permission ? undefined : source.owners.listedQuestionTitle(endpoint, id, t);
   const picked = open && !permission ? answers.current.value : undefined;
@@ -232,16 +235,16 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const seenIn = useRef<object>();
   const seen = !!entry?.visit && seenIn.current === entry.visit;
   const namedList = askedName && groups.find(group => group.row.name === askedName.recipient);
+  const namedFrom = namedList ? namedList.state : directory;
   const namedQuestion = askedName && namedList?.items.find(item => item.id === askedName.messageId);
   const peerQuestion = askedPeer && peer?.picked?.message_id === askedPeer.messageId ? peer.picked : undefined;
   const rowState = askedName ? entry?.directory !== undefined && askedName.directory !== entry.directory ? "absent"
-      : rowStatus(namedList ? namedList.state : directory, !!namedQuestion, seen)
+      : rowStatus(namedFrom, readFailed(namedFrom?.error), !!namedQuestion, seen)
     : !askedPeer ? undefined
     : enrolled && enrolled.owners.remote.value === undefined ? "loading"
     : peer?.endpoint !== askedPeer.endpoint || peer.grant !== undefined && peer.grant !== askedPeer.grant ? "absent"
     : !peerQuestion && peer.rows.some(row => row.id === askedPeer.messageId) ? "loading" // The effect below picks it.
-    : !peerQuestion && !seen && peer.failed ? "failed"
-    : rowStatus(peer.page, !!peerQuestion, seen);
+    : rowStatus(peer.page, peer.failed, !!peerQuestion, seen);
   useLayoutEffect(() => {
     if (rowState === "shown") seenIn.current = entry?.visit;
     else if (rowState === "absent") entry?.clear();
@@ -304,13 +307,9 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const page = useRef<HTMLDivElement>(null);
   const openRow = entry?.question !== undefined ? { list: "human", id: entry.question } : askedName ? { list: askedName.recipient, id: askedName.messageId }
     : askedPeer && { list: askedPeer.endpoint, id: askedPeer.messageId };
-  const from = useRef<boolean>();
-  const turns = useInboxTurns({ root: page, narrow, open: alone ? openRow : undefined, visit: entry?.visit, lists, returnsTo: () => {
-    const answered = entry!.answered.current;
-    entry!.answered.current = false;
-    return answered ? "place" : from.current ? "opener" : "heading";
-  } });
-  useLayoutEffect(() => { from.current = alone && entry?.fromList; });
+  const from = useRef<InboxOpener>();
+  const turns = useInboxTurns({ root: page, narrow, open: alone ? openRow : undefined, visit: entry?.visit, lists, returnsTo: visit => visit && entry!.answered.current === visit ? "place" : from.current });
+  useLayoutEffect(() => { from.current = alone ? entry?.fromList : undefined; });
   const widened = useRef(false);
   useLayoutEffect(() => { widened.current = !!entry && !narrow; });
   const pick = (id: string, recipient: string) => { peer?.clearSelection(); onIntent({ type: "pick", id, recipient }); };
@@ -355,18 +354,13 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
     {state && readFailed(state.error) ? <Notice tone="bad" actions={<Button variant="retry" state={retryState(state.loading || state.refreshing, t("inbox.loadingQuestions"))} onClick={() => onIntent({ type: "retryGroup", name: row.name })}>{t("action.retry")}</Button>}>
       {failureMessage(t("inbox.readQuestions"), state.loaded)}</Notice> : null}
   </>;
-  const peerGroup = (fold: boolean, rows?: ComponentChildren) => peer && <ThreadGroup label={peer.label} locale={locale} verbatim count={peer.count} countLoading={peer.loading}
-    lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
-    ownerState={peer.ownerState} refresh={peer.refresh} fold={fold ? { open: peer.open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: peer.fold } : undefined}>
-    {peer.open && <div class="stack">
-      {peer.permission === "read_only" ? <Notice icon="status.readOnly" title={t("owners.readOnly")} /> : null}
-      {peer.loading ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
-      {rows}
-    </div>}
-  </ThreadGroup>;
+  const peerFailure = peer?.failed ? <Notice {...peer.ownerState ? { tone: "bad" as const } : { icon: "status.readOnly" as const }} title={peer.label}
+    actions={<Button variant="retry" state={peer.refresh.state} onClick={peer.refresh.run}>{t("action.retry")}</Button>}>
+    <span id={peer.markId}>{peer.ownerState?.label ?? t("owners.readOnly")}</span>
+  </Notice> : null;
   // The failure of the open question's list, with its Retry: it follows the question, so the question never moves.
   const listFailure = !alone ? null : entry?.question !== undefined ? humanFailure
-    : askedPeer ? peer?.failed ? peerGroup(false) : null
+    : askedPeer ? peerFailure
     : rowState === "failed" ? namedList ? groupState(namedList) : directoryState : null;
   const inbox = (
     <div class="inbox" ref={page} {...turns.handlers}>
@@ -389,7 +383,12 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
           {state?.cursor !== undefined ? <MoreButton block={pageContinuationBlock(state)} more={state.loadingMore} busyReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</MoreButton> : null}
         </div>; }) : null}
         {directory.cursor !== undefined ? <MoreButton block={pageContinuationBlock(directory)} more={directory.loadingMore} busyReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</MoreButton> : null}
-        {peer && peerGroup(true, <>
+        {peer ? <ThreadGroup label={peer.label} locale={locale} verbatim count={peer.count} countLoading={peer.loading}
+          lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
+          ownerState={peer.ownerState} refresh={peer.refresh} fold={{ open: peer.open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), onToggle: peer.fold }}>
+          {peer.open && <div class="stack">
+            {peer.permission === "read_only" ? <Notice icon="status.readOnly" title={t("owners.readOnly")} /> : null}
+            {peer.loading ? <LoadingRows rows={1} label={t("inbox.loadingQuestions")} /> : null}
             {peer.empty ? <p role="status">{t("inbox.emptyTitle")}</p> : null}
             {peer.rows.map(row => questionRow(peer.endpoint, { ...row, current: enrolledDetail?.message_id === row.id,
               pick: () => {
@@ -398,7 +397,8 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
                 else if (view.target || local.targetStatus || asked) onIntent({ type: "clearTarget" });
               } }))}
             {peer.more && <MoreButton block={peer.more.block} more={peer.more.busy} busyReason={t("inbox.loadingQuestions")} unavailableBy={peer.markId} failureId={peer.markId} onClick={peer.more.run}>{t("inbox.more")}</MoreButton>}
-          </>)}
+          </div>}
+        </ThreadGroup> : null}
       </div>}
       {narrow && !alone ? null : <div class="qdetail">
         {alone ? <div class="panel-detail-head" key={JSON.stringify(openRow)}><SidePanelBack t={t} tabLabel={t("view.inbox")} arrived={!widened.current || !page.current?.contains(document.activeElement)} onBack={entry!.leave} /></div> : null}

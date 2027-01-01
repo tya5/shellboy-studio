@@ -19,7 +19,7 @@ const human = { kind: "name", name: "human" } as const, claude = { kind: "name",
 const asks = (n: number) => Array.from({ length: n }, (_, i) => ({ ...pendingReply(`q${i + 1}`, "lead", human, `Question ${i + 1}.`), order_key: ["2026-12-13T01:00:00Z", String(i).padStart(3, "0")] }));
 
 /** The Inbox of a tab that came from Home, or started at `start`; its questions, and one that asks claude. */
-async function inbox({ start, state, width = "phone", hold = () => false, keys }: { start?: string; state?: unknown; width?: "phone" | "desktop"; hold?: (command: string) => boolean; keys?: ReturnType<typeof createKeysClient> } = {}) {
+async function inbox({ start, state, width = "phone", hold = () => false, keys, paged }: { /** Claude's list comes one question at a time. */ paged?: boolean; start?: string; state?: unknown; width?: "phone" | "desktop"; hold?: (command: string) => boolean; keys?: ReturnType<typeof createKeysClient> } = {}) {
   const browser: BrowserHistory = new BrowserHistory(start ?? "#/conversation/lead", () => act(() => { entries.arrive(); f.model.applyRoute(parseRoute(browser.hash, browser.state)); }));
   if (state) browser.replaceState(state, "");
   const entries = new HistoryEntries(browser, hash => browser.replace(hash));
@@ -34,7 +34,11 @@ async function inbox({ start, state, width = "phone", hold = () => false, keys }
       for (const ask of db.replies) db.bodies[ask.message_id] = ask.excerpt;
       const plain = db.answer.bind(db);
       db.answer = call => {
-        const out = plain(call);
+        const { to, cursor } = call.args as { to?: string; cursor?: string }, out = plain(cursor ? { ...call, args: { ...call.args as object, cursor: undefined } } : call);
+        if (paged && out.ok && call.command === "message.list" && to === "claude") {
+          const { items } = out.result as { items: unknown[] };
+          return { ok: true, result: { ...out.result as object, ...cursor ? { items: items.slice(1), next_cursor: null } : { items: items.slice(0, 1), next_cursor: "rest" } } };
+        }
         return out.ok && call.command === "message.list" && (call.args as { include_change_cursor?: boolean }).include_change_cursor
           ? { ok: true, result: { ...out.result as object, change_cursor: "fence" } } : out;
       };
@@ -135,7 +139,7 @@ it.each(["the outcome first", "the closing first"])("leaves with the accepted an
     await p.write();
     const sent = await p.send();
     if (order === "the closing first") {
-      p.closes("q7");
+      await p.when(() => p.text().includes(p.f.model.t.value("panel.requestUnavailable")), () => p.closes("q7"));
       expect(p.back()).toBeDefined();
       expect(p.browser.asked).toBe(0);
     }
@@ -231,7 +235,7 @@ it("keeps another recipient's question and its way back through a reload, withou
     expect(again.browser.asked).toBe(1);
   } finally { again.close(); }
   // Another data directory holds no such row, whatever its lists name.
-  const moved = { ...state as object, inbox: { row: { messageId: "c1", recipient: "claude", directory: "/temp/owner-b" }, fromList: true } };
+  const moved = { ...state as object, inbox: { row: { messageId: "c1", recipient: "claude", directory: "/temp/owner-b" }, fromList: { list: "claude", id: "c1" } } };
   const other = await inbox({ start: "#/inbox", state: moved });
   try {
     await other.when(() => other.list() && !!other.row("Review the outline."));
@@ -251,7 +255,52 @@ it("walks the questions to you from the list and from an open one, in one step o
     expect(p.focused()).toBe(p.back());
     await p.when(p.list, () => { p.press(p.back()!); p.browser.deliver(); });
     expect(p.browser.hash).toBe("#/inbox");
+    // The row that opened the first of them, in another list.
+    expect(p.focused()).toBe(p.row("Review the outline."));
   } finally { p.close(); }
+});
+
+it("leaves with the answer that was sent alone, whatever the width is when it is accepted, and never with one sent beside the list", async () => {
+  const p = await inbox();
+  try {
+    await p.open("Question 7.");
+    await p.write();
+    const sent = await p.send();
+    await p.when(() => p.text().includes("Question 2.") && !p.back(), () => p.resize(false));
+    const left = p.step();
+    act(() => p.accept(sent));
+    await left;
+    act(() => p.browser.deliver());
+    expect(p.browser.hash).toBe("#/inbox");
+  } finally { p.close(); }
+  const wide = await inbox();
+  try {
+    await wide.open("Question 7.");
+    await wide.write();
+    await wide.when(() => wide.text().includes("Question 2.") && !wide.back(), () => wide.resize(false));
+    const sent = await wide.send();
+    await wide.when(() => wide.alone("Question 7."), () => wide.resize(true));
+    await act(async () => { wide.accept(sent); });
+    await wide.when(() => wide.text().includes(wide.f.model.t.value("panel.requestUnavailable")), () => wide.closes("q7"));
+    expect(wide.back()).toBeDefined();
+    expect(wide.browser.asked).toBe(0);
+  } finally { wide.close(); }
+});
+
+it("keeps a question that the first page of its list does not hold", async () => {
+  const first = await inbox({ paged: true });
+  let state: unknown;
+  try {
+    await first.when(() => !!first.row("Confirm the appendix."), () => first.press(first.button("Show more")!));
+    await first.open("Confirm the appendix.");
+    state = first.browser.state;
+  } finally { first.close(); }
+  const again = await inbox({ start: "#/inbox", state, paged: true });
+  try {
+    await again.when(() => !!again.back() && again.text().includes(again.f.model.t.value("panel.partial")));
+    act(() => again.press(again.back()!));
+    expect(again.browser.asked).toBe(1);
+  } finally { again.close(); }
 });
 
 it("draws the same question in two columns at desktop width and alone again, and a desktop press opens no entry", async () => {
@@ -259,12 +308,10 @@ it("draws the same question in two columns at desktop width and alone again, and
   try {
     await p.open("Question 7.");
     p.type("Half");
-    const field = p.field();
     await p.when(() => p.text().includes("Question 2.") && !p.back(), () => p.resize(false));
-    expect(p.field()).toBe(field);
+    expect([p.field().value, p.focused()]).toEqual(["Half", p.field()]);
     await p.when(() => p.alone("Question 7."), () => p.resize(true));
-    expect(p.field()).toBe(field);
-    expect(p.focused()).toBe(field);
+    expect([p.field().value, p.focused()]).toEqual(["Half", p.field()]);
     expect(p.browser.hash).toBe("#/inbox/request/q7");
   } finally { p.close(); }
   const wide = await inbox({ width: "desktop" });
