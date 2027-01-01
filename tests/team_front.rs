@@ -99,7 +99,8 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         socket_ready(&backend_path).await;
         let front_cancel = CancellationToken::new();
         let token = front_cancel.clone();
-        let front_task = tokio::spawn(async move { shellboy_studio::team::serve(&config, token).await.unwrap() });
+        let first_config = config.clone();
+        let front_task = tokio::spawn(async move { shellboy_studio::team::serve(&first_config, token).await.unwrap() });
         socket_ready(&front).await;
         assert!(request(&front, Some("alice")).await.starts_with("HTTP/1.1 503"), "before the first owner reply, the backend is not ready");
         events.send(common::unreachable_owner()).unwrap();
@@ -114,11 +115,30 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         await_status(&front, 502).await;
         events.send(common::events("alice-owner", "baseline", 1, &[], false)).unwrap();
         await_connected(&front, &backend_path).await;
-        let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
-        upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
-        upgrade.headers_mut().insert("x-team-identity", "alice".parse().unwrap());
-        let (mut ws, _) = client_async(upgrade, UnixStream::connect(&front).await.unwrap()).await.unwrap();
+        let upgrade = || {
+            let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
+            upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
+            upgrade
+        };
+        let header = "x-studio-team-owner-mark";
+        let forged = "a".repeat(64);
+        for marks in [vec![], vec!["invalid"], vec![&forged, &forged]] {
+            let mut request = upgrade();
+            for mark in marks { request.headers_mut().append(header, mark.parse().unwrap()); }
+            let result = client_async(request, UnixStream::connect(&backend_path).await.unwrap()).await;
+            assert!(matches!(result, Err(tokio_tungstenite::tungstenite::Error::Http(reply)) if reply.status() == 403));
+        }
+        let routed_upgrade = || {
+            let mut upgrade = upgrade();
+            upgrade.headers_mut().insert("x-team-identity", "alice".parse().unwrap());
+            upgrade.headers_mut().insert(header, forged.parse().unwrap());
+            upgrade
+        };
+        let (mut ws, _) = client_async(routed_upgrade(), UnixStream::connect(&front).await.unwrap()).await.unwrap();
         let hello: serde_json::Value = serde_json::from_str(&ws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+        let mark = hello["owner_mark"].as_str().expect("team hello mark");
+        assert_eq!(mark.len(), 64);
+        assert_ne!(mark, forged);
         assert!(hello["owner"]["info"]["capabilities"].as_array().unwrap().contains(&json!("connection.setup")));
         ws.send(tokio_tungstenite::tungstenite::Message::Text(json!({"t":"call","id":1,"command":"config.get","args":{}}).to_string().into())).await.unwrap();
         loop {
@@ -136,6 +156,15 @@ async fn backend_maps_owner_startup_loss_and_recovery_without_rebinding() {
         events.send(common::events("alice-owner-restarted", "baseline", 2, &[], false)).unwrap();
         await_connected(&front, &backend_path).await;
         front_cancel.cancel(); front_task.await.unwrap();
+        let token = CancellationToken::new();
+        let restart = token.clone();
+        let task = tokio::spawn(async move { shellboy_studio::team::serve(&config, restart).await.unwrap() });
+        socket_ready(&front).await;
+        let (mut ws, _) = client_async(routed_upgrade(), UnixStream::connect(&front).await.unwrap()).await.unwrap();
+        let hello: serde_json::Value = serde_json::from_str(&ws.next().await.unwrap().unwrap().into_text().unwrap()).unwrap();
+        assert_eq!(hello["owner_mark"], mark);
+        drop(ws);
+        token.cancel(); task.await.unwrap();
         back_cancel.cancel(); back_task.await.unwrap();
     }).await;
 }

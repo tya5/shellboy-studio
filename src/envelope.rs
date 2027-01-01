@@ -140,6 +140,8 @@ pub enum ServerFrame {
         bridge_version: &'static str,
         listen: String,
         data_dir: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        owner_mark: Option<String>,
         owner: OwnerState,
         #[serde(skip_serializing_if = "Option::is_none")]
         desktop: Option<bool>,

@@ -75,7 +75,7 @@ interface ListPages {
 
 type HintKind = "owner" | "data";
 
-/** `owner-replaced`: a new instance of the same data directory; `owner-moved`: another data directory (Studio issue 590). */
+/** `owner-replaced`: a new instance for the same owner key; `owner-moved`: a different owner key. */
 /**
  * The store's qualified owner lifecycle for readers (Studio #668): `returned` is a new read generation of the same
  * instance, with or without a seen disconnect (an announcement or a resync), which retires every read in flight;
@@ -706,6 +706,10 @@ export class ShellboyData {
   readonly dataDir: ReadonlySignal<string | undefined>;
   /** The data directory of the last connected owner (Studio issue 590); it changes only when the owner moves. */
   readonly ownerDataDir: ReadonlySignal<string | undefined>;
+  /** Accepted scope for held views and tab copies. */
+  readonly ownerKey = computed(() => this.session.value.ownerKey);
+  /** The same key from hello, for bridge-owned facts available before Core connects. */
+  readonly bridgeOwnerKey = computed(() => this.session.value.socketOwnerKey);
   /**
    * Each connection to an owner, with the session's one answer to whose facts these are (`ownerIdentityChange`,
    * Studio issues 590, 613): `undefined` identity is the same instance again. Undefined before the first connection.
@@ -1811,13 +1815,12 @@ export class ShellboyData {
   private requalifyOwnerIndex(moved: boolean): void {
     this.indexOwnerEpoch = this.readQualificationEpoch;
     this.listFactGeneration++;
-    this.markListsStale();
-    this.invalidateChildReads();
-    delete this.bandDemand.archive;
-    delete this.bandDemand.pinned;
-    // Leased list rows and child totals stay on screen. The new epoch
-    // disqualifies old receipts and requires fresh counts.
     if (moved) {
+      this.childTotalCuts.value = new Map();
+      this.retireList(this.listPages);
+      this.retireBands();
+      this.retireChildLists();
+
       this.directoryEpoch = this.readQualificationEpoch;
       for (const entry of this.entries.values()) {
         this.retireWorkLabels(entry);
@@ -1831,7 +1834,11 @@ export class ShellboyData {
       this.threadRowsSig.value = new Map();
       return;
     }
-    // Same data directory (Studio issue 590): rows a screen holds or a cut selects stay until the new
+    this.markListsStale();
+    this.invalidateChildReads();
+    delete this.bandDemand.archive;
+    delete this.bandDemand.pinned;
+    // Same owner key: rows a screen holds or a cut selects stay until the new
     // instance's read replaces or removes them; the resync reads each of them again. The new generation
     // lets any new row replace a kept one, and savedSettingsRevision refuses a kept row's revision. The rest
     // of the cache goes now, so nothing deleted meanwhile stays unread in it.

@@ -113,6 +113,15 @@ async fn oidc_front_session(scenario: Scenario) {
             async move {
                 hits.fetch_add(1, Ordering::Relaxed);
                 assert!(!request.headers().contains_key(header::COOKIE));
+                if request.uri().path() == "/ws" {
+                    return Body::from(
+                        request.headers()[OWNER_MARK_HEADER]
+                            .to_str()
+                            .unwrap()
+                            .to_owned(),
+                    );
+                }
+                assert!(!request.headers().contains_key(OWNER_MARK_HEADER));
                 if request.uri().path() == "/stream" {
                     let data = stream::once(async {
                         Ok::<_, std::convert::Infallible>(Bytes::from_static(b"open"))
@@ -129,6 +138,13 @@ async fn oidc_front_session(scenario: Scenario) {
     let callback = format!("https://{HOST}{CALLBACK_PATH}");
     let client = discover(&fake).await;
     let uid = unsafe { libc::geteuid() };
+    let expected_mark = owner_mark(
+        HOST,
+        &Backend {
+            socket: socket.clone(),
+            uid,
+        },
+    );
     let resolver_socket = short.join("resolver");
     let resolver_hits = Arc::new(AtomicUsize::new(0));
     let (routing, resolver_task) = if use_resolver {
@@ -225,6 +241,21 @@ async fn oidc_front_session(scenario: Scenario) {
         assert_eq!(
             to_bytes(response.into_body(), 1024).await.unwrap(),
             "assigned owner"
+        );
+    }
+
+    if scenario == Scenario::SignOut {
+        let mut upgrade = request(Method::GET, "/ws", &session);
+        upgrade
+            .headers_mut()
+            .insert(header::UPGRADE, "websocket".parse().unwrap());
+        upgrade
+            .headers_mut()
+            .append(OWNER_MARK_HEADER, "untrusted".parse().unwrap());
+        let response = handle(State(front.clone()), upgrade).await;
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap(),
+            expected_mark
         );
     }
 

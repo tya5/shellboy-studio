@@ -39,7 +39,7 @@ export function useQuestionBody(model: AppModel | undefined, id?: string, thread
   // One admitted text gives the body, its picture plan and its base folder, shown together; a relative choice picture's
   // folder is the asking Thread's, from one read of its own (Studio issue 743). The wanted and the shown question keep theirs
   // while the data directory stays, also over a lost connection, so a sample's page stays with its question.
-  const dir = data?.ownerDataDir.value;
+  const dir = data?.ownerKey.value;
   const [roles, setRoles] = useState<{ dir: typeof dir; wanted?: Role; held?: Role }>();
   const roleOf = (key: string | undefined) => roles && roles.dir === dir ? [roles.wanted, roles.held].find(role => role?.id === key) : undefined;
   const text = body?.text, saved = body?.cwd;

@@ -257,8 +257,19 @@ async fn websocket_requires_a_session_and_a_matching_origin() {
         403,
         "cross-site WebSocket hijacking is refused"
     );
-    let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    let mut upgrade = format!("ws://{addr}/ws").into_client_request().unwrap();
+    upgrade
+        .headers_mut()
+        .insert("origin", origin.parse().unwrap());
+    upgrade
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    upgrade
+        .headers_mut()
+        .insert("x-studio-team-owner-mark", "a".repeat(64).parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(upgrade).await.unwrap();
     let hello = next(&mut ws).await;
+    assert!(hello.get("owner_mark").is_none());
     assert_eq!(hello["t"], "hello");
     assert_eq!(
         hello["data_dir"],

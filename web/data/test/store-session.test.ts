@@ -58,9 +58,9 @@ describe("store session transitions", () => {
     const closed = apply(first, { kind: "closed" }).state;
     // The new bridge starts with its Core unreachable; its hello names its directory before any owner.
     const hello = apply(closed, { kind: "hello", frame: { t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/b", owner: { state: "unreachable" } } });
-    expect(hello.kind === "announcement" && hello.identity).toBeFalsy();
+    expect(hello.kind === "announcement" && hello.identity).toBe("moved");
     const connected = apply(hello.state, { kind: "owner", frame: { t: "owner", event: "connected", owner: owner("i2") } });
-    expect(connected.kind === "announcement" && connected.identity).toBe("moved");
+    expect(connected.kind === "announcement" && connected.identity).toBeUndefined();
     const restarted = apply(connected.state, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("i3") } });
     expect(restarted.kind === "announcement" && restarted.identity).toBe("replaced");
   });

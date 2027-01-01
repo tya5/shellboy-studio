@@ -23,7 +23,7 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, b
   const held = signal<{ scope: string; marks: ReadonlyMap<string, HeldMark> }>();
   // The marks belong to a Thread of one data directory; another instance of it is the same history.
   const scope = computed(() => {
-    return binding.mounted.value ? JSON.stringify([data.ownerDataDir.value, binding.threadId]) : undefined;
+    return binding.mounted.value ? JSON.stringify([data.ownerKey.value, binding.threadId]) : undefined;
   });
   const demand = computed(() => {
     const win = binding.longReader.value;

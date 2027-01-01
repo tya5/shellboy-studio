@@ -40,7 +40,9 @@ export function ConversationHomeTrial({ model, trial, fromPane, openSheet }: { m
   const revision = selection?.choice.value?.revision;
   const { profile, slug, digest, source } = trial.candidate;
   const t = model.t.value;
-  return <HomeProjection model={model} directory={trial.directory} profile={profile} thread={trial.binding.threadId}
+  const ownerKey = model.data.ownerKey.value;
+  if (!ownerKey || !trial.binding.mounted.value) return null;
+  return <HomeProjection model={model} directory={ownerKey} profile={profile} thread={trial.binding.threadId}
     openSchedule={(id, opener) => {
       if (controller.shown.peek() !== trial) return;
       fromPane(() => {

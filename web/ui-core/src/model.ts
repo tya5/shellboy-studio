@@ -281,7 +281,7 @@ export class AppModel {
   canPlaceConversationTab(id: string, anchor?: number): boolean {
     const current = this.selectedId.value;
     // A Thread is placed beside the current one; an arrangement places any of its documents.
-    return this.route.value.view === "conversation" && (!!current || !!this.arrangement.value) && !!this.source.ownerDataDir.value &&
+    return this.route.value.view === "conversation" && (!!current || !!this.arrangement.value) && !!this.source.ownerKey.value &&
       !this.rescueConversation && (anchor === undefined || !!paneFor(this.arrangement.value, anchor)) && !this.tabDeleted(id);
   }
   readonly route = computed(() => this.selection.value.route);
@@ -583,10 +583,10 @@ export class AppModel {
     }
     if (options.keys) {
       const shortcuts = this.shortcuts = new ShortcutSelection(options.keys, slot, this.data.dataDir,
-        () => bridgeOpen(this.data), this.pendingOffer!);
+        () => bridgeOpen(this.data), this.pendingOffer!, this.data.bridgeOwnerKey);
       let directory: string | undefined;
       this.disposers.push(effect(() => {
-        const next = this.data.dataDir.value, open = bridgeOpen(this.data);
+        const next = this.data.bridgeOwnerKey.value, open = bridgeOpen(this.data);
         untracked(() => {
           if (directory !== next) { directory = next; shortcuts.directoryChanged(); }
           if (open) void shortcuts.read();
@@ -594,7 +594,7 @@ export class AppModel {
       }), () => shortcuts.close());
     }
     if (options.home) {
-      this.homeSelection = new HomeSelection(options.home, this.data.dataDir);
+      this.homeSelection = new HomeSelection(options.home, this.data.dataDir, this.data.bridgeOwnerKey);
       this.homeTrial = new HomeTrial(options.home, this.pendingOffer!.host, slot, this.pendingOffer);
       this.disposers.push(() => this.homeTrial?.close());
     }
@@ -662,7 +662,7 @@ export class AppModel {
     this.branches = new Branches(this.ops, this.source.retainedBudget, () => { const owner = this.source.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.source.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), () => {
       const owner = this.source.owner.peek();
       return owner.state === "connected" ? owner.info.operation_epoch ?? undefined : undefined;
-    }, () => branchScope(this.source.sidebarOwner.peek(), this.source.ownerDataDir.peek()));
+    }, () => branchScope(this.source.sidebarOwner.peek(), this.source.ownerKey.peek()));
     this.branchCompare = new BranchCompare(this.ops, this.source.ownerContext);
     this.disposers.push(effect(() => {
       const owner = this.source.owner.value;
@@ -671,7 +671,7 @@ export class AppModel {
       const id = connected ? owner.info.instance_id : undefined;
       // Choosing a message (route nodeId) keeps the comparison; another Thread or data directory starts over, and a
       // lost or new instance of the same directory only pauses its reads (Studio issue 651).
-      const scope = branchScope(this.source.sidebarOwner.value, this.source.ownerDataDir.value);
+      const scope = branchScope(this.source.sidebarOwner.value, this.source.ownerKey.value);
       this.branchCompare.context(JSON.stringify([scope, route.view, route.threadId]), connected && this.source.connection.value === "open" && !!id && route.view === "branches" && this.source.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
     this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.source.retainedBudget);
@@ -749,7 +749,7 @@ export class AppModel {
   start(): void {
     this.listHandle = this.source.trackThreadList();
     this.disposers.push(effect(() => {
-      const directory = this.source.ownerDataDir.value;
+      const directory = this.source.ownerKey.value;
       if (directory === undefined || directory === this.arrangementDirectory) return;
       untracked(() => batch(() => {
         const moved = this.arrangementDirectory !== undefined;
@@ -779,7 +779,7 @@ export class AppModel {
       const deleted = this.deletedTabIds.value;
       const arrangement = this.arrangementState.value;
       const legacyError = !arrangement && this.selection.value.error;
-      this.source.ownerDataDir.value;
+      this.source.ownerKey.value;
       untracked(() => this.syncBindings(visible, showing, deleted, !!arrangement, !!legacyError));
     }));
     this.disposers.push(effect(() => {
@@ -821,7 +821,7 @@ export class AppModel {
     const mirror = this.reloadCopy;
     // The copy follows page memory; it writes only once this page bound a data directory and read its copy (#650).
     if (mirror) this.disposers.push(effect(() => {
-      const directory = this.source.ownerDataDir.value;
+      const directory = this.source.ownerKey.value;
       const values = localCopyValues(this.pageDrafts.all(), this.ownSends.value, this.pending.drafts?.value);
       untracked(() => mirror.sync(directory === undefined ? undefined : localCopyScope(directory), values));
     }));
@@ -870,7 +870,7 @@ export class AppModel {
     });
     const senderRows = rowsOf(this.source, () => [...senderIds.value]);
     this.disposers.push(effect(() => {
-      const directory = this.source.ownerDataDir.value;
+      const directory = this.source.ownerKey.value;
       const generation = this.source.connectionGeneration.value;
       const available = this.source.owner.value.state === "connected" && this.source.connection.value === "open";
       const ids = senderIds.value;
@@ -1218,20 +1218,20 @@ export class AppModel {
   captureConversationPlacement(id: string, kind: "place" | SplitDirection): (() => boolean) | undefined {
     const anchor = this.arrangement.value?.current;
     const thread = this.selectedId.value;
-    const directory = this.source.ownerDataDir.value;
+    const directory = this.source.ownerKey.value;
     const lifetime = this.arrangementLifetime;
     const act = { kind, id, anchor } as const;
     const before = this.arrangement.value;
     if (!this.canPlaceConversationTab(id, anchor)) return;
     if (kind !== "place" && !this.splitOffered(before, thread, act, this.conversationSize.value)) return;
-    return () => this.arrangementLifetime === lifetime && this.source.ownerDataDir.peek() === directory &&
+    return () => this.arrangementLifetime === lifetime && this.source.ownerKey.peek() === directory &&
       (anchor !== undefined || this.selectedId.peek() === thread) && this.conversationTabAct(act);
   }
 
   captureTabMove(id: string) {
     const lifetime = this.arrangementLifetime;
-    const directory = this.source.ownerDataDir.value;
-    const valid = () => this.arrangementLifetime === lifetime && this.source.ownerDataDir.value === directory &&
+    const directory = this.source.ownerKey.value;
+    const valid = () => this.arrangementLifetime === lifetime && this.source.ownerKey.value === directory &&
       this.canPlaceConversationTab(id) && arrangementIds(this.arrangement.value).includes(id);
     if (!valid()) return;
     const can = (act: TabMove | { kind: SplitDirection; id: string; anchor: number }) => {
@@ -1578,7 +1578,7 @@ export class AppModel {
    * admission of a typed entry applies: the retained budget of a send, the bound of the Inbox drafts.
    */
   private restoreCopy(): void {
-    const directory = this.source.ownerDataDir.peek();
+    const directory = this.source.ownerKey.peek();
     if (!this.reloadCopy || directory === undefined) return;
     const entries = this.reloadCopy.activate(localCopyScope(directory));
     batch(() => {

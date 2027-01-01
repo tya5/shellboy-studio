@@ -24,8 +24,8 @@ let host: HTMLElement | undefined;
 let dispose: (() => void) | undefined;
 afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}) {
-  const f = await fixtureModel({ route: "inbox", ownerResponds: call => !held.has(call.command) });
+async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}, ownerMark?: string) {
+  const f = await fixtureModel({ route: "inbox", ...(ownerMark && { ownerMark, dataDir: "/data" }), ownerResponds: call => !held.has(call.command) });
   dispose = () => f.model.dispose();
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true,
@@ -203,8 +203,8 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
 const boardAt = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, session, thread: "lead", params: { note: "Release notes" }, labels: ["Release notes"] });
 
 /** The App of the route is open; `say` posts from its page as the App does and gives the reply its page gets. */
-async function openBoard() {
-  const p = await page({ appName: "board", appQuery: "note=Release%20notes" });
+async function openBoard(ownerMark?: string) {
+  const p = await page({ appName: "board", appQuery: "note=Release%20notes" }, ownerMark);
   await p.shown(() => p.t.calls("apps.open").length === 1);
   await p.answer(p.t.calls("apps.open")[0]!, boardAt("first"));
   await p.shown(() => !!p.el.querySelector("iframe"));
@@ -393,6 +393,24 @@ it("ends every open App with its data directory", async () => {
   act(() => { p.t.drop(); p.t.open(); });
   p.hello({ data_dir: "/temp/owner-b", instance: "i2" });
   expect(p.frame()).toBeNull();
+});
+
+it.each([true, false])("ends the previous App on a same-path team hello (unreachable: %s)", async offline => {
+  const p = await openBoard("a".repeat(64));
+  const oldFrame = () => p.el.querySelector('iframe[src="/a/first/index.html"]');
+  expect(oldFrame()).not.toBeNull();
+  const second = connected("i2");
+  const open = p.ask("apps.open", call => (call.args as { name: string }).name === "board");
+  act(() => {
+    p.t.drop(); p.t.open();
+    p.t.push({ t: "hello", enrolled_owner: null, bridge_version: "test", data_dir: "/data", owner_mark: "b".repeat(64),
+      owner: offline ? { state: "unreachable" } : second });
+  });
+  await p.shown(() => !oldFrame());
+  expect(p.frame()).toBeNull();
+  if (offline) act(() => p.t.push({ t: "owner", event: "connected", owner: second }));
+  await p.answer(open, boardAt("second"));
+  await p.shown(() => !!p.el.querySelector('iframe[src="/a/second/index.html"]'));
 });
 
 it("shows nothing for an open the person has left, and ends the session it made", async () => {
