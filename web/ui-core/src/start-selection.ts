@@ -10,16 +10,18 @@ export type StartChoice = { kind: "standard"; revision: "standard" } | { kind: "
   | { kind: "kept"; revision: string; record: StartRecord };
 export type StartClient = ChoiceClient<StartChoice, StartRecord>;
 
-const MAX_TITLE = 200;
 const same = (a: StartRecord, b: StartRecord) => a.artifact_id === b.artifact_id && a.title === b.title;
 
 /** What the page knows of one data directory's choice. Another directory starts a new one; late answers reach only their own. */
 class Held {
   readonly choice = signal<StartChoice>();
+  /** What the newest read over the present connection found; nothing while it is out or the bridge is away. */
+  readonly newest = signal<StartChoice | "failed">();
   readonly reading = signal(false);
   readonly failed = signal(false);
   readonly busy = signal(false);
   order = 0;
+  connection = 0;
 }
 
 export class StartSelection {
@@ -35,6 +37,8 @@ export class StartSelection {
   readonly opened = signal<string>();
   private readonly held = computed(() => { void this.ownerKey.value; return new Held(); });
   readonly choice = computed(() => this.held.value.choice.value);
+  /** What a start acts on. `choice` also keeps what an earlier read or a write confirmed, which Settings shows. */
+  readonly newest = computed(() => this.held.value.newest.value);
   readonly reading = computed(() => this.held.value.reading.value);
   readonly failed = computed(() => this.held.value.failed.value);
   readonly busy = computed(() => this.held.value.busy.value);
@@ -64,21 +68,29 @@ export class StartSelection {
   async read() {
     const held = this.held.peek(), directory = this.directory.peek();
     if (directory === undefined || held.busy.peek()) return;
-    const order = ++held.order;
-    held.reading.value = true;
+    const order = ++held.order, connection = held.connection;
+    batch(() => { held.reading.value = true; held.newest.value = undefined; });
     const answer = await this.client.read(directory);
     if (order !== held.order) return;
     batch(() => {
       held.reading.value = false;
       // The bridge serves another directory now: nothing was asked of this one, and its own hello is on the way.
-      if (answer.kind === "refused") held.failed.value = answer.reason !== "other_directory";
-      else { held.failed.value = false; held.choice.value = answer; }
+      if (answer.kind === "refused" && answer.reason === "other_directory") { held.failed.value = false; return; }
+      held.failed.value = answer.kind === "refused";
+      if (answer.kind !== "refused") held.choice.value = answer;
+      if (connection === held.connection) held.newest.value = answer.kind === "refused" ? "failed" : answer;
     });
   }
 
+  /** The bridge went away: no start acts on what was read or asked before it came back. */
+  away() {
+    const held = this.held.peek();
+    ++held.connection;
+    held.newest.value = undefined;
+  }
+
   keep(app: { name: string; title: string }) {
-    const title = [...app.title.trim()].slice(0, MAX_TITLE).join("") || app.name;
-    return this.write({ version: 1, artifact_id: app.name, title });
+    return this.write({ version: 1, artifact_id: app.name, title: app.title.trim() || app.name });
   }
   reset() { return this.write(); }
 

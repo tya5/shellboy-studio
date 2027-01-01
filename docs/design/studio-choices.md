@@ -45,8 +45,9 @@ confirmed. An answer or a read that finds what was asked has reached its aim.
 
 `StartSelection.starting` is the one owner of the intent. The page entry sets it once per
 load, when the page has no address and the browser did not come back to it. It waits for the
-choice, the connected Core, and that owner's conversation arrangement with its first Thread.
+newest read of the choice over the present connection, the connected Core, and that owner's conversation arrangement with its first Thread.
 Then the conversation becomes the page's history entry and the App opens at its address
 without launch values, so its launch owns the parameter form, the failure and Retry. Any
 navigation, another data directory, no choice or an unreadable one ends the intent; a loss of
-Core does not. Nothing starts the App again after that.
+Core does not. After a lost bridge the choice is read again first: one kept from before is
+shown in Settings, but opens nothing while that read runs or when it fails. Nothing starts the App again after that.

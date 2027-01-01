@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The page entry itself: what opens when Studio starts (Studio issue 764).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../../../data/test/harness";
+import { FakeOwnerDb, FakeTransport, details, respondAsOwner, settle, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import type { OwnerState } from "../../../data/src/protocol";
 
@@ -258,6 +258,23 @@ it("waits for Core, also when the same one leaves and comes back first", async (
   transport.push({ t: "owner", event: "connected", owner: connected("a") });
   await shown(() => !!frame());
   expect(selected()).toBe("Today, renamed");
+});
+
+it("opens nothing from an earlier read while the one after a reconnect is out, nor when it fails, and Settings keeps the App", async () => {
+  await openPage();
+  hello("/data/a", { state: "unreachable" });
+  await answer(kept("today", "Today"));
+  await settle(transport, db);
+  reconnect("/data/a", connected("a"));
+  const again = await choiceRequest("/data/a");
+  await shown(() => says("Connected") && says("Release 2.4"));
+  expect(opened("apps.launch.spec")).toBe(0);
+  again.reply(new Response(null, { status: 503 }));
+  await shown(() => title() === "Release 2.4" && !!document.querySelector("[data-conversation-composer]"));
+  expect(opened("apps.launch.spec")).toBe(0);
+  location.hash = "#/settings/general";
+  await shown(() => says("Startup") && says("Today"));
+  expect(opened("apps.launch.spec")).toBe(0);
 });
 
 it("opens nothing from a choice of the directory before, nor of the one that took its place", async () => {

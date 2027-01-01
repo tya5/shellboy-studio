@@ -1180,9 +1180,10 @@ export class AppModel {
     // Read when the bridge opens, and again when its card is opened.
     const readStart = effect(() => {
       void this.data.bridgeOwnerKey.value;
+      void open.value;
       const now = shown.value, left = wasShown && !now;
       wasShown = now;
-      if (open.value && !left) untracked(() => void start.read());
+      untracked(() => { if (!open.value) start.away(); else if (!left) void start.read(); });
     });
     return { pending, shortcuts, start, close: () => { readKeys(); readStart(); start.close(); shortcuts.close(); pending.close(); } };
   }
@@ -1417,14 +1418,15 @@ export class AppModel {
   }
 
   /**
-   * Opens the chosen App once, at its address, with the conversation as the entry and the tab before it. The choice, this
-   * owner's arrangement and the Thread it shows come first; until then the intent waits.
+   * Opens the chosen App once, at its address, with the conversation as the entry and the tab before it. The newest read
+   * of the choice, this owner's arrangement and the Thread it shows come first; until then the intent waits.
    */
   private openStartApp(start: StartSelection): void {
     if (!start.starting.value) return;
-    const choice = start.choice.value, chosen = start.record.value;
-    if (choice ? !chosen : start.failed.value) { start.starting.value = false; return; }
-    if (!chosen || this.connection.value !== "connected" || this.source.ownerKey.value !== this.arrangementDirectory.value) return;
+    const found = start.newest.value;
+    if (!found) return;
+    if (found === "failed" || found.kind !== "kept") { start.starting.value = false; return; }
+    if (this.connection.value !== "connected" || this.source.ownerKey.value !== this.arrangementDirectory.value) return;
     const tabs = this.arrangementState.value, threads = tabs && threadArrangement(tabs);
     const arranged = threads && currentPane(threads).selected;
     if (arranged === undefined && this.firstThreadPending.value && !firstSidebarThreadFailed(this.source)) return;
@@ -1432,8 +1434,7 @@ export class AppModel {
       const thread = arranged ?? this.selectedId.peek();
       this.navigate({ view: "conversation", ...(thread === undefined ? { empty: true } : { threadId: thread }) }, "replace");
       // Without launch values, as a card does: the App says whether it needs any, and then its form asks.
-      const open = arrangementIds(tabs).map(documentRoute).find(tab => tab.appName === chosen.artifact_id && !tab.appQuery);
-      this.navigate(open ?? { view: "conversation", appName: chosen.artifact_id });
+      this.navigate({ view: "conversation", appName: found.record.artifact_id });
       start.opened.value = routeDocument(this.route.peek());
     });
   }
