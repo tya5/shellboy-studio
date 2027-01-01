@@ -372,3 +372,19 @@ it("draws the same question in two columns at desktop width and alone again, and
     expect(wide.focused()).toBe(wide.row("Question 7."));
   } finally { wide.close(); }
 });
+
+it("shows the question that history opens beside the list, never the card before it while its text is read", async () => {
+  let reading = false;
+  const p = await inbox({ width: "desktop", hold: command => reading && command === "history.read" });
+  const card = () => p.view().querySelector(".question-card-text")?.textContent ?? "";
+  try {
+    await p.when(() => card().includes("Question 1.") && !!p.button("Answer and resume"));
+    reading = true;
+    const read = p.f.t.request("history.read", () => true);
+    const state = { inbox: { row: { messageId: "c1", recipient: "claude" } } };
+    await p.when(() => card().includes("Review the outline."), () => p.f.model.applyRoute(parseRoute("#/inbox", state)));
+    await read;
+    expect(card()).not.toContain("Question 1.");
+    expect(p.button("Answer and resume")).toBeUndefined();
+  } finally { p.close(); }
+});

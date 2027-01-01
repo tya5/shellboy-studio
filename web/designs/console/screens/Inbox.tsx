@@ -253,7 +253,8 @@ export function InboxView({ model, context, view, onIntent, enrolled, locale, ne
   const previous = wanted && shown?.scope === scope && shown?.id !== wanted.id && shown
     ? visible.find(item => item.id === shown.id) : undefined;
   const request = useQuestionBody(model, wanted?.id, wanted?.threadId, shown?.scope === scope ? shown?.id : undefined, wanted?.recipient === "human" ? wanted.answerSchema : undefined);
-  const holding = !narrow && previous !== undefined && !request.ready && view.target?.id !== wanted?.id;
+  // The card before stays while the plain list's next pick is read; an entry that names a question shows that one at once.
+  const holding = !open && previous !== undefined && !request.ready;
   const current = holding ? previous : wanted;
   useLayoutEffect(() => {
     if (!current) { if (shown) setShown(undefined); }
