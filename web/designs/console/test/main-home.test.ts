@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FakeOwnerDb, FakeTransport, details, respondAsOwner, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
 import type { OwnerState } from "../../../data/src/protocol";
+import type { WebSocketTransportOptions, WhyReply } from "../../../data/src/transport";
 
 type Reply = (response: Response) => void;
 const connected = (instance: string): OwnerState => ({ state: "connected", info: { protocol_version: 5, instance_id: instance, operation_epoch: instance,
@@ -15,6 +16,7 @@ const kept = (title: string, revision: string) => {
 };
 
 let transport: FakeTransport;
+let connections: WebSocketTransportOptions[];
 let choices: { directory: string | null; reply: Reply; handled: Promise<unknown> }[];
 let reads: Promise<unknown>[];
 let arrived: (() => void) | undefined;
@@ -57,7 +59,7 @@ beforeEach(() => {
   db.details.t = details("t");
   transport = new FakeTransport();
   respondAsOwner(transport, db);
-  vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function () { return transport; } }));
+  vi.doMock("../../../data/src/transport", async original => ({ ...await original<object>(), WebSocketTransport: function (options: WebSocketTransportOptions) { connections.push(options); return transport; } }));
   // Each read of the page's Home owner, ended once the owner has published what it made of its answer.
   vi.doMock("../../../ui-core/src/home-selection", async original => {
     const { HomeSelection } = await original<typeof import("../../../ui-core/src/home-selection")>();
@@ -72,6 +74,7 @@ beforeEach(() => {
   });
   choices = [];
   reads = [];
+  connections = [];
   vi.stubGlobal("fetch", (path: string) => {
     if (path === "/auth-mode") return Promise.resolve(Response.json({ authentication_required: true }));
     const url = new URL(path, "http://studio.test");
@@ -187,6 +190,9 @@ it("keeps the known Home after a failed read in Settings", async () => {
 
 it("goes to the conversation when the first read of the choice fails", async () => {
   await openPage();
+  // The page's one connection can ask over HTTP why an attempt did not open (#762); this server has no such page.
+  const why = await new Promise<WhyReply>(reply => connections[0]!.askWhy!(new AbortController().signal, reply));
+  expect([connections.length, why]).toEqual([1, { status: 404, words: "" }]);
   hello("/data/a", connected("a"));
   (await choiceRequest("/data/a")).reply(new Response(null, { status: 503 }));
   await shown(() => location.hash.startsWith("#/c"));
