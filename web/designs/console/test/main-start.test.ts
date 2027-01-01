@@ -114,6 +114,21 @@ it("opens the chosen App once, with the conversation as the tab beside it and th
   expect(opened("apps.open")).toBe(1);
 });
 
+it("opens the chosen App on a phone without moving the focus, and Back still gives it to the conversation's title", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({ matches: true, media, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  document.body.appendChild(document.createElement("style")).textContent = ".shell{--thread-sidebar-mode:drawer}";
+  await openPage();
+  hello("/data/a", connected("a"));
+  await answer(kept("today", "Today"));
+  const leave = () => document.querySelector<HTMLButtonElement>("[data-page-back]");
+  await shown(() => !!frame() && !!leave());
+  expect(document.activeElement).toBe(document.body);
+  leave()!.focus();
+  leave()!.click();
+  await shown(() => document.activeElement?.matches("header.top h1") === true);
+  expect(document.activeElement?.textContent).toContain("Release 2.4");
+});
+
 it.each([["no choice", () => Response.json(standard)], ["a broken record", () => Response.json({ kind: "broken", revision: "b".repeat(64), reason: "malformed" })],
   ["a failed read", () => new Response(null, { status: 503 })]] as const)("shows the conversation with %s", async (_, response) => {
   await openPage();
@@ -129,7 +144,9 @@ it("asks for the values a chosen App now needs, and opens nothing before they ar
   await openPage();
   hello("/data/a", connected("a"));
   await answer(kept("today", "Today"));
-  await shown(() => !!document.querySelector('dialog form[aria-label="Today, renamed"] input'));
+  const field = () => document.querySelector('dialog form[aria-label="Today, renamed"] input');
+  await shown(() => !!field());
+  expect(document.activeElement).toBe(field());
   expect(opened("apps.open")).toBe(0);
   expect(tabs()).toEqual(["Release 2.4", "Today"]);
 });
@@ -142,6 +159,8 @@ it("names an App that cannot be read by its kept title, asks again on Retry, and
   const retry = () => [...document.querySelectorAll<HTMLButtonElement>("dialog button")].find(button => button.textContent?.trim() === "Retry");
   await shown(() => !!retry());
   expect(document.querySelector("dialog h2")?.textContent).toBe("Today");
+  // Nobody pressed anything: the sheet has the focus, not its close icon.
+  expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
   expect(tabs()).toEqual(["Release 2.4", "Today"]);
   refuse = undefined;
   retry()!.click();

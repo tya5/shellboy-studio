@@ -28,7 +28,7 @@ export function AppLaunch({ model, folderField, returnFocus, onClose = () => mod
   const outcome: SheetOutcome | undefined = error && !fieldError ? { kind: "refused", message: error,
     ...(readFailed && { action: { run: () => model.apps.retrySpec(),
       state: control(lost ?? (reading ? { kind: "running", words: t("common.loadingRows") } : undefined), connectionStatus).state } }) } : undefined;
-  return <WorkSheet t={t} open committedReturn outcome={outcome} title={spec?.title ?? keptTitle(model, state.name) ?? t("apps.open")} close={{ placement: "compact-footer", cancel: { label: t("apps.cancelLaunch") } }}
+  return <WorkSheet t={t} open committedReturn outcome={outcome} title={spec?.title ?? keptTitle(model, state.name) ?? t("apps.open")} close={{ placement: "compact-footer", focus: model.startSelection?.opened.value === state.name ? "sheet" : undefined, cancel: { label: t("apps.cancelLaunch") } }}
     confirmation={{ label: t("apps.open"), visible: !!spec, variant: "primary", form: formId, state: busy ? running(t("activity.actionPending")) : proof && control(proof, connectionStatus).state,
       reason: missing ? t("apps.requiredMissing") : undefined }}
     onClose={onClose} getReturnFocusTarget={returnFocus}>

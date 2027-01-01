@@ -18,6 +18,7 @@
 
 /* Every sheet's width follows the viewport the same way; a header-close sheet no longer falls back to the UA dialog margin (2em + 6px). */
 .work-sheet{box-sizing:border-box;max-inline-size:calc(100% - 2 * var(--space-12))}
+.work-sheet:focus-visible{outline:none}
 .work-sheet-footer-close{gap:var(--space-12)}
 
 /* Keep the shared outward focus ring inside each WorkSheet scrollport. */

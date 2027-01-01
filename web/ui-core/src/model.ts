@@ -627,7 +627,7 @@ export class AppModel {
     this.localDate = computed(() => localDateKey(this.now.value));
     this.coarseNow = signal(this.now.peek());
     this.onNavigate = (hash, route, mode) => {
-      if (this.startSelection) this.startSelection.starting.value = false;
+      this.startSelection?.moved(route.appName);
       options.onNavigate?.(hash, route, mode);
     };
     this.back = options.back;
@@ -1181,7 +1181,7 @@ export class AppModel {
 
   /** The location changed from outside (a link, the back button). */
   applyRoute(route: Route): void {
-    if (this.startSelection) this.startSelection.starting.value = false;
+    this.startSelection?.moved(route.appName);
     // Both popstate and hashchange may report the same replay.
     this.changeRoute(route);
   }
@@ -1420,6 +1420,7 @@ export class AppModel {
       this.navigate({ view: "conversation", threadId: arranged ?? this.selectedId.peek() }, "replace");
       // Without launch values, as a card does: the App says whether it needs any, and then its form asks.
       this.navigate({ view: "conversation", appName: chosen.artifact_id });
+      start.opened.value = chosen.artifact_id;
     });
   }
 

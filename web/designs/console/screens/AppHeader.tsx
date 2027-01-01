@@ -20,7 +20,7 @@ export function AppHeader({ model, id }: { model: AppModel; id: string }) {
 
 /**
  * On the phone an App is a page of its own. Coming to it or leaving it, a focus that went with the old page goes to Back,
- * or to the next page's heading.
+ * or to the next page's heading. An App that Studio's start opened takes no focus: nobody asked for it on this page.
  */
 export function useAppPage(model: AppModel, narrow: boolean) {
   const route = model.route.value;
@@ -28,6 +28,7 @@ export function useAppPage(model: AppModel, narrow: boolean) {
   useLayoutEffect(() => {
     const was = before.current;
     before.current = route;
+    if (route.appName !== undefined && route.appName === model.startSelection?.opened.peek()) return;
     if (!narrow || (was.appName === undefined) === (route.appName === undefined)) return;
     focusHeader();
   }, [route]);
