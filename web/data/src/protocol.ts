@@ -144,7 +144,7 @@ export type ReportedSelection = { model?: string; model_name?: string; effort?: 
 
 export type ServerFrame =
   | { t: "named_requests"; offer: unknown }
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner_mark?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean; local_attachments?: boolean; enrolled_owner: string | null }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner_mark?: string; owner: OwnerState; desktop?: boolean; login_startup?: boolean; release_notice?: ReleaseNoticeState; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean; local_attachments?: boolean; enrolled_owner: string | null }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
@@ -222,6 +222,12 @@ export function exceedsServerFrameBytes(text: string): boolean {
   return false;
 }
 
+function releaseNoticeState(v: unknown): ReleaseNoticeState | undefined {
+  if (!isObject(v) || typeof v.enabled !== "boolean") return undefined;
+  const version = v.version === null ? null : decodeReleaseTag(v.version);
+  return version === undefined ? undefined : { enabled: v.enabled, version };
+}
+
 export function parseServerFrame(text: string): ParsedFrame {
   if (exceedsServerFrameBytes(text)) return { ok: false, reason: "frame too large", code: "frame_too_large" };
   let v: unknown;
@@ -238,9 +244,14 @@ export function parseServerFrame(text: string): ParsedFrame {
         || (v.owner_mark !== undefined && (typeof v.owner_mark !== "string" || !/^[0-9a-f]{64}$/.test(v.owner_mark) || typeof v.data_dir !== "string"))
         || (v.local_attachments !== undefined && typeof v.local_attachments !== "boolean")
         || (v.local_reveal !== undefined && typeof v.local_reveal !== "boolean")
+        || (v.login_startup !== undefined && typeof v.login_startup !== "boolean")
         || (v.enrolled_owner !== null && typeof v.enrolled_owner !== "string")
         || (v.path_browse !== undefined && v.path_browse !== "available" && v.path_browse !== "remote_owner" && v.path_browse !== "rescue_session")
         || (v.bundled_services_version !== undefined && typeof v.bundled_services_version !== "string")) return bad("bad fields");
+      if (v.release_notice !== undefined) {
+        const release = releaseNoticeState(v.release_notice);
+        return release ? { ok: true, frame: { ...v, release_notice: release } as unknown as ServerFrame } : bad("bad fields");
+      }
       return { ok: true, frame: v as unknown as ServerFrame };
     case "operation_id":
       if (typeof v.id !== "number" || typeof v.operation_id !== "string" || !v.operation_id) return bad("bad fields");
@@ -315,11 +326,8 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "resync":
       return { ok: true, frame: { t: "resync" } };
     case "release_notice": {
-      const state = v.state;
-      if (!isObject(state) || typeof state.enabled !== "boolean") return bad("bad fields");
-      const version = state.version === null ? null : decodeReleaseTag(state.version);
-      if (version === undefined) return bad("bad fields");
-      return { ok: true, frame: { t: "release_notice", state: { enabled: state.enabled, version } } };
+      const state = releaseNoticeState(v.state);
+      return state ? { ok: true, frame: { t: "release_notice", state } } : bad("bad fields");
     }
     case "rescue_state": {
       const s = v.state;

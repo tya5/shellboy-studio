@@ -2528,7 +2528,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
 }
 
 #[tokio::test]
-async fn login_startup_is_unavailable_to_an_authenticated_remote_browser() {
+async fn login_startup_is_refused_to_an_authenticated_remote_browser() {
     use shellboy_studio::{
         auth::Auth,
         hub::Hub,
@@ -2575,13 +2575,7 @@ async fn login_startup_is_unavailable_to_an_authenticated_remote_browser() {
                 .unwrap()
         };
         let read = app.clone().oneshot(request("GET", "")).await.unwrap();
-        assert_eq!(read.status(), StatusCode::OK);
-        assert_eq!(read.headers()[header::CACHE_CONTROL], "no-store");
-        let read = axum::body::to_bytes(read.into_body(), 1024).await.unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&read).unwrap(),
-            json!({"state":"unavailable", "refused":false})
-        );
+        assert_eq!(read.status(), StatusCode::FORBIDDEN);
         let write = app
             .oneshot(request("POST", r#"{"enabled":true}"#))
             .await
@@ -2616,8 +2610,10 @@ async fn desktop_release_preference_results_remain_correlated_when_watch_coalesc
     let mut first = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     let mut second = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     for view in [&mut first, &mut second] {
-        let frame = next_t(view, "release_notice").await;
-        let snapshot = &frame["state"];
+        // The first message carries it: the page's cards are decided once (Studio #761).
+        let hello = next_t(view, "hello").await;
+        assert_eq!(hello["login_startup"], false, "no desktop launcher here");
+        let snapshot = &hello["release_notice"];
         assert_eq!(snapshot["enabled"], true);
         assert!(snapshot["version"].is_null());
     }

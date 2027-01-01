@@ -31,7 +31,9 @@ export type IconActionSpec = Blockable & { readonly kind: "icon"; readonly icon:
 type SwitchSpec = Blockable & { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
 type TextHeadingAction = Blockable & { readonly kind: "action"; readonly label: string; readonly name?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke;
-type HeadingAction = (IconActionSpec & { readonly compact?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | TextHeadingAction;
+/** A page outside Studio about this card, such as its section of the user guide (Studio issue 761). */
+type ExternalHeadingAction = { readonly kind: "external"; readonly label: string; readonly href: string };
+type HeadingAction = ExternalHeadingAction | (IconActionSpec & { readonly compact?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | TextHeadingAction;
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
@@ -114,7 +116,7 @@ type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | C
   | { readonly kind: "bounded-bytes"; readonly used?: number; readonly limit?: number; readonly entries?: number; readonly atLimit?: boolean }
   | { readonly kind: "ratio"; readonly fraction?: number; readonly excluded?: number }
   | { readonly kind: "tokens"; readonly known?: number; readonly lowerBound: boolean; readonly inconsistent?: boolean }
-  | { readonly kind: "memory"; readonly bytes: number; readonly limitBytes?: number }
+  | { readonly kind: "memory"; readonly bytes: number }
   | { readonly kind: "missing" };
 export const INDEX_CONTENT = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
 

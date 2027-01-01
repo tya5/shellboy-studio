@@ -94,6 +94,7 @@ fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
 pub struct HelloContext {
     pub has_origin: bool,
     pub local_reveal: bool,
+    pub login_startup: bool,
     pub enrolled_owner: Option<String>,
     pub owner_mark: Option<String>,
 }
@@ -108,9 +109,11 @@ pub async fn session<O: Owner>(
     let HelloContext {
         has_origin,
         local_reveal,
+        login_startup,
         enrolled_owner,
         owner_mark,
     } = hello;
+    let mut release = state.release_notice.as_ref().map(|tx| tx.subscribe());
     let mut embedded = Embedded {
         scope: crate::apps::ConnectionScope::new(),
         instance: instance_of(&owner_state),
@@ -121,6 +124,8 @@ pub async fn session<O: Owner>(
         data_dir: state.config.data_dir.display().to_string(),
         owner: owner_state,
         desktop: state.launcher.as_ref().map(|_| true),
+        login_startup,
+        release_notice: release.as_mut().map(|rx| rx.borrow_and_update().clone()),
         bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
         core_management: true,
         path_browse: path_browse(&state),
@@ -166,13 +171,6 @@ pub async fn session<O: Owner>(
         let state = rx.borrow_and_update().clone();
         let setup = setup.as_mut().and_then(|rx| rx.borrow_and_update().clone());
         if !send(&mut socket, &snapshot(state, setup)).await {
-            return;
-        }
-    }
-    let mut release = state.release_notice.as_ref().map(|tx| tx.subscribe());
-    if let Some(rx) = &mut release {
-        let state = rx.borrow_and_update().clone();
-        if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await {
             return;
         }
     }

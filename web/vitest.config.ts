@@ -1,7 +1,9 @@
 import { defineConfig } from "vitest/config";
+import { releaseVersions } from "./release-versions.ts";
 import { WEB_TEST_HANG_WATCHDOG_MS } from "./test/hang-watchdog.ts";
 
 export default defineConfig({
+  define: releaseVersions,
   oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
   test: {
     environment: "node",

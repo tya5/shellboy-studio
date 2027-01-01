@@ -380,6 +380,8 @@ export class ShellboyData {
   private get readQualificationEpoch() { return this.session.peek().readEpoch; }
   readonly connectionGeneration = computed(() => this.session.value.connectionGeneration);
   readonly desktop = computed(() => this.session.value.desktop);
+  readonly loginStartup = computed(() => this.session.value.loginStartup);
+  readonly team = computed(() => this.session.value.team);
   readonly localAttachments = computed(() => this.session.value.localAttachments);
   readonly canAttach = computed(() => {
     const { localAttachments, owner } = this.session.value;

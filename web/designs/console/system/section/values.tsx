@@ -60,8 +60,7 @@ export function formatProperty(value: PropertyValue | ReportedModel, t: Translat
       return <CompactValue {...amount} />;
     }
     // Memory is a size like any other: the shared size writes it (Studio issue 658).
-    case "memory": return value.limitBytes === undefined ? <ByteSizeValue bytes={value.bytes} />
-      : <><ByteSizeValue bytes={value.bytes} /> / <ByteSizeValue bytes={value.limitBytes} /></>;
+    case "memory": return <ByteSizeValue bytes={value.bytes} />;
     case "missing": return t("analytics.noValue");
     // The agent's name for the model is the row's own line under the value (valueNote).
     case "reported-model": return value.model;

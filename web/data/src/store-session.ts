@@ -60,6 +60,10 @@ export type SessionState = {
   ownerKey?: string;
   socketOwnerKey?: string;
   desktop: boolean;
+  /** This browser can change this Studio's login registration. */
+  loginStartup: boolean;
+  /** The member's Studio of a Team: its front signs people in and owns the address. */
+  team: boolean;
   localAttachments: boolean;
   desktopDiagnostic: string | null;
   rescue: RescueState | null;
@@ -86,7 +90,7 @@ export type SessionState = {
 
 export function initSession(): SessionState {
   return {
-    owner: { state: "unknown" }, desktop: false, localAttachments: false, desktopDiagnostic: null, rescue: null,
+    owner: { state: "unknown" }, desktop: false, loginStartup: false, team: false, localAttachments: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
     pathBrowse: undefined, localReveal: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
     readEpoch: 0, connectionGeneration: 0, watchQueued: false,
@@ -165,10 +169,10 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "resync":
       return { kind: event.kind, state: { ...state, readEpoch } } as const;
     case "closed": {
-      // `desktop` and `coreManagement` are facts of the Core record and stay over a closed socket; whether their actions
+      // What the hello says of this Studio (`desktop`, `coreManagement`, `releaseNotice`…) stays over a closed socket; whether their actions
       // may run now is the connection's (Studio issue 603). The next hello replaces them.
       const facts = { owner: { state: "unknown" } as const, locations: undefined, desktopDiagnostic: null, launcher: null,
-        rescue: null, releaseNotice: null, startupStage: null, startupProgress: null,
+        rescue: null, startupStage: null, startupProgress: null,
         runningCore: currentCore(state.runningCore, { state: "unknown" }, state.launcher) };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }
@@ -185,7 +189,8 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const identity = ownerIdentityChange(state, owner, socketOwnerKey);
       const moved = identity === "moved";
       const startup = frame.t === "hello" ? {
-        desktop: frame.desktop === true, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
+        desktop: frame.desktop === true, loginStartup: frame.login_startup === true, team: frame.owner_mark !== undefined,
+        releaseNotice: frame.release_notice ?? null, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
         enrolledOwner: frame.enrolled_owner,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir,

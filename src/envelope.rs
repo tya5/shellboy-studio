@@ -145,6 +145,11 @@ pub enum ServerFrame {
         owner: OwnerState,
         #[serde(skip_serializing_if = "Option::is_none")]
         desktop: Option<bool>,
+        /// This browser can change the OS login registration of this Studio (Studio #761).
+        login_startup: bool,
+        /// The desktop app's update check as it is now; later changes come as `release_notice`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        release_notice: Option<crate::release_notice::State>,
         #[serde(skip_serializing_if = "Option::is_none")]
         bundled_services_version: Option<&'static str>,
         core_management: bool,

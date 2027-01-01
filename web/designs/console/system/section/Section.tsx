@@ -1,6 +1,7 @@
 import { InlineSentence } from "../InlineText";
 import { refusalReason } from "../../../../ui-core/src/refusal-words";
 import { Heading } from "../heading-level";
+import { External } from "../components/External";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { clockTime, displayPath, Elapsed, formatProperty, instructionState, valueNote } from "./values";
@@ -383,6 +384,7 @@ export function Section({ spec, labelOnly, t, subject, clock, language: formatte
     ? headingAction.href === undefined
       ? <Button tooltipSlot {...headingControl!} label={headingAction.name} variant="ghost" buttonRef={headingAction.buttonRef} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button label={headingAction.name} variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
+    : headingAction?.kind === "external" ? <External href={headingAction.href} name={`${headingAction.label}: ${spec.title}`}>{headingAction.label}</External>
     : headingAction?.kind === "menu" ? <span ref={bindHeadingMenu} data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   const view = spec.view;
   const layout = view?.kind === "analytics-table" || view?.kind === "data-table" ? tableLayout(view.flat, view.compact)
