@@ -391,10 +391,11 @@ it("gives an App the sidebar section-heading look from the one Studio rule, so t
   expect(app.english).toEqual(own.english);
   // Only the heading that is first in its container differs: it takes no space above.
   expect(declarations(apps, ".sb-group-label:first-child")).toEqual(["margin-block-start:0"]);
-  // The left edge is the App's own body: the guide's example pads it with the token that starts the Threads heading (#767).
+  // The left edge is the App's own: the guide's example starts it with the token that starts the Threads heading (#767).
   const guide = readFileSync(new URL("../../../../src/apps/README.md", import.meta.url), "utf8");
-  const edge = /<body style="padding: var\(--[\w-]+\) var\(--([\w-]+)\)">\s*<h2 class="sb-group-label">/.exec(guide)?.[1];
-  const heading = /\.sidehead\{[^}]*padding-inline:var\(--([\w-]+)\)/.exec(systemSources["../system/layout.css"]!)?.[1];
-  expect(heading).toBeDefined();
-  expect(edge).toBe(heading);
+  const example = guide.split("```").find((block: string) => block.startsWith("html") && block.includes("sb-group-label"))!;
+  const [, inline, value] = /\bpadding(-inline(?:-start)?)?\s*:\s*([^;"'}]+)/.exec(example)!;
+  const sides = value!.trim().split(/\s+/);
+  const heading = /\.sidehead\{[^}]*padding-inline:(var\(--[\w-]+\))/.exec(systemSources["../system/layout.css"]!)![1];
+  expect(inline ? sides[0] : sides[3] ?? sides[1] ?? sides[0]).toBe(heading);
 });
