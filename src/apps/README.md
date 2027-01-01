@@ -317,21 +317,22 @@ refresh.onclick = () => shellboy.call("tracker", "/refresh", {}).catch((e) => sh
 ```python
 # ./today/service.py
 import json, os, subprocess, time
-from datetime import datetime, timedelta
+from datetime import datetime, time as clock, timedelta
 THREADS = [os.environ["SHELLBOY_THREAD_ID"]]   # whose schedules to show
 def shellboy(*args):
     done = subprocess.run(["shellboy", *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
     if done.returncode: raise RuntimeError(done.stdout or done.stderr)
     return json.loads(done.stdout)["result"]
-def questions(now, start):
+def midnight(day): return datetime.combine(day, clock.min).astimezone()   # a day of a clock change is not 24 hours
+def questions(start, end):
     page = shellboy("message", "list", "--awaiting", "--to", "human")
     return {"items": [{"id": q["message_id"], "title": q["excerpt"]} for q in page["items"]], "more": bool(page.get("next_cursor"))}
-def schedules(now, start):
+def schedules(start, end):
     rows = [s for t in THREADS for s in shellboy("schedule", "list", "--thread", t)["items"] if s["enabled"] and s["next_at"]]
     rows = [(datetime.fromisoformat(s["next_at"]), s["description"] or s["command"]) for s in rows]
-    return [{"at": at.isoformat(), "title": title} for at, title in sorted(rows) if at < start + timedelta(days=1)]
-def tokens(now, start):
-    page = shellboy("usage", "get", "--group-by", "day", "--since", start.isoformat())
+    return [{"at": at.isoformat(), "title": title} for at, title in sorted(rows) if at < end]
+def tokens(start, end):
+    page = shellboy("usage", "get", "--group-by", "day", "--since", start.isoformat(), "--until", end.isoformat())
     totals = [day["total"]["total_tokens"] for day in page["items"]]
     if page["more"] or not page["scope_complete"] or any(t["known_sum"] is None or t["unknown_count"] for t in totals): return None
     return sum(t["known_sum"] for t in totals)
@@ -341,8 +342,8 @@ def known(read, *args):
 os.makedirs("data", exist_ok=True)
 while True:
     now = datetime.now().astimezone()
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    facts = {"read_at": now.isoformat(), **{read.__name__: known(read, now, start) for read in (questions, schedules, tokens)}}
+    start, end = midnight(now.date()), midnight(now.date() + timedelta(days=1))
+    facts = {"read_at": now.isoformat(), **{read.__name__: known(read, start, end) for read in (questions, schedules, tokens)}}
     with open("data/.next", "w", encoding="utf-8") as f: json.dump(facts, f)
     os.replace("data/.next", "data/today.json")
     time.sleep(60)
@@ -367,13 +368,24 @@ while True:
     row.append(button);
     return row;
   }
-  async function draw() {
-    const { exists, text } = await shellboy.data.read("today.json");
-    const facts = exists ? JSON.parse(text) : { questions: null, schedules: null, tokens: null };
+  const nothing = { questions: null, schedules: null, tokens: null };
+  let shown = false;
+  function show(facts) {
     questions.replaceChildren(...list(facts.questions && facts.questions.items.map(question), "None"), ...(facts.questions?.more ? [line("More in the Inbox")] : []));
     schedules.replaceChildren(...list(facts.schedules && facts.schedules.map((s) => line(`${time(s.at)} ${s.title}`)), "None"));
     tokens.textContent = facts.tokens === null ? "Unknown" : facts.tokens.toLocaleString();
     read.textContent = facts.read_at ? `Read at ${new Date(facts.read_at).toLocaleString()}` : "Not read yet";
+    shown = true;
+  }
+  async function draw() {
+    try {
+      const { exists, text } = await shellboy.data.read("today.json");
+      show(exists ? JSON.parse(text) : nothing);
+      problem.textContent = "";
+    } catch (e) {
+      if (!shown) show(nothing);
+      problem.textContent = `Could not read the latest facts: ${e.message}`;
+    }
   }
   await shellboy.ready;
   shellboy.data.onChange(draw);
@@ -381,7 +393,7 @@ while True:
 </script>
 ```
 
-Show a fact you could not read as unknown, never as zero or "none", and keep the time of the last reading on the page: when the service or Core stops, that time is what tells the person how old the rest is. Token totals count what providers reported; an unreported amount makes the day's total unknown.
+Show a fact you could not read as unknown, never as zero or "none", and keep the time of the last reading on the page: when the service or Core stops, that time is what tells the person how old the rest is. A file the page cannot read is said in one line, and what is already on the page stays. Token totals count what providers reported; an unreported amount makes the day's total unknown.
 
 To have this screen open when Studio starts, the person opens the app and chooses **Open at startup** in its tab menu. That is their choice: tell them where it is, and never set it for them or edit Studio's files to do so.
 

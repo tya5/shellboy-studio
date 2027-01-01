@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import type { CallFrame } from "../../../data/test/harness";
+import { pendingReply, type CallFrame } from "../../../data/test/harness";
 import { translator, type DesignContext, type Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -24,8 +24,12 @@ let host: HTMLElement | undefined;
 let dispose: (() => void) | undefined;
 afterEach(() => { if (host) act(() => render(null, host!)); host?.remove(); host = undefined; dispose?.(); dispose = undefined; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}, ownerMark?: string) {
-  const f = await fixtureModel({ route: "inbox", ...(ownerMark && { ownerMark, dataDir: "/data" }), ownerResponds: call => !held.has(call.command) });
+async function page(route: { appName?: string; appQuery?: string; appRouteInvalid?: true } = {}, ownerMark?: string, questions: readonly string[] = []) {
+  const f = await fixtureModel({ route: "inbox", ...(ownerMark && { ownerMark, dataDir: "/data" }), ownerResponds: call => !held.has(call.command),
+    ...(questions.length && { realPending: true, configure: db => {
+      db.replies = questions.map((text, i) => pendingReply(`q${i + 1}`, "lead", { kind: "name", name: "human" }, text));
+      for (const ask of db.replies) db.bodies[ask.message_id] = ask.excerpt;
+    } }) });
   dispose = () => f.model.dispose();
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, updatePrefs() {}, submitToken: async () => true,
@@ -203,8 +207,8 @@ it("reads a refused detail again from its own Retry, with the refusal and the dr
 const boardAt = (session: string) => ({ name: "board", title: "Board", url: `/a/${session}/index.html`, session, thread: "lead", params: { note: "Release notes" }, labels: ["Release notes"] });
 
 /** The App of the route is open; `say` posts from its page as the App does and gives the reply its page gets. */
-async function openBoard(ownerMark?: string) {
-  const p = await page({ appName: "board", appQuery: "note=Release%20notes" }, ownerMark);
+async function openBoard(ownerMark?: string, questions?: readonly string[]) {
+  const p = await page({ appName: "board", appQuery: "note=Release%20notes" }, ownerMark, questions);
   await p.shown(() => p.t.calls("apps.open").length === 1);
   await p.answer(p.t.calls("apps.open")[0]!, boardAt("first"));
   await p.shown(() => !!p.el.querySelector("iframe"));
@@ -265,25 +269,26 @@ it.each([["while a call waits", true], ["while none does", false]])("keeps an op
 });
 
 it("takes the person from the App in use to a question in their Inbox, and no App that is not in use", async () => {
-  const p = await openBoard(), refused = { ok: false, error: { code: "not_in_use" } };
+  const p = await openBoard(undefined, ["Which day?", "Which picture?"]), refused = { ok: false, error: { code: "not_in_use" } };
+  const asked = () => p.el.querySelector(".inbox .qdetail .question-card-text")?.textContent;
   const use = (inUse: boolean) => {
     vi.spyOn(document, "hasFocus").mockReturnValue(inUse);
     vi.spyOn(document, "activeElement", "get").mockReturnValue(inUse ? p.first : document.body);
   };
   use(false);
   expect(await p.say(1, "inbox.open", { message: "q1" })).toMatchObject(refused);
-  expect(p.model.route.value).toMatchObject({ appName: "board" });
+  expect(asked()).toBeUndefined();
 
   use(true);
   expect(await p.say(2, "inbox.open", {})).toMatchObject({ ok: false, error: { code: "invalid_args" } });
   expect(await p.say(3, "inbox.open", { message: "q1" })).toMatchObject({ ok: true });
-  expect(p.model.route.value).toMatchObject({ view: "inbox", messageId: "q1" });
-  expect(p.t.calls("apps.call")).toEqual([]);
+  const question = domPublication(document.body, () => asked() === "Which day?");
+  try { await question.promise; } finally { question.dispose(); }
 
   // The App is kept behind the Inbox; not shown, it takes the person nowhere.
-  await p.shown(() => p.first.matches(".off"));
   expect(await p.say(4, "inbox.open", { message: "q2" })).toMatchObject(refused);
-  expect(p.model.route.value).toMatchObject({ messageId: "q1" });
+  await act(async () => {});
+  expect(asked()).toBe("Which day?");
 });
 
 it("hides the page behind the sign-in screen without moving it, and shows the same page once the same Core is back", async () => {
