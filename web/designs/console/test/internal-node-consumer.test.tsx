@@ -232,13 +232,15 @@ it('words each saved agent session start, which Core sends as an event without t
  const host = document.body.appendChild(document.createElement('div'));
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({read:()=>null,write:()=>{}}, [{name:'console',themes:[{name:'light'}]}])), updatePrefs:()=>{}, designs:[], submitToken:async()=>false };
  const group = () => host.querySelector<HTMLDetailsElement>('[data-work-group]');
- const words = () => starts.map((_, i) => host.querySelector(`[data-node="session-start-${i}"] .work-element-row__content`)?.textContent);
- const worded = (lang: 'ja' | 'en') => domPublication(host, () => starts.every((start, i) => words()[i] === start[lang]));
- const heading = domPublication(host, () => !!group()), japanese = worded('ja'), english = worded('en');
+ const words = () => starts.map((_, i) => group()?.querySelector(`[data-node="session-start-${i}"] .work-element-row__content`)?.textContent);
+ const worded = (lang: 'ja' | 'en') => domPublication(host, () => group()?.open === true && starts.every((start, i) => words()[i] === start[lang]));
+ const summaryOfGroup = () => group()?.querySelector<HTMLElement>('summary[data-work-heading]');
+ const heading = domPublication(host, () => !!summaryOfGroup()), japanese = worded('ja'), english = worded('en');
  try {
   act(() => render(<App context={context}/>, host));
   await heading.promise;
-  act(() => { group()!.open = true; group()!.dispatchEvent(new Event('toggle')); });
+  expect(group()!.open).toBe(false);
+  act(() => summaryOfGroup()!.click());
   await japanese.promise;
   act(() => { f.model.lang.value = 'en'; });
   await english.promise;
