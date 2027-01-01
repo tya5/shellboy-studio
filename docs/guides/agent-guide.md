@@ -23,8 +23,7 @@ checks were performed unless they were actually performed.
 
 Studio rewrites this guide on each startup (Docs id `studio-guide/agent-guide.md`). Edits to the installed copy are lost.
 
-Read the bundled user guide with `shellboy docs get --id studio-guide/user-guide.md` for connection and
-phone pairing. Never request or copy Studio tokens, pairing codes, real
+For connection and phone pairing, read the bundled user guide: `shellboy docs get --id studio-guide/user-guide.md` if the current Core has the `studio-guide` source, otherwise `user-guide.md` next to this installed agent guide. Never request or copy Studio tokens, pairing codes, real
 conversations or API credentials into app files, logs, screenshots or Git.
 Studio talks to Core; apps must use their documented APIs,
 not the Core database or data-directory internals.
@@ -192,8 +191,7 @@ unavailable; do not substitute another request.
 
 Standalone Studio can host a person-enrolled, read-only Thread-list session to
 one configured upstream Studio. See [enrollment and revocation](user-guide.md#read-threads-from-another-studio)
-for the authenticated operator steps (`shellboy docs get --id studio-guide/user-guide.md` prints the
-bundled copy). This is a bridge API, not an owner picker
+for the authenticated operator steps (the same bundled user guide). This is a bridge API, not an owner picker
 or a way to open another owner's history or send it messages. Do not enroll or
 revoke on the person's behalf, handle their bearer, or retry a revoked grant.
 
