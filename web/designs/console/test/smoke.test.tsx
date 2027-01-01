@@ -1972,6 +1972,33 @@ describe("Analytics", () => {
     expect(model.insights.compaction.value.threadId).toBe("lead");
     expect(text(el)).toContain("Compaction effect");
   });
+  it("drops the previous backend's Compaction row before a same-path, same-instance reply", async () => {
+    const f = await fixtureModel({ dataDir: "/data", ownerMark: "a".repeat(64), ownerResponds: call => call.command !== "compact.list" });
+    const page = draw(f.model);
+    const read = () => f.t.request("compact.list", call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const present = (input: number) => !!page.querySelector(`.subview-main [role="img"][aria-label="${f.model.t.peek()("compact.aria", { from: 60000, to: input })}"]`);
+    const show = async (input: number, call: { id: number }) => {
+      const appeared = domPublication(page, () => present(input));
+      try {
+        act(() => f.t.ok(call.id, { ...fixtureCompaction, items: [{ ...fixtureCompaction.items[0], post_compaction_input_tokens: input }] }));
+        await appeared.promise;
+      } finally { appeared.dispose(); }
+    };
+    try {
+      const first = read();
+      act(() => f.model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" }));
+      await show(3300, await first);
+      const second = read();
+      act(() => {
+        f.t.drop(); f.t.open();
+        f.t.push({ t: "hello", bridge_version: "test", enrolled_owner: null, data_dir: "/data", owner_mark: "b".repeat(64),
+          owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: ["history.window", "events.named_request_fence"] } } });
+      });
+      expect(present(3300)).toBe(false);
+      await show(7300, await second);
+      expect(present(3300)).toBe(false);
+    } finally { f.model.dispose(); }
+  });
   it("reports no compaction events only after the selected Thread's read settles", async () => {
     const r = await fixtureModel({ route: "analytics", section: "compaction", configure(db) {
       const answer = db.answer;
