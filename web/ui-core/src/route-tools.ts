@@ -72,7 +72,7 @@ export function bindRouteTools(ports: Ports) {
     const id = selectedFamily.value;
     const node = ports.route.value.nodeId;
     // Branches reads the live instance and its data directory itself; a loss, a return or a move shows again.
-    ports.data.owner.value; ports.data.ownerDataDir.value; ports.data.sidebarOwner.value;
+    ports.data.owner.value; ports.data.ownerKey.value; ports.data.sidebarOwner.value;
     untracked(() => ports.branches.show(id, id !== undefined, node));
   }));
   disposers.push(ports.data.link.subscribe(event => {

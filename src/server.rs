@@ -179,7 +179,12 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
             "/attachment-image/{instance}/{epoch}/{thread}/{attachment}",
             get(crate::markdown_image::attachment::<O>),
         )
-        .route("/ws", get(ws_upgrade::<O>))
+        .route(
+            "/ws",
+            get(move |state, peer, headers, upgrade| {
+                ws_upgrade::<O>(state, peer, headers, upgrade, team)
+            }),
+        )
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
     if !team {
         router = crate::enrolled::routes(router, &state.enrolled);
@@ -534,6 +539,7 @@ async fn ws_upgrade<O: Owner>(
     peer: Option<axum::Extension<axum::extract::ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
+    team: bool,
 ) -> Response {
     if !origin_ok(&headers) {
         return (StatusCode::FORBIDDEN, "origin not allowed").into_response();
@@ -541,6 +547,31 @@ async fn ws_upgrade<O: Owner>(
     if !authorized(&state, &headers) {
         return (StatusCode::UNAUTHORIZED, "no session").into_response();
     }
+    #[cfg(unix)]
+    let owner_mark = if team {
+        let mut values = headers.get_all(crate::team::OWNER_MARK_HEADER).iter();
+        let Some(mark) = values
+            .next()
+            .and_then(|value| value.to_str().ok())
+            .filter(|mark| {
+                values.next().is_none()
+                    && mark.len() == 64
+                    && mark
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+        else {
+            return (StatusCode::FORBIDDEN, "missing or invalid team owner mark").into_response();
+        };
+        Some(mark.to_owned())
+    } else {
+        None
+    };
+    #[cfg(not(unix))]
+    let owner_mark = {
+        let _ = team;
+        None
+    };
     let Some((guard, owner_state)) = state.hub.register() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "too many sessions").into_response();
     };
@@ -560,9 +591,12 @@ async fn ws_upgrade<O: Owner>(
                 state,
                 guard,
                 owner_state,
-                has_origin,
-                local_reveal,
-                enrolled_owner,
+                ws::HelloContext {
+                    has_origin,
+                    local_reveal,
+                    enrolled_owner,
+                    owner_mark,
+                },
             )
         })
 }
@@ -614,7 +648,13 @@ async fn rescue_ws<O: Owner>(
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
         .on_upgrade(move |socket| {
-            ws::session(socket, state, guard, owner_state, false, false, None)
+            ws::session(
+                socket,
+                state,
+                guard,
+                owner_state,
+                ws::HelloContext::default(),
+            )
         })
 }
 

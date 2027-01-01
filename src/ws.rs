@@ -90,15 +90,27 @@ fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
     }
 }
 
+#[derive(Default)]
+pub struct HelloContext {
+    pub has_origin: bool,
+    pub local_reveal: bool,
+    pub enrolled_owner: Option<String>,
+    pub owner_mark: Option<String>,
+}
+
 pub async fn session<O: Owner>(
     mut socket: WebSocket,
     state: AppState<O>,
     guard: SessionGuard,
     owner_state: OwnerState,
-    has_origin: bool,
-    local_reveal: bool,
-    enrolled_owner: Option<String>,
+    hello: HelloContext,
 ) {
+    let HelloContext {
+        has_origin,
+        local_reveal,
+        enrolled_owner,
+        owner_mark,
+    } = hello;
     let mut embedded = Embedded {
         scope: crate::apps::ConnectionScope::new(),
         instance: instance_of(&owner_state),
@@ -115,6 +127,7 @@ pub async fn session<O: Owner>(
         local_reveal,
         local_attachments: crate::composer_images::local_attachments(&state),
         enrolled_owner,
+        owner_mark,
     };
     if !send(&mut socket, &hello).await {
         return;

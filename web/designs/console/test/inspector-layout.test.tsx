@@ -440,6 +440,38 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
   }
 });
 
+it("drops the previous backend's inspector model on a same-path move, before the new detail is read", async () => {
+  const id = "lead";
+  let held = false;
+  const detail = (call: { command: string; args?: unknown }) => call.command === "thread.get" && (call.args as { thread_id?: string }).thread_id === id;
+  const f = await fixtureModel({ route: "conversation", threadId: id, dataDir: "/data", ownerMark: "a".repeat(64),
+    ownerResponds: call => !held || !detail(call), configure(db) {
+      db.threads[id] = summary(id, { detail_revision: 1 });
+      db.details[id] = details(id, { detail_revision: 1, model: "Model from A" });
+    } });
+  const host = document.createElement("div");
+  const context = f.data.threadContext(id);
+  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined };
+  const show = async (predicate: () => boolean, action: () => void) => {
+    const publication = domPublication(host, predicate);
+    try { act(action); await publication.promise; } finally { publication.dispose(); }
+  };
+  const row = () => host.querySelector('[data-setting-id="thread.model"]')?.textContent ?? "";
+  try {
+    await show(() => row().includes("Model from A"), () => render(<ConversationInspectorParts context={context} sections={["settings"]} runtime={runtime} />, host));
+    held = true;
+    const read = f.t.request("thread.get", detail);
+    await show(() => !row().includes("Model from A"), () => {
+      f.t.drop(); f.t.open();
+      f.t.push({ t: "hello", bridge_version: "test", enrolled_owner: null, data_dir: "/data", owner_mark: "b".repeat(64), owner: { state: "unreachable" } });
+    });
+    act(() => f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window", "events.named_request_fence"] } } }));
+    const pending = await read;
+    expect(row()).not.toContain("Model from A");
+    await show(() => row().includes("Model from B"), () => f.t.ok(pending.id, details(id, { detail_revision: 1, model: "Model from B" })));
+  } finally { act(() => render(null, host)); f.model.dispose(); }
+});
+
 it("keeps all three Decisions Sections with one empty line through a refresh in flight (#546)", async () => {
   let hold = false;
   const isList = (call: { command: string }) => call.command === "message.list";

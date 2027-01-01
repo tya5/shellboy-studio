@@ -1199,11 +1199,14 @@ it("shows an archived pin only in Archive (#126)", async () => {
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps sidebar rows and child totals through an owner replacement", async () => {
+it.each(["same owner", "different owner", "different owner initially unreachable"])("qualifies sidebar rows and child totals for %s at the same path", async change => {
+  const same = change === "same owner";
+  const offline = change.endsWith("unreachable");
+  const firstMark = "a".repeat(64);
   const capabilities = ["thread.tags"];
   const parent = summary("parent", { title: "Original parent", tags: ["pin"] });
   const child = summary("child", { title: "Expanded child", parent_thread_id: "parent", state: "running", activity: "running" });
-  const f = await fixtureModel({ route: "inbox", capabilities, ownerResponds: () => true, configure(db) {
+  const f = await fixtureModel({ route: "inbox", capabilities, dataDir: "/data", ownerMark: firstMark, ownerResponds: () => true, configure(db) {
     db.threads = { parent, child };
   } });
   const host = document.createElement("div"); document.body.append(host);
@@ -1251,20 +1254,28 @@ it("keeps sidebar rows and child totals through an owner replacement", async () 
     f.db.threads = { parent: { ...parent, title: "Replacement parent" }, child: { ...child, state: "completed", activity: "completed" } };
     const pins = f.t.request("thread.list", call => (call.args as ThreadListArgs).tags?.includes("pin") === true);
     const replacement = holdCounts();
-    await act(async () => {
+    const second = { state: "connected" as const, info: { protocol_version: 5, instance_id: "i2", capabilities } };
+    act(() => {
       f.t.open();
-      f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities } } });
-      await pins;
-      await replacement.total;
+      f.t.push({ t: "hello", enrolled_owner: null, bridge_version: "0.0.1", data_dir: "/data",
+        owner_mark: same ? firstMark : "b".repeat(64), owner: offline ? { state: "unreachable" } : second });
     });
-    expect(shown("Original parent", true)).toBe(true);
+    if (same) expect(shown("Original parent", true)).toBe(true);
+    else {
+      const gone = domPublication(host, () => !host.textContent?.includes("Original parent") && !host.textContent?.includes("Expanded child"));
+      try { await gone.promise; } finally { gone.dispose(); }
+      expect(f.data.childTotals.value.get(childPageKey("parent", "exclude"))).toBeUndefined();
+    }
+    if (offline) act(() => f.t.push({ t: "owner", event: "connected", owner: second }));
 
     const pinCall = await pins;
-    await show(() => shown("Replacement parent", true), () => answer(pinCall));
+    await show(() => parentLink()?.textContent?.includes("Replacement parent") === true, () => answer(pinCall));
+    if (same) expect(shown("Replacement parent", true)).toBe(true);
+    else expect(buttonAccessibleName(fold()!)).not.toContain(t("sidebar.childrenRunning", { n: "1" }));
 
     answer(await replacement.total);
     const replacementRunning = await replacement.running;
-    expect(shown("Replacement parent", true)).toBe(true);
+    expect(shown("Replacement parent", true)).toBe(same);
     await show(() => shown("Replacement parent", false), () => answer(replacementRunning));
   } finally {
     await act(async () => { render(null, host); });

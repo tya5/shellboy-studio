@@ -3767,6 +3767,38 @@ it("opens a saved CLI question with its own relative file link", async () => {
   } finally { model.dispose(); data.stop(); }
 });
 
+it("retires a saved question before the same question ID is answered by a different backend at the same path", async () => {
+  const id = "shared-question";
+  const f = await fixtureModel({ route: "inbox", realPending: true, dataDir: "/data", ownerMark: "a".repeat(64),
+    ownerResponds: call => call.command !== "history.read", configure(db) {
+      db.replies = [pendingReply(id, "lead", { kind: "name", name: "human" }, "Shared question")];
+    } });
+  const read = () => f.t.request("history.read", call => (call.args as { node_id?: string }).node_id === id);
+  const answer = (call: { id: number }, text: string) => f.t.okRaw(call.id, { node_id: id, kind: "user", text });
+  const first = read();
+  const el = draw(f.model);
+  const shown = async (predicate: () => boolean) => {
+    const publication = domPublication(el, predicate);
+    try { await publication.promise; } finally { publication.dispose(); }
+  };
+  try {
+    const initial = await first;
+    act(() => answer(initial, "Saved question from A"));
+    await shown(() => el.textContent?.includes("Saved question from A") === true);
+    const second = read();
+    act(() => {
+      f.t.drop(); f.t.open();
+      f.t.push({ t: "hello", bridge_version: "test", enrolled_owner: null, data_dir: "/data", owner_mark: "b".repeat(64), owner: { state: "unreachable" } });
+    });
+    await shown(() => !el.textContent?.includes("Saved question from A"));
+    act(() => f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window", "events.named_request_fence"] } } }));
+    const pending = await second;
+    expect(el.textContent).not.toContain("Saved question from A");
+    act(() => answer(pending, "Saved question from B"));
+    await shown(() => el.textContent?.includes("Saved question from B") === true);
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it("shows the first page of a shared question while the next answer is held", async () => {
   const pending = fixturePendingAdapter([
     { id: "old-question", threadId: "lead", question: "Old question", askedAt: "2026-01-01T00:00:00Z" },

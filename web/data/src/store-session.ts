@@ -56,6 +56,9 @@ export type SessionState = {
   runningCore?: RunningCore;
   /** The data directory of the last connected owner; `dataDir` is the bridge's, known before its owner connects. */
   ownerDataDir?: string;
+  /** Accepted owner key, and the candidate supplied by the current socket hello. */
+  ownerKey?: string;
+  socketOwnerKey?: string;
   desktop: boolean;
   localAttachments: boolean;
   desktopDiagnostic: string | null;
@@ -141,16 +144,13 @@ export function shouldRequalifyRead(state: SessionState, receipt: number, bridge
   return receipt !== state.readEpoch && bridgeOpen && state.owner.state === "connected";
 }
 
-/**
- * The one answer to "is this still the owner whose facts are shown" (Studio issue 590). It compares with the
- * last connected owner: `replaced` is a new instance of the same data directory, whose shown facts may stay
- * until the new instance replaces them; `moved` is another data directory, whose facts are not this one's.
- */
-export function ownerIdentityChange(state: SessionState, owner: OwnerState, dataDir: string | undefined): "first" | "replaced" | "moved" | undefined {
+/** Compare the socket's owner before considering the Core instance. A changed hello proves a move even offline. */
+export function ownerIdentityChange(state: SessionState, owner: OwnerState, key: string | undefined): "first" | "replaced" | "moved" | undefined {
+  const hadOwner = state.ownerKey !== undefined || state.ownerRecord !== undefined;
+  if (hadOwner && key !== state.ownerKey) return "moved";
   if (owner.state !== "connected") return;
-  if (state.ownerRecord === undefined) return "first";
-  if (dataDir !== state.ownerDataDir) return "moved";
-  if (owner.info.instance_id !== state.ownerRecord.instance_id) return "replaced";
+  if (!hadOwner) return "first";
+  if (state.ownerRecord && owner.info.instance_id !== state.ownerRecord.instance_id) return "replaced";
 }
 
 export type Lifecycle = { kind: "open" | "closed" | "stop" | "resync" }
@@ -178,7 +178,12 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const owner = frame.owner;
       const restarted = frame.t === "owner" && frame.event === "restarted";
       const dataDir = frame.t === "hello" ? frame.data_dir : state.dataDir;
-      const identity = ownerIdentityChange(state, owner, dataDir);
+      // A NUL prefix keeps the team namespace disjoint from filesystem paths.
+      const socketOwnerKey = frame.t === "hello"
+        ? frame.owner_mark === undefined ? dataDir : `\0${JSON.stringify([frame.owner_mark, dataDir])}`
+        : state.socketOwnerKey;
+      const identity = ownerIdentityChange(state, owner, socketOwnerKey);
+      const moved = identity === "moved";
       const startup = frame.t === "hello" ? {
         desktop: frame.desktop === true, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
         enrolledOwner: frame.enrolled_owner,
@@ -186,15 +191,16 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
         bundledServicesVersion: frame.bundled_services_version, dataDir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
       } : {};
-      const ownerRecord = owner.state === "connected" ? owner.info : state.ownerRecord;
+      const ownerRecord = owner.state === "connected" ? owner.info : moved ? undefined : state.ownerRecord;
       // A Studio without a launcher knows no Core it started.
       const kept = state.runningCore && frame.t === "hello" && frame.desktop !== true ? { instance_id: state.runningCore.instance_id } : state.runningCore;
-      const runningCore = currentCore(kept, owner, state.launcher);
-      const ownerDataDir = owner.state === "connected" ? dataDir : state.ownerDataDir;
+      const runningCore = currentCore(moved ? undefined : kept, owner, moved ? null : state.launcher);
+      const ownerDataDir = owner.state === "connected" ? dataDir : moved ? undefined : state.ownerDataDir;
+      const ownerKey = owner.state === "connected" || moved ? socketOwnerKey : state.ownerKey;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
-      const connectionGeneration = state.connectionGeneration + Number(owner.state === "connected" &&
-        (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced" || identity === "moved"));
-      return { kind: "announcement", state: { ...state, ...startup, owner, locations, ownerRecord, runningCore, ownerDataDir, readEpoch, connectionGeneration }, identity, restarted,
+      const connectionGeneration = state.connectionGeneration + Number(moved || owner.state === "connected" &&
+        (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced"));
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, ownerRecord, runningCore, ownerDataDir, ownerKey, socketOwnerKey, readEpoch, connectionGeneration }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }

@@ -20,7 +20,7 @@ chosen by the single priority function `bandNotice` in `app-connection-state`:
    the newest arriving failure replaces it. Success, previews, and actions with
    their own error surface do not change it. Dismissal and navigation clear the
    line; a directory move or page reload also retires old results. A reconnect
-   or new Core instance on the same data directory does not clear the line.
+   or new Core instance with the same owner key does not clear the line.
 2. the launcher setup warning (while connected),
 3. the desktop diagnostic,
 4. a newer release the person has not dismissed.
