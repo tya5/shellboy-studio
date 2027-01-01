@@ -106,7 +106,7 @@ it("keeps independent pairing hosts and rejects stale results for the same host"
   const old = { host: "local", started: 1000 };
   const newer = { host: "local", started: 2000 };
   const hosts = { started: 3000 };
-  const started = [old, newer, hosts].reduce((state, receipt) => pair(state, { type: "start", receipt }), { hosts: [] as string[], links: {} });
+  const started = [old, newer, hosts].reduce((state, receipt) => pair(state, { type: "start", receipt }), { links: {} } as Parameters<typeof pair>[0]);
   expect(pair(started, { type: "refused", receipt: old }).error).toBeUndefined();
   const listed = pair(started, { type: "hosts", receipt: hosts, hosts: ["local"] });
   expect(pair(listed, { type: "link", receipt: newer, link: { url: "local-link", expires_in_seconds: 10 } }))
