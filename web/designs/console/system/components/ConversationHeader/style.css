@@ -19,4 +19,5 @@
 }
 
 .conversation-header-panel-toggle{display:flex}
-.conversation-header[data-menu-error] .row-menu-trigger .i{color:var(--bad)}
+.conversation-header-errors.btn{min-inline-size:var(--size-touch);min-block-size:var(--size-touch);padding:0 var(--space-8);border:0}
+.conversation-header-errors .st{gap:var(--space-4)}

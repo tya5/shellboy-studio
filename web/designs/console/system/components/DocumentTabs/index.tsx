@@ -9,7 +9,7 @@ import { StatusMark } from "../StatusMark";
 import { Icon } from "../Icon";
 import { TooltipBubble, truncatedText, useTooltip } from "../Tooltip";
 
-/** `app`: the document is an App; its mark is the grid, in the error colour while `mark` is `error`. */
+/** `app`: the document is an App; its end slot shows the Apps grid while it has no `mark`. */
 export type DocumentTab = { id: string; name: string; description?: string; mark?: "running" | "awaiting" | "error"; deleted?: boolean; app?: boolean };
 
 const modifiedKey = (event: JSX.TargetedKeyboardEvent<HTMLElement>) =>
@@ -30,8 +30,7 @@ function Face({ tab, current, panel, identify, select, close, end, dragging }: {
     </button>
     <span class="document-tab-weight" aria-hidden="true">{tab.name}</span>
     <span class="document-tab-end">
-      {tab.app ? <span class="document-tab-mark" data-error={tab.mark === "error" || undefined} aria-hidden="true"><Icon role="nav.apps" size="small" /></span>
-        : tab.mark && <span class="document-tab-mark" aria-hidden="true"><StatusMark status={tab.mark} label={tab.description ?? ""} word={false} /></span>}
+      {(tab.mark || tab.app) && <span class="document-tab-mark" aria-hidden="true">{tab.mark ? <StatusMark status={tab.mark} label={tab.description ?? ""} word={false} /> : <Icon role="nav.apps" size="small" />}</span>}
       {end}
     </span>
     <TooltipBubble {...tip.bubble} />

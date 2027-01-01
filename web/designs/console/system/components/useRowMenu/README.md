@@ -13,7 +13,9 @@ ref-based placement anchor is used. A pointer button click opens at its trigger;
 opens at the pointer coordinates, with side-right/align-start placement and collision
 flipping, while ArrowDown opens at the row and focuses the
 first menu item. Pointer opening focuses the menu panel. The trigger and menu are
-linked by `aria-controls` and `aria-labelledby`.
+linked by `aria-controls` and `aria-labelledby`. Another control can open the same menu by
+passing the trigger to `toggle`: the menu hangs from the trigger and returns the focus to it
+(ConversationHeader's error count).
 
 Selecting an entry closes the menu and returns focus to the opening button. Escape
 returns focus to the element captured when opening; Tab closes and lets focus move.

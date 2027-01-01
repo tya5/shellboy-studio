@@ -18,7 +18,6 @@
 .document-tab-end > *{grid-area:1/1}
 /* Keep the inline StatusMark out of a baseline-aligned text line box. */
 .document-tab-mark{display:grid;place-items:center}
-.document-tab-mark[data-error]{color:var(--bad)}
 @media (hover:hover){
   .document-tab[data-selected=false]:hover::before{background:var(--raised)}
   :root[data-ds=console] .document-tab[data-selected=false]:hover::before{background:color-mix(in srgb,var(--stage),var(--bg))}

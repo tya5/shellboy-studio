@@ -11,7 +11,7 @@ and the approved [connected C2 faces](https://github.com/tya5/shellboy-studio/is
 The strip uses `stage`, idle faces `inset` (or `stage` in Console dark), and
 selected faces `bg`. The selected face covers the strip's lower edge and joins
 the Conversation. One end slot holds the owner-supplied mark; idle and unknown
-leave it blank. An App tab always shows the Apps grid there, in `bad` while it has errors. Width uses the heavier label in both states, shrinks to the
+leave it blank. An App tab shows the Apps grid there, or the error mark while it has errors; the count is in its name. Width uses the heavier label in both states, shrinks to the
 112 px minimum, then scrolls. A partial unselected tab at either edge is a
 scroll cue; a change of selection, tab order, or strip geometry reveals the
 whole selected tab. Drag paint alone never moves the strip. Titles,

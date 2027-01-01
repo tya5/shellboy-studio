@@ -1,6 +1,6 @@
 # StatusMark
 
-- **Use for:** Show a Thread's attention category from `activityStatus` (the data-layer activity mapping), plus the existing pending-reply projection. For shell execution use the shell variant and `statusOfShell`.
+- **Use for:** Show a Thread's attention category from `activityStatus` (the data-layer activity mapping), plus the existing pending-reply projection. An open App with errors shows the Error mark too: on its desktop tab, and with their count in its phone header (Studio #734). For shell execution use the shell variant and `statusOfShell`.
 - **Do not use for:** Use unread title emphasis for new results and ContextRing for context use. Do not infer Stop or Retry from the mark (an open question shows Awaiting over a running or recovering Run): they come from `threadControls` (Studio 558): the Thread's execution image, then `thread.get`, then its summary only. The selected Thread's sidebar menu reads the same projection as its status row and Work tab. Do not infer shell outcomes from Thread marks.
 - **Why:** Five shapes make active work and attention distinct at a glance without treating every way a Run ends as a new visual category.
 - **Source:** [Approved Studio #83 decision](https://github.com/tya5/shellboy-studio/issues/83), [Conductor](https://www.conductor.build/), [Material circular indeterminate](https://mui.com/material-ui/react-progress/#circular-indeterminate), and [shadcn Spinner](https://ui.shadcn.com/docs/components/spinner).
@@ -9,7 +9,7 @@
 | --- | --- |
 | Running | Work in progress; accent arc rotates in a same-size HTML wrapper; it is static but still gapped under reduced motion. |
 | Awaiting | A person needs to answer; `wait` ring and question mark. |
-| Error | Recovery or failed; `bad` ring and exclamation. Retry remains a separate owner-qualified action. |
+| Error | Recovery or failed, or an open App with errors; `bad` ring and exclamation. Retry remains a separate owner-qualified action. |
 | Waiting | The Run is inside its own `shellboy wait`; muted ring and center point. |
 | No activity | Completed, stopped, or idle; empty muted ring with no visible status text. The name is for accessibility and tooltips. |
 
