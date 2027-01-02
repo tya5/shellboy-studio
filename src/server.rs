@@ -644,7 +644,8 @@ async fn rescue_ws<O: Owner>(
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.
-/// Both end on cancellation; open WebSockets are dropped with the server.
+/// Both end on cancellation; open WebSockets are dropped with the server, as are replies that
+/// outlast [`STOP_GRACE`].
 pub async fn serve<O: Owner>(
     listener: tokio::net::TcpListener,
     state: AppState<O>,
@@ -681,6 +682,22 @@ pub async fn serve_team_backend<O: Owner>(
     .await
 }
 
+/// How long a stopping listener waits for the replies it has begun. A browser can hold one unread
+/// for hours (a paused download), so the listener never waits for all of them.
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// A listener with graceful shutdown on `cancel`, to its end or to the end of the grace.
+pub(crate) async fn until_stopped(
+    server: impl std::future::Future<Output = std::io::Result<()>>,
+    cancel: &CancellationToken,
+) -> std::io::Result<()> {
+    let grace_over = async {
+        cancel.cancelled().await;
+        tokio::time::sleep(STOP_GRACE).await;
+    };
+    tokio::select! { result = server => result, () = grace_over => Ok(()) }
+}
+
 async fn run_bridge<O: Owner>(
     state: AppState<O>,
     poll: crate::events::PollConfig,
@@ -706,11 +723,41 @@ async fn run_bridge<O: Owner>(
             .as_ref()
             .and_then(|control| control.startup_attempt.clone()),
     ));
-    let result = server.await;
+    let result = until_stopped(server, &cancel).await;
     cancel.cancel();
     let _ = poller.await;
     apps.stopped().await;
     result
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_nobody_reads_does_not_keep_the_listener() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut browser = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let endless = || async {
+            let chunk = || Ok::<_, std::io::Error>(vec![0_u8; 64 * 1024]);
+            axum::body::Body::from_stream(futures_util::stream::repeat_with(chunk))
+        };
+        let cancel = CancellationToken::new();
+        let server = axum::serve(listener, Router::new().route("/", get(endless)))
+            .with_graceful_shutdown(cancel.clone().cancelled_owned());
+        let stopping = async {
+            let ask = b"GET / HTTP/1.1\r\nHost: studio\r\n\r\n";
+            browser.write_all(ask).await.unwrap();
+            browser.read_exact(&mut [0; 8]).await.unwrap();
+            cancel.cancel();
+        };
+        let (result, ()) = tokio::join!(until_stopped(async { server.await }, &cancel), stopping);
+        result.unwrap();
+        drop(browser);
+    }
 }
 
 #[cfg(test)]
