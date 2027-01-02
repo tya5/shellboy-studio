@@ -127,7 +127,7 @@ it("reads the new connection's address when the old one fails, and asks nothing"
   } finally { f.end(); }
 });
 
-it("keeps the played occurrence's place when an untouched occurrence leaves later", async () => {
+it.each([false, true])("keeps the latest paused place when duplicate occurrences leave (both played: %s)", async bothPlayed => {
   const f = setup();
   const first = { name: "Older", place: "same-file", read: read("e") };
   const second = { ...first, name: "Newer" };
@@ -135,14 +135,21 @@ it("keeps the played occurrence's place when an untouched occurrence leaves late
     f.show([first, second]);
     const player = browser(f.element("Older")!);
     player.ready();
-    browser(f.element("Newer")!).ready();
+    const newer = browser(f.element("Newer")!);
+    newer.ready();
     await player.press();
     player.runTo(12);
     act(() => f.element("Older")!.pause());
+    if (bothPlayed) {
+      await newer.press();
+      newer.runTo(24);
+      act(() => f.element("Newer")!.pause());
+    }
     f.show([second]);
+    expect(f.places.get("same-file")).toBe(bothPlayed ? 24 : 12);
     f.show([]);
     f.show([first]);
     browser(f.element("Older")!).ready();
-    expect(f.element("Older")!.currentTime).toBe(12);
+    expect(f.element("Older")!.currentTime).toBe(bothPlayed ? 24 : 12);
   } finally { f.end(); }
 });

@@ -144,3 +144,49 @@ it("keeps a desktop PDF's Open in place while the connection is lost, blocked by
     expect(onIntent).not.toHaveBeenCalled();
   } finally { render(null, host); host.remove(); }
 });
+
+it.each(["i1", "i2"])("qualifies the artifact handoff after a held HEAD when the current owner is %s", async instance => {
+  const capabilities = ["artifact.list.page"];
+  const headUrl = "/artifact-file/i1/epoch-1/lead/report/2?save";
+  let finish!: (response: Response) => void;
+
+  let handoff!: (url: string) => void;
+  const given = new Promise<string>(resolve => { handoff = resolve; });
+  let asked!: () => void;
+  const head = new Promise<void>(resolve => { asked = resolve; });
+  const { model, data, t: wire } = await fixtureModel({ route: "conversation", threadId: "lead", lang: "en",
+    capabilities, operationEpoch: "epoch-1", pathBrowse: "available", ownerResponds: () => true,
+    pageFiles: { download: handoff, request: (url, init) => {
+      expect([url, init?.method]).toEqual([headUrl, "HEAD"]);
+      const response = new Promise<Response>(resolve => { finish = resolve; });
+      asked();
+      return response;
+    } },
+  });
+  const latest = version("/work/report.pdf", "application/pdf");
+  const host = document.body.appendChild(document.createElement("div"));
+  const shown = domPublication(host, () => !!named(host, t("artifact.download")));
+  let closeHistory: (() => void) | undefined;
+  try {
+    const header = wire.request("artifact.get", call => (call.args as { artifact_id: string }).artifact_id === "report");
+    act(() => {
+      closeHistory = model.artifacts.observeHistory(data.threadContext("lead"), "report");
+      render(<ArtifactDetail model={model} />, host);
+    });
+    wire.ok((await header).id, { ...facts(latest).cut.header, versions: { items: [] } });
+    await shown.promise;
+    act(() => named(host, t("artifact.download")).click());
+    await head;
+    const readHeader = instance === "i2" ? wire.request("artifact.get", call => (call.args as { artifact_id: string }).artifact_id === "report") : undefined;
+    const refused = domPublication(host, () => [...host.querySelectorAll('[role="alert"]')].some(el => el.textContent === t("fileLink.unavailable")));
+    try {
+      act(() => wire.push({ t: "owner", event: "connected", owner: { state: "connected", info: {
+        instance_id: instance, operation_epoch: "epoch-2", protocol_version: 97, capabilities,
+      } } }));
+      if (readHeader) wire.ok((await readHeader).id, { ...facts(latest).cut.header, versions: { items: [] } });
+      finish(new Response(null));
+      const outcome = await Promise.race([given, refused.promise.then(() => "refused")]);
+      expect(outcome).toBe(instance === "i1" ? "/artifact-file/i1/epoch-2/lead/report/2?save" : "refused");
+    } finally { refused.dispose(); }
+  } finally { shown.dispose(); render(null, host); closeHistory?.(); host.remove(); model.dispose(); data.stop(); }
+});

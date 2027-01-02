@@ -226,10 +226,12 @@ it("shows and dismisses Reload refusal and uncertain Send independently", async 
   };
   const item = (words: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent?.trim() === words);
   const click = (el: HTMLElement) => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); };
+  const button = (root: ParentNode, label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.getAttribute("aria-label") === label);
   const openMenu = async (words: string) => {
-    const row = () => [...host.querySelectorAll<HTMLElement>(".document-tab-list-row")].find(row => row.textContent?.includes("Board"));
-    if (!row()) await when(() => !!row(), () => click(host.querySelector<HTMLElement>(".document-tab-list")!));
-    await when(() => !!item(words), () => click(row()!.querySelector<HTMLElement>('button[aria-haspopup=menu]')!));
+    const label = text("convo.openTabs");
+    const menu = () => [...document.querySelectorAll('[role="dialog"]')].find(el => el.getAttribute("aria-label") === label);
+    if (!menu()) await when(() => !!menu(), () => click(button(host, label)!));
+    await when(() => !!item(words), () => click(button(menu()!, text("thread.rowMenu"))!));
   };
   try {
     model.setConversationSize({ width: 1200, height: 800 });
