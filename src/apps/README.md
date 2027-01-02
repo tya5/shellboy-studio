@@ -68,7 +68,7 @@ try again. When its launch has ended, for example because Core or Studio restart
 | `shellboy.data.read(path)` | `{exists, text, hash}`, UTF-8, up to 8 MiB |
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
 | `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}`; examines up to 4096 entries in the requested directory |
-| `shellboy.data.onChange(fn)` | Calls `fn({paths})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, a service configured to use that folder, or the page itself. Returns a function that stops it. Watches up to 4096 entries across `data/` |
+| `shellboy.data.onChange(fn)` | Calls `fn({paths, gap, truncated})` soon after any file in `data/` changes, whoever wrote it: your Thread's shell, a service configured to use that folder, or the page itself. Returns a function that stops it. Watches up to 4096 entries across `data/` |
 | `shellboy.thread.send(text, {thread, deliver})` | Sends a message recorded as `external_cli` with the sender label `app:<App title>`, not as a message from a person. The title is that of the App version this page runs, on one line, cut to 64 characters with `…`. `deliver` is `next` (default) or `complete`; `now` fails with Shellboy's code `invalid_argument`, passed through unchanged |
 | `shellboy.thread.get(thread?)` | A Thread details object: `thread_id`, `title`, `cwd`, `connection`, `model`, `agents_path`, `shells_count`; optional fields include `run_id`, `turn_id`, `parent_thread_id`, `effort` and `archived_at` |
 | `shellboy.thread.messages({thread, limit, cursor, since})` | `{items, limit, filters, next_cursor?}`, oldest first, as `shellboy history list` returns them |
@@ -77,6 +77,14 @@ try again. When its launch has ended, for example because Core or Studio restart
 | `shellboy.thread.onChange(fn, {thread})` | Calls `fn()` when that Thread may have changed; re-read then. Returns a function that stops it. `{list: true}` also watches the Thread list |
 | `shellboy.inbox.open(messageId)` | Shows the person their Inbox on that question; **Back** returns to the app. Works only while your page is shown in Studio and has the focus, so call it from a press on the page; otherwise it rejects with code `not_in_use`. It returns nothing about the question and answers nothing. An ID that is no longer waiting shows what the Inbox shows for it |
 | `shellboy.call(serviceName, path, body?)` | Resolves `serviceName` only among services owned by this app's Thread through Core (there is no cross-Thread service target), then makes one `POST path` with `body` as JSON and the service token. Returns `{status, body}`, where `body` is parsed JSON for a JSON answer, else text. Rejects with `no_backend` (unknown service), `backend_down`, `backend_refused`, `backend_timeout` (25 s), `backend_failed`, `too_large` (over 8 MiB either way) or `invalid_path`. Other HTTP statuses are the service's answer and arrive as results. No retry: the page decides |
+
+Each `onChange` subscription follows its own position. For `data.onChange`,
+`paths` covers the changed files since that listener's last reply. If `gap` is
+true, re-list and re-read the files your page uses instead of relying on
+`paths`: a file may have been removed, or the bridge no longer has that
+position. `truncated` means the scan could not cover the whole directory.
+An interrupted first `shellboy.ready` read waits for the same launch to be
+confirmed again. Other calls are not replayed.
 
 These thread calls return the owner's fields directly: use `thread_id`, `title`,
 and `cwd` exactly, not `id`, `name`, or `working_directory`. `cwd` is the

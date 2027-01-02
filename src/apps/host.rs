@@ -18,7 +18,10 @@ use shellboy::protocol::{Command, ServiceEndpointArgs};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -50,18 +53,23 @@ pub struct AppHost<O> {
     writes: tokio::sync::Mutex<()>,
     hints: tokio::sync::Mutex<Hints>,
     watch: tokio::sync::watch::Sender<DataSnapshot>,
+    hint_version: tokio::sync::watch::Sender<u64>,
     /// What the app's one lifecycle task owns: both interests and whether it runs.
     lifecycle: Mutex<Lifecycle>,
 }
 
-/// The hub session `thread.onChange` waits on. Held while pages wait and `WATCH_LINGER` after the last
-/// wait ends or is cancelled, so a hint between two waits isn't lost; then the lifecycle task releases
-/// it, so it stops counting against the hub's sessions. The first wait after a release reports a change
-/// at once, since hints were missed.
-#[derive(Default)]
+// Versions from a retired host cannot alias the new host's first version in this bridge.
+fn publication() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// One retained hub subscription per host, with one version per demanded Thread.
 struct Hints {
     session: Option<SessionGuard>,
-    released: bool,
+    threads: BTreeMap<String, u64>,
+    list: Option<u64>,
+    floor: u64,
 }
 
 /// One kind of wait (hints or data): how many run and when one last began or ended. Live while one
@@ -126,12 +134,16 @@ impl<O: Owner> Drop for Lease<'_, O> {
 }
 
 /// What `data/` held at the last look. `version` moves only when something changed.
-#[derive(Clone, Default)]
 pub struct DataSnapshot {
     version: u64,
-    files: BTreeMap<String, (u64, Option<SystemTime>)>,
-    changed: Vec<String>,
+    files: BTreeMap<String, FileStamp>,
+    floor: u64,
     truncated: bool,
+}
+
+struct FileStamp {
+    metadata: (u64, Option<SystemTime>),
+    version: u64,
 }
 
 /// Sizes and times of `data/`. Bounded by entry work; doesn't follow links; skips the temp
@@ -168,18 +180,6 @@ fn scan_data(root: &Path) -> (BTreeMap<String, (u64, Option<SystemTime>)>, bool)
         }
     }
     (files, false)
-}
-
-fn differences(
-    old: &BTreeMap<String, (u64, Option<SystemTime>)>,
-    new: &BTreeMap<String, (u64, Option<SystemTime>)>,
-) -> Vec<String> {
-    new.iter()
-        .filter(|(k, v)| old.get(*k) != Some(v))
-        .map(|(k, _)| k)
-        .chain(old.keys().filter(|k| !new.contains_key(*k)))
-        .cloned()
-        .collect()
 }
 
 fn random() -> String {
@@ -288,13 +288,26 @@ fn app_headers(kind: &str, body: Body, status: StatusCode) -> Response {
 
 impl<O: Owner> AppHost<O> {
     pub(super) fn new(name: String, dir: PathBuf, apps: Arc<Apps<O>>) -> Arc<Self> {
+        let floor = publication();
         Arc::new(Self {
             name,
             dir,
             apps,
             writes: tokio::sync::Mutex::new(()),
-            hints: tokio::sync::Mutex::new(Hints::default()),
-            watch: tokio::sync::watch::channel(DataSnapshot::default()).0,
+            hints: tokio::sync::Mutex::new(Hints {
+                session: None,
+                threads: BTreeMap::new(),
+                list: None,
+                floor,
+            }),
+            hint_version: tokio::sync::watch::channel(floor).0,
+            watch: tokio::sync::watch::channel(DataSnapshot {
+                version: floor,
+                floor,
+                files: BTreeMap::new(),
+                truncated: false,
+            })
+            .0,
             lifecycle: Mutex::new(Lifecycle::default()),
         })
     }
@@ -438,57 +451,131 @@ impl<O: Owner> AppHost<O> {
         args: &Value,
         latest: &Latest,
     ) -> Result<Value, ApiFail> {
-        let thread = Some(self.bound(args, latest));
+        let thread = self.bound(args, latest);
         let list = args.get("list").and_then(Value::as_bool).unwrap_or(false);
         let _lease = Lease::new(self, Kind::Hint);
-        let mut hints = self.hints.lock().await;
-        if hints.session.is_none() {
-            hints.session = self.apps.hub.register().map(|(guard, _)| guard);
-        }
-        let resumed = hints.session.is_some() && std::mem::take(&mut hints.released);
-        let guard = hints
-            .session
-            .as_ref()
-            .ok_or(("busy", "Too many sessions".to_owned()))?;
-        self.apps
-            .hub
-            .watch(guard, thread.into_iter().collect(), list, None)
-            .map_err(|e| ("invalid_args", e))?;
-        let (pending, _) = self.apps.hub.take(guard);
-        let list_changed = |pending: &crate::hub::Pending| {
-            list && (pending.index_changed || pending.retention_changed)
+        let mut rx = self.hint_version.subscribe();
+        let wake = {
+            let mut hints = self.hints.lock().await;
+            if hints.session.is_none() {
+                hints.session = self.apps.hub.register().map(|(guard, _)| guard);
+            }
+            let guard = hints
+                .session
+                .as_ref()
+                .ok_or(("busy", "Too many sessions".to_owned()))?;
+            if !hints.threads.contains_key(&thread) || list && hints.list.is_none() {
+                let mut threads: Vec<_> = hints.threads.keys().cloned().collect();
+                if !hints.threads.contains_key(&thread) {
+                    threads.push(thread.clone());
+                }
+                self.apps
+                    .hub
+                    .watch(guard, threads, list || hints.list.is_some(), None)
+                    .map_err(|e| ("invalid_args", e))?;
+                hints.threads.entry(thread.clone()).or_insert(0);
+                if list {
+                    hints.list.get_or_insert(0);
+                }
+            }
+            hints.session.as_ref().unwrap().wake.clone()
         };
-        if !resumed && pending.threads.is_empty() && !pending.resync && !list_changed(&pending) {
-            let _ = tokio::time::timeout(WAIT, guard.wake.notified()).await;
+        let known = args.get("version").and_then(Value::as_u64);
+        let deadline = tokio::time::sleep(WAIT);
+        tokio::pin!(deadline);
+        let mut expired = false;
+        loop {
+            {
+                let mut hints = self.hints.lock().await;
+                let (pending, _) = self.apps.hub.take(hints.session.as_ref().unwrap());
+                let list_changed =
+                    hints.list.is_some() && (pending.index_changed || pending.retention_changed);
+                if pending.resync
+                    || list_changed
+                    || pending
+                        .threads
+                        .keys()
+                        .any(|id| hints.threads.contains_key(id))
+                {
+                    let version = publication();
+                    if pending.resync {
+                        hints.floor = version;
+                    }
+                    if list_changed {
+                        hints.list = Some(version);
+                    }
+                    for id in pending.threads.keys() {
+                        if let Some(at) = hints.threads.get_mut(id) {
+                            *at = version;
+                        }
+                    }
+                    self.hint_version.send_replace(version);
+                }
+                let version = *rx.borrow_and_update();
+                let gap = known.is_some_and(|at| at < hints.floor || at > version);
+                let thread_changed = known.is_some_and(|at| hints.threads[&thread] > at);
+                let list_changed =
+                    list && known.is_some_and(|at| hints.list.is_some_and(|v| v > at));
+                if known.is_none() || gap || thread_changed || list_changed || expired {
+                    let threads = if !gap && thread_changed {
+                        vec![thread]
+                    } else {
+                        Vec::new()
+                    };
+                    return Ok(
+                        json!({"version": version, "changed": gap || thread_changed || list_changed, "gap": gap, "threads": threads, "list": list && (gap || list_changed)}),
+                    );
+                }
+            }
+            tokio::select! {
+                _ = &mut deadline => expired = true,
+                _ = wake.notified() => {},
+                _ = rx.changed() => {},
+            }
         }
-        let (more, _) = self.apps.hub.take(guard);
-        let notify_list = (resumed && list) || list_changed(&pending) || list_changed(&more);
-        let threads: Vec<String> = pending
-            .threads
-            .into_keys()
-            .chain(more.threads.into_keys())
-            .collect();
-        let changed =
-            resumed || notify_list || !threads.is_empty() || pending.resync || more.resync;
-        Ok(json!({"changed": changed, "threads": threads, "list": notify_list}))
     }
 
     /// One look at `data/`. Moves the version only if something changed.
     async fn look(self: &Arc<Self>) {
+        let _one = self.writes.lock().await;
         let root = self.dir.join("data");
         let Ok((files, truncated)) = tokio::task::spawn_blocking(move || scan_data(&root)).await
         else {
             return;
         };
         self.watch.send_if_modified(|snapshot| {
-            let changed = differences(&snapshot.files, &files);
-            snapshot.truncated = truncated;
-            if changed.is_empty() {
+            let removed = snapshot.files.keys().any(|key| !files.contains_key(key));
+            let metadata_changed = |key, value| {
+                snapshot
+                    .files
+                    .get(key)
+                    .is_none_or(|old| &old.metadata != value)
+            };
+            if !removed
+                && snapshot.truncated == truncated
+                && !files
+                    .iter()
+                    .any(|(key, value)| metadata_changed(key, value))
+            {
                 return false;
             }
-            snapshot.version += 1;
-            snapshot.files = files;
-            snapshot.changed = changed;
+            let version = publication();
+            if removed || snapshot.truncated != truncated {
+                snapshot.floor = version;
+            }
+            snapshot.files = files
+                .into_iter()
+                .map(|(key, metadata)| {
+                    let version = snapshot
+                        .files
+                        .get(&key)
+                        .filter(|old| old.metadata == metadata)
+                        .map_or(version, |old| old.version);
+                    (key, FileStamp { metadata, version })
+                })
+                .collect();
+            snapshot.version = version;
+            snapshot.truncated = truncated;
             true
         });
     }
@@ -516,7 +603,10 @@ impl<O: Owner> AppHost<O> {
                         if let Ok(mut hints) = host.hints.try_lock()
                             && hints.session.take().is_some()
                         {
-                            hints.released = true;
+                            hints.threads.clear();
+                            hints.list = None;
+                            hints.floor = publication();
+                            host.hint_version.send_replace(hints.floor);
                         }
                     }
                     let data_live = lifecycle.data.live();
@@ -543,20 +633,26 @@ impl<O: Owner> AppHost<O> {
         let mut rx = self.watch.subscribe();
         // Only an admitted subscription holds the data interest, so a refused call starts no walks.
         let _lease = Lease::new(self, Kind::Data);
-        let Some(known) = args.get("version").and_then(Value::as_u64) else {
+        let known = args.get("version").and_then(Value::as_u64);
+        if known.is_none() {
             self.look().await;
-            let now = rx.borrow_and_update().clone();
-            return Ok(
-                json!({"version": now.version, "changed": false, "paths": [], "truncated": now.truncated}),
-            );
-        };
-        if rx.borrow_and_update().version == known {
+        } else if Some(rx.borrow_and_update().version) == known {
             let _ = tokio::time::timeout(WAIT, rx.changed()).await;
         }
-        let now = rx.borrow_and_update().clone();
-        let changed = now.version != known;
+        let now = rx.borrow_and_update();
+        let changed = known.is_some_and(|at| now.version != at);
+        let gap = known.is_some_and(|at| at < now.floor || at > now.version);
+        let paths: Vec<_> = match known {
+            Some(at) if !gap => now
+                .files
+                .iter()
+                .filter(|(_, file)| file.version > at)
+                .map(|(path, _)| path)
+                .collect(),
+            _ => Vec::new(),
+        };
         Ok(
-            json!({"version": now.version, "changed": changed, "paths": if changed { now.changed } else { Vec::new() }, "truncated": now.truncated}),
+            json!({"version": now.version, "changed": changed, "paths": paths, "gap": gap, "truncated": now.truncated}),
         )
     }
 
@@ -871,14 +967,20 @@ mod tests {
             cancel.clone(),
         );
         let wait = || apps.call("one", "events.wait", json!({}));
-        assert_eq!(wait().await["result"]["changed"], false);
+        let first = wait().await;
+        assert_eq!(first["result"]["changed"], false);
+        let version = first["result"]["version"].clone();
         assert_eq!(hub.session_count(), 1, "held between waits");
         tokio::time::sleep(WATCH_LINGER - Duration::from_secs(2)).await;
         assert_eq!(hub.session_count(), 1, "a recent wait keeps it");
         // A cancelled wait (a closed page) starts the linger when it is cancelled, not when it began.
         let waiting = tokio::spawn({
             let apps = apps.clone();
-            async move { apps.call("one", "events.wait", json!({})).await }
+            let version = version.clone();
+            async move {
+                apps.call("one", "events.wait", json!({"version": version}))
+                    .await
+            }
         });
         tokio::time::sleep(WAIT - Duration::from_secs(1)).await;
         assert!(!waiting.is_finished(), "still waiting");
@@ -892,9 +994,11 @@ mod tests {
         );
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert_eq!(hub.session_count(), 0, "released after the linger");
-        let resumed = wait().await;
+        let resumed = apps
+            .call("one", "events.wait", json!({"version": version}))
+            .await;
         assert_eq!(
-            resumed["result"]["changed"], true,
+            resumed["result"]["gap"], true,
             "hints were missed: {resumed}"
         );
         assert_eq!(hub.session_count(), 1);
@@ -921,6 +1025,47 @@ mod tests {
             cancel.clone(),
         );
         (dir, hub, cancel, apps)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn both_app_pages_get_the_same_thread_hint() {
+        let (dir, hub, cancel, apps) = one_app();
+        let wait = |args| apps.call("one", "events.wait", args);
+        let (left, right) = tokio::join!(wait(json!({})), wait(json!({})));
+        let next = |reply: Value| json!({"version": reply["result"]["version"].as_u64().unwrap_or_default()});
+        hub.hint(["t"]);
+        let (left, right) =
+            crate::test_hang::guard("both App pages receive the Thread hint", async {
+                tokio::join!(wait(next(left)), wait(next(right)))
+            })
+            .await;
+        cancel.cancel();
+        apps.stopped().await;
+        assert_eq!(left["result"]["threads"], json!(["t"]), "{left}");
+        assert_eq!(right["result"]["threads"], json!(["t"]), "{right}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_returning_app_receives_paths_from_both_published_file_changes() {
+        let (dir, _, cancel, apps) = one_app();
+        let first = apps.call("one", "data.wait", json!({})).await;
+        let version = first["result"]["version"].as_u64().unwrap();
+        let (host, _) = apps.host("one", None).await.unwrap();
+        let mut published = host.watch.subscribe();
+        for file in ["a", "b"] {
+            std::fs::write(dir.join("one/data").join(file), file).unwrap();
+            crate::test_hang::guard("the separate file change to publish", published.changed())
+                .await
+                .unwrap();
+        }
+        let reply = apps
+            .call("one", "data.wait", json!({"version": version}))
+            .await;
+        cancel.cancel();
+        apps.stopped().await;
+        assert_eq!(reply["result"]["paths"], json!(["a", "b"]), "{reply}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test(start_paused = true)]

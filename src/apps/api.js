@@ -128,9 +128,11 @@
         const watch = { ...(options && options.thread ? { thread: options.thread } : {}), list: !!(options && options.list) };
         (async () => {
           let delay = 1000;
+          let version;
           while (!stopped) {
             try {
-              const out = await call("events.wait", watch);
+              const out = await call("events.wait", version === undefined ? watch : { ...watch, version });
+              version = out.version;
               delay = 1000;
               if (!stopped && out.changed) fn(out);
             } catch (e) {

@@ -268,6 +268,24 @@ it.each([["while a call waits", true], ["while none does", false]])("keeps an op
   expect(await p.action()).toBe(tr("apps.reloadTab"));
 });
 
+it("initializes the same App page when its first app.info answer is lost", async () => {
+  const p = await openBoard();
+  const info = (call: CallFrame) => (call.args as { op?: string }).op === "app.info";
+  const firstRead = p.ask("apps.call", info), ready = p.say(1, "app.info");
+  await firstRead;
+  const retry = p.ask("apps.call", info);
+  act(() => p.t.drop());
+  p.judged("stands");
+  act(() => p.t.open());
+  p.hello({});
+  const outcome = await Promise.race([retry.then(read => ({ read })), ready.then(reply => ({ reply }))]);
+  expect(outcome, JSON.stringify(outcome)).toHaveProperty("read");
+  if (!("read" in outcome)) return;
+  await p.answer(outcome.read, { ok: true, result: board });
+  expect(await ready).toMatchObject({ ok: true, result: { ...board, params: { note: "Release notes" } } });
+  expect(p.frame()).toBe(p.first);
+}, 60_000);
+
 it("takes the person from the App in use to a question in their Inbox, and no App that is not in use", async () => {
   const p = await openBoard(undefined, ["Which day?", "Which picture?"]), refused = { ok: false, error: { code: "not_in_use" } };
   const asked = () => p.el.querySelector(".inbox .qdetail .question-card-text")?.textContent;
