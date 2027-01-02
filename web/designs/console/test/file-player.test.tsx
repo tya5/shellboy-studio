@@ -24,8 +24,8 @@ const read = (epoch: string, generation = 1) => ({ url: `/message-file/i1/${epoc
 function setup() {
   const host = document.body.appendChild(document.createElement("div"));
   const playback = new Playback(), places = new Map<string, number>(), onFail = vi.fn();
-  const show = (players: { name: string; read: ReturnType<typeof read> | undefined }[]) => act(() => render(<PlaybackOwner.Provider value={playback}>
-    {players.map(player => <FilePlayer key={player.name} kind="audio" label={player.name} read={player.read} place={player.name} places={places} onReady={() => {}} onFail={onFail} />)}
+  const show = (players: { name: string; place?: string; read: ReturnType<typeof read> | undefined }[]) => act(() => render(<PlaybackOwner.Provider value={playback}>
+    {players.map(player => <FilePlayer key={player.name} kind="audio" label={player.name} read={player.read} place={player.place ?? player.name} places={places} onReady={() => {}} onFail={onFail} />)}
   </PlaybackOwner.Provider>, host));
   const element = (name: string) => host.querySelector<HTMLMediaElement>(`audio[aria-label="${name}"]`);
   return { places, onFail, show, element, end: () => { render(null, host); host.remove(); } };
@@ -124,5 +124,25 @@ it("reads the new connection's address when the old one fails, and asks nothing"
     browser(next).ready();
     expect(next.currentTime).toBe(6);
     expect(f.onFail).not.toHaveBeenCalled();
+  } finally { f.end(); }
+});
+
+it("keeps the played occurrence's place when an untouched occurrence leaves later", async () => {
+  const f = setup();
+  const first = { name: "Older", place: "same-file", read: read("e") };
+  const second = { ...first, name: "Newer" };
+  try {
+    f.show([first, second]);
+    const player = browser(f.element("Older")!);
+    player.ready();
+    browser(f.element("Newer")!).ready();
+    await player.press();
+    player.runTo(12);
+    act(() => f.element("Older")!.pause());
+    f.show([second]);
+    f.show([]);
+    f.show([first]);
+    browser(f.element("Older")!).ready();
+    expect(f.element("Older")!.currentTime).toBe(12);
   } finally { f.end(); }
 });

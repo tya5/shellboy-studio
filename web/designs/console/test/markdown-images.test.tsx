@@ -14,6 +14,10 @@ import { Markdown, MessageExternalImages } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 import { ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
 
+import { ConversationItems } from "../screens/ConversationItems";
+import { conversationViewport, type MountedViewport } from "../screens/conversationViewport";
+import { ViewportPlanner } from "../../../ui-core/src/viewport-planner";
+
 const source = "![**Local**](./plot%20one.png) ![Web](https://example.com/image.png) ![**App**](shellboy-app:board)";
 const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />;
 
@@ -225,4 +229,39 @@ it("gives a film and a sound their player with the saved answer, and says what o
     request.mockResolvedValue(new Response(null, { status: 200 }));
     await failure("audio", t("fileLink.unplayable"));
   } finally { render(null, host); host.remove(); }
+});
+
+it("hands off a pending Download after its row leaves the mounted window", async () => {
+  const { model, request, download } = imageInputs("available");
+  const host = document.body.appendChild(document.createElement("div"));
+  const planner = new ViewportPlanner();
+  const items = Array.from({ length: 40 }, (_, i) => ({ key: `n${i}`, source: { kind: "text" as const, nodeId: `n${i}`, itemIdentity: `i${i}`, revision: "1", text: `Row ${i}` } }));
+  let mounted: MountedViewport | undefined;
+  const viewport = { planner, scope, publication: {}, fallback: 100, focusedKey: undefined, playingKey: undefined,
+    commit: (next: MountedViewport | undefined) => { mounted = next; }, mount: () => {} };
+  const row = () => host.querySelector('[data-node="n0"]');
+  let finish!: (response: Response) => void;
+  const asked = new Promise<void>(resolve => request.mockImplementation(() => { resolve(); return new Promise(done => { finish = done; }); }));
+  try {
+    await act(async () => render(<ConversationFileFeedback model={model} scope={scope}>
+      <textarea aria-label="Composer" />
+      <conversationViewport.Provider value={viewport}>
+        <ConversationItems items={items} sequence={items.map(i => ({ kind: "conversation", itemKey: i.key }))}
+          renderItem={i => i.key === "n0" ? <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
+            <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+          </ConversationFileLinks> : i.source.nodeId} />
+      </conversationViewport.Provider>
+    </ConversationFileFeedback>, host));
+    const button = row()!.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!;
+    act(() => { button.focus(); button.click(); });
+    await asked;
+    act(() => {
+      host.querySelector("textarea")!.focus();
+      planner.accept(mounted!.cut, { observation: { kind: "native", sample: { scrollTop: 3900, scrollHeight: 4000, clientHeight: 100 } } });
+    });
+    expect(row()).toBeNull();
+    const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
+    await act(async () => { finish(new Response(null)); await handed; });
+    expect(download.mock.calls).toEqual([[`/message-file/i1/i1.epoch/${encodeURIComponent("/recorded/plan.pdf")}?save`, ""]]);
+  } finally { act(() => render(null, host)); host.remove(); }
 });

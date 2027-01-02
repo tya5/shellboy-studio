@@ -507,3 +507,38 @@ it("opens an inspector artifact in the selected Conversation viewer with the ima
     expect(document.activeElement).toBe(opener());
   } finally { drawFixture(null, host); closeHistory?.(); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it("does not add a cancelled crop or close the replacement note", async () => {
+  const { model, binding, target } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  let held!: BlobCallback;
+  const started = new Promise<void>(resolve => {
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => { held = callback; resolve(); });
+  });
+  const press = (label: Parameters<typeof t>[0]) => act(() => button(sheet()!, t(label))!.click());
+  const note = (value: string) => {
+    press("viewer.noteWhole");
+    const field = sheet()!.querySelector("textarea")!;
+    act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  try {
+    await act(async () => render(<ConversationImageViewer model={model} binding={binding}>
+      <Opener images={[{ src: "/diagram.png", alt: "Diagram", path: "diagram.png" }]} />
+    </ConversationImageViewer>, host));
+    await act(async () => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
+    note("Cancelled note");
+    press("viewer.addNote");
+    await started;
+    press("viewer.cancelNote");
+    note("Replacement note");
+    await act(async () => held(new Blob(["png"], { type: "image/png" })));
+    expect(model.pageDrafts.get(target).images).toHaveLength(0);
+    expect(sheet()?.open).toBe(true);
+    expect(sheet()?.querySelector("textarea")?.value).toBe("Replacement note");
+  } finally {
+    act(() => render(null, host)); host.remove();
+    canvas.mockRestore(); decode.mockRestore(); vi.mocked(HTMLCanvasElement.prototype.toBlob).mockRestore();
+  }
+});

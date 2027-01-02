@@ -7,12 +7,12 @@ import { MediaFrame, type Media } from "../system/components/MediaFrame";
 import { RetainedImage, type ImageRead, type NativeImage } from "../system/components/RetainedImage";
 import { MountedConversation } from "./conversation-host";
 import { FilePlayer } from "./FilePlayer";
-import { fileBlock, fileRefusal, saveFile, useFileAttempts, type FileAct } from "./file-actions";
+import { fileBlock, fileRefusal, saveFile, useFileAttempts, type FileAct, type Said } from "./file-actions";
 
 export type FrameModel = Pick<AppModel, "t" | "connection"> & { data: Pick<AppModel["data"], "shownFiles" | "revealPlatform"> };
 
 /** A file the page can reach: its address now (none while the connection is lost) and how it is shown in the file manager. */
-export type FrameFile = { readonly url: ShownFileUrl | undefined; readonly read?: ImageRead | undefined; readonly reveal: FileAct };
+export type FrameFile = { readonly url: ShownFileUrl | undefined; readonly read?: ImageRead | undefined; readonly reveal: FileAct; readonly download?: { said: Said; run(): void } | undefined };
 
 /**
  * The media frame bound to one file, in a conversation and on the artifact page (Studio issue 769). Callers key it by
@@ -48,10 +48,11 @@ export function FileFrame({ model, media, name, path, place, live, file, words, 
   const [pressed, press] = useState<"save" | "reveal">("save");
   // The newest press speaks, whichever of the two it was.
   const run = (key: typeof pressed, act: FileAct, done?: MessageKey) => { press(key); attempts.run(key, act, done); };
-  const { failed: refused, done } = attempts.said(pressed);
+  const save = file?.download ?? { said: attempts.said("save"), run: () => attempts.run("save", saveFile(model, () => address.current)) };
+  const { failed: refused, done } = pressed === "save" ? save.said : attempts.said("reveal");
   const failed = refused ?? broken ?? words;
   return <MediaFrame media={media} name={name} path={path} words={failed && t(failed)} done={done && t(done)}
-    download={file && { label: t("artifact.download"), block: fileBlock(model, attempts.said("save").running), run: () => { if (url) run("save", saveFile(model, () => address.current)); } }}
+    download={file && { label: t("artifact.download"), block: fileBlock(model, save.said.running), run: () => { if (url) { press("save"); save.run(); } } }}
     reveal={file && platform && { label: t(`artifact.reveal.${platform}`), block: fileBlock(model, attempts.said("reveal").running), run: () => run("reveal", file.reveal, "artifact.reveal.revealed") }}>
     {media.kind === "image" && file ? <RetainedImage read={file.read} unavailable={null}
       image={props => picture({ ...props,

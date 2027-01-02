@@ -12,8 +12,10 @@ Styles: style.css in this directory
 - **States:** loading, a lost connection and a file that is gone keep the same frame, the same height and the same buttons. A lost connection blocks the buttons through the status bar's connection status. Without a file to reach (a Core on another computer, no folder to resolve against, Compare) there are no buttons.
 - **Width:** the inline image width in a conversation. Directly in a `.stack` page of cards it is as wide as they are and has their corners.
 
-- **Film and sound:** the browser's own controls (`screens/FilePlayer.tsx`), without its own download: the foot has Download. Nothing plays by itself. One plays at a time on the whole page: `system/playback.ts` owns that, a start anywhere pauses the one before, and the conversation keeps the row that plays mounted. A paused place is kept for the file while its Thread is open. What stands or plays keeps its address over a lost connection and a restarted Core. While an answer is being written the frame stands at its height with the name, and the player comes with the saved answer.
+- **Film and sound:** the browser's own controls (`screens/FilePlayer.tsx`), without its own download: the foot has Download. Nothing plays by itself. One plays at a time on the whole page: `system/playback.ts` owns that, a start anywhere pauses the one before, and the conversation keeps the row that plays mounted. A paused place is kept for the file while its Thread is open; an untouched occurrence never overwrites it. What stands or plays keeps its address over a lost connection and a restarted Core. While an answer is being written the frame stands at its height with the name, and the player comes with the saved answer.
 
 The component only draws. `screens/FileFrame.tsx` binds it to one file, for the conversation and the artifact page: the bridge's address, one question after a picture, a film or a sound failed, and the actions through `screens/file-actions.ts`, which the artifact list and the image viewer share.
 
 Do not add a player of our own, a second place for a file's actions, explanatory text, or a height of its own in a caller.
+
+In Conversation, Download belongs to the open Thread and the file. Scrolling its row out of the mounted window does not stop the handoff; a refusal is shown in the same frame when it returns.
