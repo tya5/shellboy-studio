@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { computed, signal } from "@preact/signals-core";
+import type { OwnerState } from "../../../data/src/protocol";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "preact";
@@ -149,14 +151,21 @@ it.each(["i1", "i2"])("qualifies the artifact handoff after a held HEAD when the
   const capabilities = ["artifact.list.page"];
   const headUrl = "/artifact-file/i1/epoch-1/lead/report/2?save";
   let finish!: (response: Response) => void;
-
+  const current = signal<OwnerState>();
   let handoff!: (url: string) => void;
   const given = new Promise<string>(resolve => { handoff = resolve; });
+  const download = vi.fn((url: string) => handoff(url));
   let asked!: () => void;
   const head = new Promise<void>(resolve => { asked = resolve; });
   const { model, data, t: wire } = await fixtureModel({ route: "conversation", threadId: "lead", lang: "en",
     capabilities, operationEpoch: "epoch-1", pathBrowse: "available", ownerResponds: () => true,
-    pageFiles: { download: handoff, request: (url, init) => {
+    configureData(data) {
+      if (instance === "i1") return;
+      // Keep the originating artifact mounted while the live bridge address changes.
+      const owner = data.owner;
+      Object.defineProperty(data, "owner", { value: computed(() => current.value ?? owner.value) });
+    },
+    pageFiles: { download, request: (url, init) => {
       expect([url, init?.method]).toEqual([headUrl, "HEAD"]);
       const response = new Promise<Response>(resolve => { finish = resolve; });
       asked();
@@ -177,16 +186,19 @@ it.each(["i1", "i2"])("qualifies the artifact handoff after a held HEAD when the
     await shown.promise;
     act(() => named(host, t("artifact.download")).click());
     await head;
-    const readHeader = instance === "i2" ? wire.request("artifact.get", call => (call.args as { artifact_id: string }).artifact_id === "report") : undefined;
+    const owner = { state: "connected", info: { instance_id: instance, operation_epoch: "epoch-2", protocol_version: 97, capabilities } } satisfies OwnerState;
     const refused = domPublication(host, () => [...host.querySelectorAll('[role="alert"]')].some(el => el.textContent === t("fileLink.unavailable")));
     try {
-      act(() => wire.push({ t: "owner", event: "connected", owner: { state: "connected", info: {
-        instance_id: instance, operation_epoch: "epoch-2", protocol_version: 97, capabilities,
-      } } }));
-      if (readHeader) wire.ok((await readHeader).id, { ...facts(latest).cut.header, versions: { items: [] } });
+      act(() => {
+        if (instance === "i1") wire.push({ t: "owner", event: "connected", owner });
+        else current.value = owner;
+      });
       finish(new Response(null));
-      const outcome = await Promise.race([given, refused.promise.then(() => "refused")]);
-      expect(outcome).toBe(instance === "i1" ? "/artifact-file/i1/epoch-2/lead/report/2?save" : "refused");
+      if (instance === "i1") expect(await given).toBe("/artifact-file/i1/epoch-2/lead/report/2?save");
+      else {
+        expect(await Promise.race([refused.promise.then(() => "refused"), given])).toBe("refused");
+        expect(download).not.toHaveBeenCalled();
+      }
     } finally { refused.dispose(); }
   } finally { shown.dispose(); render(null, host); closeHistory?.(); host.remove(); model.dispose(); data.stop(); }
 });

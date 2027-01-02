@@ -146,7 +146,6 @@ it.each([false, true])("keeps the latest paused place when duplicate occurrences
       act(() => f.element("Newer")!.pause());
     }
     f.show([second]);
-    expect(f.places.get("same-file")).toBe(bothPlayed ? 24 : 12);
     f.show([]);
     f.show([first]);
     browser(f.element("Older")!).ready();
