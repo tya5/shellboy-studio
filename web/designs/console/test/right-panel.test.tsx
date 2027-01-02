@@ -1620,7 +1620,7 @@ describe('right panel purpose',()=>{
    if (revealRow) {
     await interact(() => revealRow.click());
    await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id="z"] + * [role="alert"]'));
-    expect(page.querySelector('[data-panel-row-id="z"] + * [role="alert"]')?.textContent).toContain('成果物のファイルが見つからない');
+    expect(page.querySelector('[data-panel-row-id="z"] + * [role="alert"]')?.textContent).toContain(f.model.t.value('fileLink.unavailable'));
     const request = fetchArtifact.mock.calls.find(([path, init]) => path === '/artifact-reveal' && init?.method === 'POST');
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({thread_id:'lead',artifact_id:'z',version:2});
     expect(page.querySelector('[data-panel-detail]')).toBeNull();
@@ -1705,9 +1705,12 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
- it('keeps an earlier text version and its text over a lost connection, and reads nothing again for it', async () => {
-  const contents = vi.fn(async () => new Response('first draft', {status: 200}));
-  vi.stubGlobal('fetch', contents);
+ it('keeps an earlier text version and its text over a lost connection, and asks for neither again', async () => {
+  const asked = {version: 0, text: 0};
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+   if (path === '/artifact-content' && JSON.parse(String(init?.body)).version === 1) asked.text++;
+   return new Response('first draft', {status: 200});
+  }));
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
@@ -1718,9 +1721,11 @@ describe('right panel purpose',()=>{
   const of=(version: number, uri: string)=>({version,title:'Notes',uri,mime:'text/plain',created_at:at});
   const row={artifact_id:'notes',thread_id:'lead',created_at:at,updated_at:at};
   const answer=f.db.answer.bind(f.db);
-  f.db.answer=call=>call.command==='attachment.list' ? {ok:true,result:{items:[]}}
+  const versionOne=(call: Parameters<typeof answer>[0])=>call.command==='artifact.get' && (call.args as {version?: number}).version === 1;
+  f.db.answer=call=>{ if (versionOne(call)) asked.version++; return reply(call); };
+  const reply: typeof answer=call=>call.command==='attachment.list' ? {ok:true,result:{items:[]}}
    : call.command==='artifact.list' ? {ok:true,result:{items:[{...row,latest:of(2,'/fixture/new.txt')}]}}
-   : call.command==='artifact.get' ? {ok:true,result:(call.args as {version?: number}).version === 1 ? {...row,version:of(1,'/fixture/old.txt')}
+   : call.command==='artifact.get' ? {ok:true,result:versionOne(call) ? {...row,version:of(1,'/fixture/old.txt')}
      : {...row,latest:of(2,'/fixture/new.txt'),versions:{items:[{version:2,created_at:at},{version:1,created_at:at}]}}} : answer(call);
   const page=f.host.querySelector('#panel-page-outputs')!;
   const detail=()=>page.querySelector('[data-panel-detail]')?.textContent ?? '';
@@ -1737,6 +1742,7 @@ describe('right panel purpose',()=>{
    expect(detail()).toContain('/fixture/old.txt');
    expect(detail()).toContain('first draft');
    expect(detail()).not.toContain(f.model.t.value('artifact.failed'));
+   expect(asked).toEqual({version: 1, text: 1});
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 

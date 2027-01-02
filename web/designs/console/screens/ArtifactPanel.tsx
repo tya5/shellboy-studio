@@ -12,7 +12,7 @@ import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
 import { mediaByType } from "../system/components/MediaFrame";
 import type { NativeImage } from "../system/components/RetainedImage";
 import { FileFrame, type FrameFile } from "./FileFrame";
-import { fileBlock, noFiles, saveFile, useFileAttempts } from "./file-actions";
+import { fileBlock, fileRefusal, noFiles, saveFile, useFileAttempts } from "./file-actions";
 
 import { useSignal } from "@preact/signals";
 import { artifactPage, artifactReadIn, shownArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionEvent, type ArtifactVersionState } from "./artifact-panel-state";
@@ -47,8 +47,7 @@ function versionFile(model: AppModel, thread: string, artifact: string, version:
     url: connected && info?.instance_id && info.operation_epoch
       ? shownFileUrl("artifact-file", info.instance_id, info.operation_epoch, thread, artifact, String(version)) : undefined,
     reveal: async signal => {
-      const error = await model.data.artifactFiles.revealArtifact(target, signal).catch(() => "reveal_failed" as const);
-      return error && `artifact.reveal.${error}`;
+      return fileRefusal(await model.data.artifactFiles.revealArtifact(target, signal).catch(() => "reveal_failed" as const));
     },
   };
 }
@@ -176,7 +175,7 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
   const owner = ownerScope(model.data);
   const connected = model.connection.value === "connected";
   // The owner's record stays over a lost connection, so what was read from it does too.
-  const instance = model.data.sidebarOwner.value;
+  const instance = model.data.sidebarOwner.value ?? undefined;
   const versionScope = JSON.stringify([instance, page, selection]);
   const read = artifactReadIn(versionState.read, versionScope)?.result;
   const settled = read !== undefined && read !== "refused";
@@ -187,11 +186,11 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
     publishVersion({ type: "request", request });
     void model.data.operations.artifactVersion(model.data.threadContext(thread), artifact, selection, { cancel }).then(out => {
       if (cancel.cancelled || peekOwnerScope(model.data) !== owner) return;
-      publishVersion({ type: "result", request, value: out.ok ? out.value : "refused" });
+      publishVersion({ type: "result", request, owner: instance, value: out.ok ? out.value : "refused" });
     });
     return () => cancel.cancel();
   }, [model, versionScope, owner, connected]);
-  const version = shownArtifactVersion(versionState, versionScope, row);
+  const version = shownArtifactVersion(versionState, instance, versionScope, row);
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
   const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
   const mime = action?.kind === "preview" ? action.mime : undefined;
@@ -215,7 +214,7 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
     }
   };
   const frame = row && version && localFile(version.uri) ? <VersionFrame key={JSON.stringify([thread, artifact, version.version, version.uri])} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} /> : null;
-  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !version, openFailed: artifactReadIn(open, contentScope)?.result === false,
+  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !version && read === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
     disconnected: !connected }} onIntent={intent} />;
 }
 

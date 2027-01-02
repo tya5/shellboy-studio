@@ -21,6 +21,6 @@ it.each(["preview", "open"] as const)("refuses a foreign artifact %s without cal
 it("refuses to reveal a foreign artifact without calling the reveal endpoint", async () => {
   const fetch = vi.fn(async () => new Response(null, { status: 204 }));
   const { files, target, signal } = fixture(fetch);
-  await expect(files.revealArtifact(target, signal)).resolves.toBe("not_local");
+  await expect(files.revealArtifact(target, signal)).resolves.toBe("forbidden");
   expect(fetch).not.toHaveBeenCalled();
 });
