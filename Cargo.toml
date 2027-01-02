@@ -1,6 +1,6 @@
 [package]
 name = "shellboy-studio"
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -42,10 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main after v0.34.0 (IPC 150, #765), not released yet. The IPC version must match exactly:
-# this build refuses Core v0.34.0 (IPC 148), the pair of Studio v0.21.0.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "ead76201f7bb9d056db29876c5039e42fd61b4e0" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "ead76201f7bb9d056db29876c5039e42fd61b4e0" }
+# Published Core v0.35.0 (native IPC 150); the IPC version must match exactly.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "4ffb676683fc61cc932625e81540fcfbc8810419" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "4ffb676683fc61cc932625e81540fcfbc8810419" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

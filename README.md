@@ -27,28 +27,28 @@ Shellboy is [MIT-licensed](LICENSE). Connect a supported model API or a compatib
 
 ## Start
 
-The [Studio 0.21](docs/release-v0.21.0.md) desktop package includes Core 0.34 and Services 0.16. If you already use Shellboy, [back up your Core data and configuration](#upgrading-and-connecting) first.
+The [Studio 0.22](docs/release-v0.22.0.md) desktop package includes Core 0.35 and Services 0.16. If you already use Shellboy, [back up your Core data and configuration](#upgrading-and-connecting) first.
 
 ### Desktop
 
 **1. Download the file for your system.**
 
-- macOS 14 or later, Apple silicon: [ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.21.0/shellboy-studio-desktop-v0.21.0-aarch64-apple-darwin.zip)
-- Windows x64: [ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.21.0/shellboy-studio-desktop-v0.21.0-x86_64-pc-windows-msvc.zip)
-- Linux x64: [AppImage](https://github.com/tya5/shellboy-studio/releases/download/v0.21.0/shellboy-studio-desktop-v0.21.0-x86_64.AppImage)
+- macOS 14 or later, Apple silicon: [ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.22.0/shellboy-studio-desktop-v0.22.0-aarch64-apple-darwin.zip)
+- Windows x64: [ZIP](https://github.com/tya5/shellboy-studio/releases/download/v0.22.0/shellboy-studio-desktop-v0.22.0-x86_64-pc-windows-msvc.zip)
+- Linux x64: [AppImage](https://github.com/tya5/shellboy-studio/releases/download/v0.22.0/shellboy-studio-desktop-v0.22.0-x86_64.AppImage)
 
-**2. Verify it before opening it.** Run the command for your system in the download folder and compare the result with that file's line in the release's [SHA256SUMS](https://github.com/tya5/shellboy-studio/releases/download/v0.21.0/SHA256SUMS).
+**2. Verify it before opening it.** Run the command for your system in the download folder and compare the result with that file's line in the release's [SHA256SUMS](https://github.com/tya5/shellboy-studio/releases/download/v0.22.0/SHA256SUMS).
 
 ```sh
 # macOS
-shasum -a 256 shellboy-studio-desktop-v0.21.0-aarch64-apple-darwin.zip
+shasum -a 256 shellboy-studio-desktop-v0.22.0-aarch64-apple-darwin.zip
 # Linux
-sha256sum shellboy-studio-desktop-v0.21.0-x86_64.AppImage
+sha256sum shellboy-studio-desktop-v0.22.0-x86_64.AppImage
 ```
 
 ```powershell
 # Windows
-Get-FileHash .\shellboy-studio-desktop-v0.21.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Get-FileHash .\shellboy-studio-desktop-v0.22.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
 ```
 
 **3. Open it.**
@@ -65,25 +65,25 @@ The desktop package includes [Shellboy Services tools and recipes](docs/guides/u
 
 ### Terminal (macOS arm64, Windows x64, Linux x64)
 
-1. Install Core 0.34.0. Use the line for your system.
+1. If an older Core is running, quit Studio, [stop Core and confirm it exited](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/user-guide.md#stop-core-and-confirm-it-exited), and back up its data and configuration before replacing it. Install Core 0.35.0 with the line for your system.
 
    macOS or Linux:
 
    ```sh
-   curl -fsSL https://github.com/tya5/shellboy/releases/download/v0.34.0/install.sh | sh
+   curl -fsSL https://github.com/tya5/shellboy/releases/download/v0.35.0/install.sh | sh
    ```
 
    Windows PowerShell:
 
    ```powershell
-   irm https://github.com/tya5/shellboy/releases/download/v0.34.0/install.ps1 | iex
+   irm https://github.com/tya5/shellboy/releases/download/v0.35.0/install.ps1 | iex
    ```
 
    The installer doesn't change PATH. If it tells you to add a directory, do so before you start Core; an `export` line works only in the terminal where you run it. Or start Core by the full path the installer prints.
 
-2. Download the `shellboy-studio-v0.21.0` archive for your system from the [release](https://github.com/tya5/shellboy-studio/releases/tag/v0.21.0), verify it against `SHA256SUMS` as above, and extract it.
+2. Download the `shellboy-studio-v0.22.0` archive for your system from the [release](https://github.com/tya5/shellboy-studio/releases/tag/v0.22.0), verify it against `SHA256SUMS` as above, and extract it.
 
-3. If Core is already running for this data directory, skip this step. Otherwise leave `shellboy serve` running in a separate terminal. This example uses the macOS data directory; see [the others](https://github.com/tya5/shellboy/blob/v0.34.0/docs/guides/configuration.md#locations-and-precedence).
+3. Start the newly installed Core for the same data directory. Leave `shellboy serve` running in a separate terminal; if Core 0.35.0 is already serving that directory, use that instance. This example uses the macOS data directory; see [the others](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#locations-and-precedence).
 
    ```sh
    shellboy serve --data-dir "$HOME/Library/Application Support/shellboy/data"
