@@ -5,6 +5,7 @@ import type { Translate as RefusalTranslate } from "./i18n";
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
 import { computed, signal, untracked, type Signal } from "@preact/signals-core";
 import { peekOwnerScope, recordInfo, scopeInfo, type OwnerScope } from "./owner-connection";
+import { lostConnection } from "../../data/src/errors";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { followTransport, initialLifecycle, readActivity, ReadLifecycle, type Lifecycle, type ReadResult, type Request } from "../../data/src/read-lifecycle";
 import { readFailed } from "./accepted-page";
@@ -202,13 +203,30 @@ export class AppsModel {
       // Another data directory is another Studio process, so no old session is left to end.
       if (event === "owner-moved") this.end();
     });
-    data.ownerConnection.subscribe(connection => { if (connection) void this.confirmLaunches(connection.serial); });
+    data.ownerConnection.subscribe(connection => {
+      if (connection) this.confirmation = this.confirmLaunches(connection.serial);
+    });
   }
 
   /** Another data directory, or the person signed out: no page of the earlier session stays. */
   end(): void {
     this.cancelAllCalls();
     this.tabs.value = [];
+  }
+
+  private confirmation?: Promise<void>;
+
+  private async afterReconnect(serial: number | undefined, cancel: Cancel) {
+    let stopWatching = () => {}, stopCancel = () => {};
+    try {
+      return await new Promise<number | undefined>(resolve => {
+        stopWatching = this.data.ownerConnection.subscribe(connection => {
+          if (!connection || connection.serial === serial) return;
+          void this.confirmation?.then(() => resolve(connection.serial));
+        });
+        stopCancel = cancel.add(() => resolve(undefined));
+      });
+    } finally { stopWatching(); stopCancel(); }
   }
 
   /**
@@ -563,7 +581,20 @@ export class AppsModel {
     if (state.count >= MAX_APP_CALLS) return { ok: false, error: { code: "busy", message: "Too many calls are waiting" } };
     const selectedInstance = op === "file.read" ? this.instance() : undefined;
     state.count++;
-    const out = await this.ops.appsCall(name, tab.session, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance });
+    const request = () => this.ops.appsCall(name, tab.session, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance });
+    let serial = this.data.ownerConnection.peek()?.serial;
+    let out = await request();
+    while (op === "app.info" && !out.ok && !state.cancel.cancelled && (lostConnection(out.error)
+      || out.error.kind === "cancelled" && (this.data.availability.peek() !== "connected" || this.data.ownerConnection.peek()?.serial !== serial))) {
+      serial = await this.afterReconnect(serial, state.cancel);
+      const current = this.tabs.peek().find(open => open.session === tab.session);
+      if (serial === undefined || !current || current.launch === "ended") {
+        state.count--;
+        return launchEnded;
+      }
+      if (current.launch === "unconfirmed" || this.data.ownerConnection.peek()?.serial !== serial) continue;
+      out = await request();
+    }
     state.count--;
     if (out.ok) {
       const reply = out.value as { ok: boolean; error?: { code?: unknown } };

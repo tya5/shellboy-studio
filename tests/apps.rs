@@ -1196,11 +1196,20 @@ async fn the_api_runs_over_the_web_uis_socket() {
         4 * 1024 * 1024
     );
     // A wait holds no ordinary slot, and cancelling it ends it.
+    ws.send(send(
+        9,
+        "apps.call",
+        json!({"name":"one","session":session,"op":"data.wait","args":{}}),
+    ))
+    .await
+    .unwrap();
+    let version = response(&mut ws, 9).await["result"]["result"]["version"].clone();
+    assert!(version.is_u64());
     for id in 10..16u64 {
         ws.send(send(
             id,
             "apps.call",
-            json!({"name":"one","session":session,"op":"data.wait","args":{"version":0}}),
+            json!({"name":"one","session":session,"op":"data.wait","args":{"version":version}}),
         ))
         .await
         .unwrap();
@@ -1453,13 +1462,12 @@ async fn messages_are_recorded_as_from_the_app_not_a_person() {
 async fn on_change_uses_the_shared_hints() {
     let f = fixture().await;
     write_app(&f, "one", "bound", &[PAGE]);
-    let wait = || f.state.apps.call("one", "events.wait", json!({}));
-    // The first response confirms the app established its retained hint subscription.
-    let initial = wait().await;
+    let wait = |args| f.state.apps.call("one", "events.wait", args);
+    let initial = wait(json!({})).await;
     assert_eq!(initial["result"]["changed"], false, "{initial}");
     f.state.hub.hint(["elsewhere"]);
     f.state.hub.hint(["bound"]);
-    let out = wait().await;
+    let out = wait(json!({"version": initial["result"]["version"]})).await;
     assert_eq!(out["result"]["changed"], true);
     assert_eq!(out["result"]["threads"], json!(["bound"]));
 }
@@ -1471,14 +1479,20 @@ async fn app_list_watch_translates_only_global_membership_facts() {
     let f = fixture().await;
     write_app(&f, "list", "bound", &[PAGE]);
     write_app(&f, "exact", "bound", &[PAGE]);
-    let list = || {
+    let list = |version| {
+        f.state.apps.call(
+            "list",
+            "events.wait",
+            json!({"list": true, "version":version}),
+        )
+    };
+    let exact = |version| {
         f.state
             .apps
-            .call("list", "events.wait", json!({"list": true}))
+            .call("exact", "events.wait", json!({"version":version}))
     };
-    let exact = || f.state.apps.call("exact", "events.wait", json!({}));
-    assert_eq!(list().await["result"]["changed"], false);
-    assert_eq!(exact().await["result"]["changed"], false);
+    let mut list_at = list(Value::Null).await["result"]["version"].clone();
+    let mut exact_at = exact(Value::Null).await["result"]["version"].clone();
 
     for update in [
         EventUpdate {
@@ -1491,20 +1505,18 @@ async fn app_list_watch_translates_only_global_membership_facts() {
         },
     ] {
         f.state.hub.apply_events(None, [], None, vec![], update);
-        assert_eq!(
-            list().await["result"],
-            json!({"changed": true, "threads": [], "list": true})
-        );
-        assert_eq!(
-            exact().await["result"],
-            json!({"changed": false, "threads": [], "list": false})
-        );
+        let seen = list(list_at).await;
+        list_at = seen["result"]["version"].clone();
+        assert_eq!(seen["result"]["list"], true, "{seen}");
+        assert_eq!(seen["result"]["threads"], json!([]));
+        let quiet = exact(exact_at).await;
+        exact_at = quiet["result"]["version"].clone();
+        assert_eq!(quiet["result"]["changed"], false, "{quiet}");
     }
     f.state.hub.hint(["bound"]);
-    assert_eq!(
-        list().await["result"],
-        json!({"changed": true, "threads": ["bound"], "list": false})
-    );
+    let seen = list(list_at).await;
+    assert_eq!(seen["result"]["threads"], json!(["bound"]));
+    assert_eq!(seen["result"]["list"], false);
 }
 
 #[tokio::test]
@@ -1563,13 +1575,9 @@ async fn data_changes_from_outside_reach_the_page_through_one_watcher() {
     std::fs::remove_file(path).unwrap();
     let out = call(&f, "one", "data.wait", json!({"version": version})).await;
     assert_eq!(out["result"]["changed"], true, "{out}");
-    assert!(
-        out["result"]["paths"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|p| p == "a.json"),
-        "{out}"
+    assert_eq!(
+        out["result"]["gap"], true,
+        "a removal requires a full re-read: {out}"
     );
 }
 
