@@ -176,12 +176,20 @@ fn raster_suffix(path: &Path) -> Option<&'static RasterFormat> {
     })
 }
 
-/// What the browser asked for: `?save` is the file as a download, anything else the image to draw.
-/// A `HEAD` of either tells why it would fail, without the file.
+/// What the browser asked for.
+enum Want {
+    /// The image to draw.
+    Show,
+    /// `?save`: the file as a download.
+    Save,
+    /// A `HEAD` of `?save`: whether the file can be taken now. It takes no download's place.
+    Check,
+}
+
 struct Ask {
     headers: HeaderMap,
     peer: Option<SocketAddr>,
-    save: bool,
+    want: Want,
     admission: RequestKind,
 }
 
@@ -192,17 +200,20 @@ impl Ask {
         headers: HeaderMap,
         query: Option<&str>,
     ) -> Self {
-        let save = query == Some("save");
+        let want = match (query, method) {
+            (Some("save"), &Method::HEAD) => Want::Check,
+            (Some("save"), _) => Want::Save,
+            _ => Want::Show,
+        };
         Self {
             headers,
             peer: peer.map(|Extension(ConnectInfo(peer))| peer),
-            save,
             // The browser navigates to a download, as it does to a Thread export.
-            admission: if save && method == Method::GET {
-                RequestKind::Navigation
-            } else {
-                RequestKind::Read
+            admission: match want {
+                Want::Save => RequestKind::Navigation,
+                Want::Show | Want::Check => RequestKind::Read,
             },
+            want,
         }
     }
 }
@@ -249,18 +260,41 @@ async fn serve<O: Owner>(
                 StatusCode::CONFLICT
             }
         })?;
-        if ask.save {
-            return save(state, q, &found.path).await;
+        match ask.want {
+            Want::Check if state.downloads.available_permits() == 0 => {
+                Err(StatusCode::SERVICE_UNAVAILABLE)
+            }
+            Want::Check => take(state, q, &found.path)
+                .await
+                .map(|_| StatusCode::OK.into_response()),
+            Want::Save => save(state, q, &found.path).await,
+            Want::Show => read(&found, || selected(state, q), read_image)
+                .await
+                .map(|(mime, bytes)| ([(header::CONTENT_TYPE, mime)], bytes).into_response()),
         }
-        read(&found, || selected(state, q), read_image)
-            .await
-            .map(|(mime, bytes)| ([(header::CONTENT_TYPE, mime)], bytes).into_response())
     };
     match timeout_at(until, read).await {
         Ok(Ok(response)) => (safe_headers, response).into_response(),
         Ok(Err(status)) => (status, safe_headers).into_response(),
         Err(_) => (StatusCode::GATEWAY_TIMEOUT, safe_headers).into_response(),
     }
+}
+
+/// The file a download gives, and its name.
+async fn take<'a, O: Owner>(
+    state: &AppState<O>,
+    q: &Selection,
+    path: &'a Path,
+) -> Result<(OpenFile, &'a str), StatusCode> {
+    let file = open_regular(path, None).await.map_err(file_error)?;
+    if !selected(state, q) {
+        return Err(StatusCode::CONFLICT);
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    Ok((file, name))
 }
 
 async fn save<O: Owner>(
@@ -273,14 +307,7 @@ async fn save<O: Owner>(
         .clone()
         .try_acquire_owned()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let file = open_regular(path, None).await.map_err(file_error)?;
-    if !selected(state, q) {
-        return Err(StatusCode::CONFLICT);
-    }
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    let (file, name) = take(state, q, path).await?;
     Ok(attachment(file, name, place, state.cancel.clone()))
 }
 
@@ -695,6 +722,9 @@ mod tests {
             open.push(body);
         }
         assert_eq!(save().await.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let check = ask("HEAD", &image_url(&file), None);
+        let checked = router.clone().oneshot(check).await.unwrap();
+        assert_eq!(checked.status(), StatusCode::SERVICE_UNAVAILABLE);
         open.pop();
         assert_eq!(save().await.status(), StatusCode::OK);
     }

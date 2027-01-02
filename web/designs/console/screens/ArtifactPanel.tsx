@@ -15,7 +15,7 @@ import { FileFrame, type FrameFile } from "./FileFrame";
 import { fileBlock, fileRefusal, noFiles, saveFile, useFileAttempts } from "./file-actions";
 
 import { useSignal } from "@preact/signals";
-import { artifactPage, artifactReadIn, shownArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionEvent, type ArtifactVersionState } from "./artifact-panel-state";
+import { artifactPage, artifactReadIn, selectedArtifactVersion, shownArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionEvent, type ArtifactVersionState } from "./artifact-panel-state";
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
@@ -169,28 +169,26 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
   const [kept, setVersionState] = useState<ArtifactVersionState>({ page });
   const versionState: ArtifactVersionState = kept.page === page ? kept : { page };
   const publishVersion = (event: ArtifactVersionEvent) => setVersionState(state => transitionArtifactVersion(state, page, event));
-  const { selection } = versionState;
+  const selection = selectedArtifactVersion(versionState);
   const thread = row?.thread_id;
   const artifact = row?.artifact_id;
   const owner = ownerScope(model.data);
   const connected = model.connection.value === "connected";
   // The owner's record stays over a lost connection, so what was read from it does too.
   const instance = model.data.sidebarOwner.value ?? undefined;
-  const versionScope = JSON.stringify([instance, page, selection]);
-  const read = artifactReadIn(versionState.read, versionScope)?.result;
-  const settled = read !== undefined && read !== "refused";
+  const settled = !versionState.asked && versionState.accepted?.owner === instance;
   useEffect(() => {
     if (!connected || settled || thread === undefined || artifact === undefined || selection === undefined) return;
     const cancel = new Cancel();
-    const request = { scope: versionScope };
+    const request = { scope: page };
     publishVersion({ type: "request", request });
     void model.data.operations.artifactVersion(model.data.threadContext(thread), artifact, selection, { cancel }).then(out => {
       if (cancel.cancelled || peekOwnerScope(model.data) !== owner) return;
-      publishVersion({ type: "result", request, owner: instance, value: out.ok ? out.value : "refused" });
+      publishVersion({ type: "result", request, owner: instance, value: out.ok ? out.value.version : "refused" });
     });
     return () => cancel.cancel();
-  }, [model, versionScope, owner, connected]);
-  const version = shownArtifactVersion(versionState, instance, versionScope, row);
+  }, [model, page, selection, owner, instance, connected]);
+  const version = shownArtifactVersion(versionState, instance, row?.latest);
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
   const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
   const mime = action?.kind === "preview" ? action.mime : undefined;
@@ -214,7 +212,7 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
     }
   };
   const frame = row && version && localFile(version.uri) ? <VersionFrame key={JSON.stringify([thread, artifact, version.version, version.uri])} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} /> : null;
-  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !version && read === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
+  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !!versionState.asked?.refused, openFailed: artifactReadIn(open, contentScope)?.result === false,
     disconnected: !connected }} onIntent={intent} />;
 }
 

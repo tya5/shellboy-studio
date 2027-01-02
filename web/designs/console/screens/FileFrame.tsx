@@ -25,7 +25,8 @@ export function FileFrame({ model, media, name, path, file, words, picture }: {
   const attempts = useFileAttempts(model);
   const [broken, setBroken] = useState<MessageKey>();
   const asking = useRef<AbortController>();
-  useLayoutEffect(() => () => asking.current?.abort(), []);
+  // What an older address says is not said of this one.
+  useLayoutEffect(() => () => asking.current?.abort(), [file?.read?.url, file?.read?.generation]);
   const url = file?.url;
   const ask = () => {
     if (!url) return;
@@ -37,11 +38,14 @@ export function FileFrame({ model, media, name, path, file, words, picture }: {
     }, () => {});
   };
   const platform = model.data.revealPlatform.value;
-  const [save, reveal] = [attempts.said("save"), attempts.said("reveal")];
-  const failed = save.failed ?? reveal.failed ?? broken ?? words;
-  return <MediaFrame media={media} name={name} path={path} words={failed && t(failed)} done={reveal.done && t(reveal.done)}
-    download={file && { label: t("artifact.download"), block: fileBlock(model, save.running), run: () => { if (url) attempts.run("save", saveFile(model, url)); } }}
-    reveal={file && platform && { label: t(`artifact.reveal.${platform}`), block: fileBlock(model, reveal.running), run: () => attempts.run("reveal", file.reveal, "artifact.reveal.revealed") }}>
+  const [pressed, press] = useState<"save" | "reveal">("save");
+  // The newest press speaks, whichever of the two it was.
+  const run = (key: typeof pressed, act: FileAct, done?: MessageKey) => { press(key); attempts.run(key, act, done); };
+  const { failed: refused, done } = attempts.said(pressed);
+  const failed = refused ?? broken ?? words;
+  return <MediaFrame media={media} name={name} path={path} words={failed && t(failed)} done={done && t(done)}
+    download={file && { label: t("artifact.download"), block: fileBlock(model, attempts.said("save").running), run: () => { if (url) run("save", saveFile(model, url)); } }}
+    reveal={file && platform && { label: t(`artifact.reveal.${platform}`), block: fileBlock(model, attempts.said("reveal").running), run: () => run("reveal", file.reveal, "artifact.reveal.revealed") }}>
     {media.kind === "image" && file ? <RetainedImage read={file.read} unavailable={null}
       image={props => picture({ ...props,
         onLoad: () => { asking.current?.abort(); setBroken(undefined); props.onLoad?.(); },

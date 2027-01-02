@@ -84,6 +84,25 @@ it.each([
   }
 });
 
+it("says nothing of a picture that another address was asked about", async () => {
+  const { model, owner, selected, generation, request } = imageInputs("available");
+  const host = document.body.appendChild(document.createElement("div"));
+  let answer!: (response: Response) => void;
+  request.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+  const picture = () => host.querySelector("img")!;
+  try {
+    await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform: vi.fn(), save() {} }}>
+      <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
+        <Markdown text="![Plot](plot.png)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+      </ConversationFileLinks></ConversationFileFeedback>, host));
+    act(() => { picture().dispatchEvent(new Event("error")); });
+    await act(async () => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
+    await act(async () => { answer(new Response(null, { status: 404 })); });
+    expect(picture().src).toContain("i1.next");
+    expect(host.querySelector('.media-frame [role="alert"]')).toBeNull();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("saves a file from its frame, says a refusal there, and waits while the connection is lost", async () => {
   const { model, request, download } = imageInputs("available", "finder");
   const perform = vi.fn<FileLinkPort["perform"]>(async () => ({ kind: "refused", reason: "reveal_failed" }));
@@ -99,6 +118,9 @@ it("saves a file from its frame, says a refusal there, and waits while the conne
       <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
         <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
       </ConversationFileLinks></ConversationFileFeedback>, host));
+    await when(() => said("fileLink.missing_file"), () => press("Download").click());
+    // The newest press speaks, whichever of the two it was.
+    await when(() => said("fileLink.reveal_failed"), () => press("Show in Finder").click());
     await when(() => said("fileLink.missing_file"), () => press("Download").click());
     expect(download).not.toHaveBeenCalled();
     request.mockResolvedValue(new Response(null));
