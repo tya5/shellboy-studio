@@ -35,25 +35,23 @@ enum Action {
     Open,
 }
 
-fn mime_type(mime: &str) -> &str {
+pub(crate) fn mime_type(mime: &str) -> &str {
     mime.split(';').next().unwrap_or_default().trim()
 }
 
-fn preview_type(mime: &str) -> bool {
+/// Text the artifact page shows itself. HTML is shown as a page in the Apps frame.
+fn text_type(mime: &str) -> bool {
     let mime = mime_type(mime);
-    mime.get(..6)
-        .is_some_and(|p| p.eq_ignore_ascii_case("image/"))
-        && mime.len() > 6
-        || mime
+    mime.len() > 5
+        && mime
             .get(..5)
             .is_some_and(|p| p.eq_ignore_ascii_case("text/"))
-            && mime.len() > 5
-            && !mime.eq_ignore_ascii_case("text/html")
+        && !mime.eq_ignore_ascii_case("text/html")
 }
 
-/// What the desktop hands to the system's own application. HTML is shown as a page in the Apps frame.
+/// What the desktop hands to the system's own application: the page offers it for a PDF.
 fn open_type(mime: &str) -> bool {
-    preview_type(mime) || mime_type(mime).eq_ignore_ascii_case("application/pdf")
+    mime_type(mime).eq_ignore_ascii_case("application/pdf")
 }
 
 pub(crate) fn local_path(uri: &str) -> Option<PathBuf> {
@@ -169,7 +167,7 @@ pub(crate) async fn content<O: Owner>(
         return StatusCode::NO_CONTENT.into_response();
     }
     match target.action {
-        Action::Preview if preview_type(&mime) => preview(&version.version.uri).await,
+        Action::Preview if text_type(&mime) => preview(&version.version.uri).await,
         Action::Open if open_type(&mime) => match local_path(&version.version.uri) {
             Some(path) => open_file(&path).await,
             None => StatusCode::NO_CONTENT.into_response(),
@@ -267,12 +265,17 @@ fn reveal_route_with<O: Owner, R: RevealRunner>(
 
 async fn reveal<O: Owner, R: RevealRunner>(
     State(state): State<AppState<O>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    // A Team front reaches the bridge without a browser's address: never this computer.
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Extension(runner): Extension<R>,
     Json(target): Json<RevealTarget>,
 ) -> Response {
-    let Some(platform) = crate::locations::reveal_platform(&state, Some(peer), &headers) else {
+    let Some(platform) = crate::locations::reveal_platform(
+        &state,
+        peer.map(|Extension(ConnectInfo(peer))| peer),
+        &headers,
+    ) else {
         return reveal_error(StatusCode::FORBIDDEN, "not_local");
     };
     if target.version < 1 || target.thread_id.is_empty() || target.artifact_id.is_empty() {
@@ -469,7 +472,7 @@ impl OpenFile {
 
     pub(crate) fn stream(self) -> tokio_util::io::ReaderStream<tokio::io::Take<tokio::fs::File>> {
         // Appends after open cannot extend an in-flight response.
-        tokio_util::io::ReaderStream::new(self.file.take(self.len))
+        tokio_util::io::ReaderStream::with_capacity(self.file.take(self.len), 64 * 1024)
     }
 
     pub(crate) async fn read_buffered(self) -> Result<Vec<u8>, ReadFileError> {
@@ -668,34 +671,58 @@ mod reveal_tests {
                 Auth::disabled(),
                 ServerConfig {
                     listen: "127.0.0.1:8751".parse().unwrap(),
-                    extra_hosts: Vec::new(),
+                    extra_hosts: vec!["tail.test".into()],
                     debug: false,
                     data_dir: root.path().into(),
                     config_dir: root.path().into(),
                 },
             ));
-        for (host, origin, site, allowed) in [
-            ("127.0.0.1:8751", "https://cross.test", "cross-site", false),
-            ("tail.test", "https://tail.test", "same-origin", false),
+        const HERE: &str = "127.0.0.1:50000";
+        const OWN: (&str, &str) = ("127.0.0.1:8751", "http://127.0.0.1:8751");
+        // Another name of the bridge is allowed, and still only the browser at this computer is served.
+        for (case, peer, (host, origin), proxy, allowed) in [
             (
-                "127.0.0.1:8751",
-                "http://127.0.0.1:8751",
-                "same-origin",
-                true,
+                "foreign origin",
+                Some(HERE),
+                (OWN.0, "https://cross.test"),
+                false,
+                false,
             ),
+            (
+                "foreign host",
+                Some(HERE),
+                ("cross.test", "https://cross.test"),
+                false,
+                false,
+            ),
+            (
+                "another device by the allowed name",
+                Some(HERE),
+                ("tail.test", "https://tail.test"),
+                false,
+                false,
+            ),
+            ("a proxy", Some(HERE), OWN, true, false),
+            ("another device", Some("192.0.2.7:50000"), OWN, false, false),
+            ("a Team front", None, OWN, false, false),
+            ("this computer", Some(HERE), OWN, false, true),
         ] {
             let mut req = Request::post("/artifact-reveal")
                 .header(header::HOST, host)
-                .header("sec-fetch-site", site)
                 .header(header::ORIGIN, origin)
-                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::CONTENT_TYPE, "application/json");
+            if proxy {
+                req = req.header("x-forwarded-for", "192.0.2.7");
+            }
+            let mut req = req
                 .body(Body::from(
                     r#"{"thread_id":"lead","artifact_id":"report","version":2}"#,
                 ))
                 .unwrap();
-            req.extensions_mut().insert(ConnectInfo(
-                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
-            ));
+            if let Some(peer) = peer {
+                req.extensions_mut()
+                    .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+            }
             let reveal = app.clone().oneshot(req).await.unwrap();
             assert_eq!(
                 reveal.status(),
@@ -703,7 +730,8 @@ mod reveal_tests {
                     StatusCode::NO_CONTENT
                 } else {
                     StatusCode::FORBIDDEN
-                }
+                },
+                "{case}"
             );
             assert_eq!(runner.0.load(Ordering::Relaxed), usize::from(allowed));
             assert_eq!(owner.reads.load(Ordering::Relaxed), usize::from(allowed));

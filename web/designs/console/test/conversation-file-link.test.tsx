@@ -4,6 +4,7 @@ import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { ShownFiles } from "../../../data/src";
 import type { OwnerState, ThreadDetails } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
 import { render } from "../../../test/mounted-render";
@@ -31,7 +32,7 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
     connection: signal("connected" as const),
-    data: screenData({ sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) }),
+    data: screenData({ shownFiles: new ShownFiles(), revealPlatform: signal(undefined), sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) }),
   };
   const port = { perform, save };
   const scope = { threadId: "lead", longReader: signal(undefined), capture: (current: () => boolean) => current };

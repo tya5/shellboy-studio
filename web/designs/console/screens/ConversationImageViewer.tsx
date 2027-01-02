@@ -1,10 +1,12 @@
 import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
+import { isShownFile } from "../../../data/src";
+import { fileBlock, saveFile, useFileAttempts } from "./file-actions";
 import { draftControls } from "../../../ui-core/src/page-drafts";
 import { ImageViewer, ImageViewerHost, type AreaNote, type ViewerImage } from "../system/components/ImageViewer";
 
-type ViewerModel = Pick<AppModel, "t" | "connection" | "pageDrafts"> & { data: Pick<AppModel["data"], "canAttach"> };
+type ViewerModel = Pick<AppModel, "t" | "connection" | "pageDrafts"> & { data: Pick<AppModel["data"], "canAttach" | "shownFiles"> };
 
 type ViewerBinding = Pick<NonNullable<AppModel["binding"]["value"]>, "threadId" | "capture">;
 
@@ -22,6 +24,12 @@ export function ConversationImageViewer({ model, binding, children }: { model: V
     setView({ images, index, binding, token: opened, opener: from });
   }, [binding]);
   const t = model.t.value;
+  const attempts = useFileAttempts(view?.token);
+  const download = ({ src }: ViewerImage) => {
+    if (!isShownFile(src)) return undefined;
+    const { running, failed } = attempts.said(src);
+    return { label: t("artifact.download"), block: fileBlock(model, running), words: failed && t(failed), run: () => attempts.run(src, saveFile(model, src)) };
+  };
   const origin = view?.binding;
   const target = origin && { thread: origin.threadId };
   const available = model.data.canAttach.value && model.connection.value === "connected";
@@ -34,7 +42,7 @@ export function ConversationImageViewer({ model, binding, children }: { model: V
     } : undefined;
   return <ImageViewerHost.Provider value={open}>
     {children}
-    {view && view.binding === binding && view.token === token.current ? <ImageViewer t={t} images={view.images} index={view.index} beginAddNote={beginAddNote}
+    {view && view.binding === binding && view.token === token.current ? <ImageViewer t={t} images={view.images} index={view.index} beginAddNote={beginAddNote} download={download}
       onIndex={index => setView(current => current && { ...current, index })} onClose={close}
       getReturnFocusTarget={() => view.opener.isConnected ? view.opener : null}
       labels={{

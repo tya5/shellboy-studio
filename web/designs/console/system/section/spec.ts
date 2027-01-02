@@ -11,7 +11,7 @@ import type { ConfigPreviewValue } from "../../../../ui-core/src/settings-share"
 import type { ConnectionModel } from "../components/ModelPicker/ConnectionModelList";
 import type { ReadonlySignal } from "@preact/signals";
 import type { AppModel, CompactionEvent, Weights } from "../../../../ui-core/src";
-import type { ArtifactRevealError, OpError } from "../../../../data/src";
+import type { OpError } from "../../../../data/src";
 import type { Speaker } from "../../../../ui-core/src/conversation";
 import type { SenderTitle } from "../../../../ui-core/src/sender-titles";
 import type { Ref } from "preact";
@@ -85,7 +85,8 @@ export type ListRowSpec = {
   readonly selected?: boolean;
   readonly waiting?: boolean;
   readonly endCount?: { readonly count: CountFact; readonly label: string };
-  readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
+  /** What the row's file action said: `done` passes, `failed` stays until the next press. */
+  readonly fileAction?: { readonly done?: MessageKey | undefined; readonly failed?: MessageKey | undefined };
   readonly feedback?: Feedback<string>;
 } & (
   | { readonly control?: SwitchSpec | IconActionSpec; readonly action?: never }

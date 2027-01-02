@@ -1,11 +1,12 @@
 import { createContext, type ComponentChildren } from "preact";
 import type { Translate } from "../../../../../ui-core/src/i18n";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button, IconButton } from "../Button";
 import { MultilineField } from "../Field";
 import { WorkSheet } from "../WorkSheet";
-import { running, UNAVAILABLE } from "../../connection-status";
+import { ConnectionStatus, control as controlOf, running, UNAVAILABLE } from "../../connection-status";
+import type { FrameAction } from "../MediaFrame";
 
 /** One image the viewer can show. `path` names a local file; only such images take area notes. */
 export type ViewerImage = { src: string; alt: string; path?: string };
@@ -55,8 +56,8 @@ export async function cropImage(image: HTMLImageElement, box: ImageBox, name: st
 export const ImageViewerHost = createContext<((images: readonly ViewerImage[], index: number, opener: HTMLElement) => void) | undefined>(undefined);
 
 /** Makes a displayed image open the viewer; the image inside stays the visible surface. */
-export function ImageViewerOpener({ label, fill, onOpen, children }: { label: string; fill?: boolean; onOpen: (opener: HTMLElement) => void; children: ComponentChildren }) {
-  return <button type="button" class="image-viewer-open" data-fill={fill || undefined} aria-label={label} onClick={event => onOpen(event.currentTarget)}>{children}</button>;
+export function ImageViewerOpener({ label, onOpen, children }: { label: string; onOpen: (opener: HTMLElement) => void; children: ComponentChildren }) {
+  return <button type="button" class="image-viewer-open" aria-label={label} onClick={event => onOpen(event.currentTarget)}>{children}</button>;
 }
 
 export type ImageViewerLabels = {
@@ -67,9 +68,11 @@ export type ImageViewerLabels = {
 
 type Drag = { pointer: number; anchor: Point };
 
-export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocusTarget, labels, beginAddNote, crop = cropImage }: {
+export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocusTarget, labels, download, beginAddNote, crop = cropImage }: {
   images: readonly ViewerImage[]; index: number | undefined; onIndex: (index: number) => void; onClose: () => void;
   t: Translate; getReturnFocusTarget: () => HTMLElement | null; labels: ImageViewerLabels;
+  /** Saves the shown image, where the bridge can give its file (Studio issue 769); `words` are its failure. */
+  download?: (image: ViewerImage) => (FrameAction & { words?: string | undefined }) | undefined;
   /** Returns false when the note could not be added; the viewer then keeps it. */
   beginAddNote?: () => ((note: AreaNote) => boolean) | undefined;
   crop?: typeof cropImage;
@@ -90,6 +93,8 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const next = useRef<HTMLButtonElement>(null);
   const markButton = useRef<HTMLButtonElement>(null);
   const drag = useRef<Drag>();
+  const save = image && download?.(image);
+  const connection = useContext(ConnectionStatus);
   const markable = !!image?.path && !!beginAddNote;
   const noteReason = image && !image.path ? labels.noLocalFile : undefined;
   const showNote = !!box && !drawing && hasArea(box);
@@ -184,6 +189,10 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
           <Button variant="plain" aria-label={labels.fit(Math.round(zoom * 100))} state={marking ? UNAVAILABLE : undefined} onClick={() => setZoom(1)}><span class="image-viewer-zoom">{Math.round(zoom * 100)}%</span></Button>
           <IconButton glyph="viewer.zoomIn" label={labels.zoomIn} state={zoom >= ZOOM_MAX || marking ? UNAVAILABLE : undefined} onClick={() => setZoom(Math.min(ZOOM_MAX, zoom + ZOOM_STEP))} />
         </div>
+        {save ? <div class="image-viewer-group">
+          <IconButton glyph="artifact.download" label={save.label} {...controlOf(save.block, connection)} onClick={save.run} />
+          {save.words ? <span role="alert" class="image-viewer-words">{save.words}</span> : null}
+        </div> : null}
         <div class="image-viewer-group">
           <Button variant="plain" buttonRef={markButton} aria-pressed={marking} tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => {
             setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);

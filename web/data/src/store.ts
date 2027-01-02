@@ -9,6 +9,7 @@ import { ReadLifecycle, followTransport, indexAction, initialLifecycle, readActi
 import { PageRun } from "./page-run";
 import { ThreadPanelReads } from "./thread-panel-reads";
 import { ArtifactFiles } from "./artifacts";
+import { ShownFiles } from "./shown-files";
 import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, initThreadWork, markThreadWork, projectCoreWork, retireLabels, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type WorkReceipt, type WorkScope } from "./store-work";
@@ -376,6 +377,7 @@ export class ShellboyData {
   readonly binding: OwnerBinding;
   readonly operations: Operations;
   readonly artifactFiles: ArtifactFiles;
+  readonly shownFiles: ShownFiles;
   readonly threadExporter: ThreadExporter;
 
   private readonly session = signal(initSession());
@@ -765,6 +767,7 @@ export class ShellboyData {
     this.ownerContext = options.ownerContext;
     this.binding = new OwnerBinding(this.ownerContext);
     this.artifactFiles = new ArtifactFiles(this.binding, options.pageFiles?.request);
+    this.shownFiles = new ShownFiles(options.pageFiles);
     this.threadExporter = new ThreadExporter(this.binding, options.pageFiles);
     const endpoint = options.rescueSession === undefined ? this.ownerContext.endpoint
       : this.ownerContext.endpoint.replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(options.rescueSession)}`);

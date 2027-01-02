@@ -2,6 +2,7 @@
 // Loaded on demand; until then the text is shown as it is.
 import MarkdownIt, { type Token } from "markdown-it";
 
+import { mediaByName } from "../MediaFrame/kind";
 import { fileDestination } from "./file-destination";
 import { keysOffer } from "./keys-offer";
 import type { KeysOffer } from "../../../../../ui-core/src/kept-keys";
@@ -23,6 +24,13 @@ function hasImageDestination(token: Token): boolean {
   const src = token.attrGet("src");
   const kind = destinationKind(src);
   return kind === "file" || (kind === "web" && typeof src === "string" && /^https:\/\//i.test(src));
+}
+
+/** An image to draw: one of the web, or a file whose name says so. Any other file has a frame of its own. */
+function drawsImage(token: Token): boolean {
+  const src = token.attrGet("src");
+  const path = typeof src === "string" && destinationKind(src) === "file" ? fileDestination(src) : undefined;
+  return hasImageDestination(token) && (path === undefined || mediaByName(path).kind === "image");
 }
 
 const ALT_ONLY = Object.freeze({});
@@ -164,11 +172,11 @@ function configured(): Md {
       block.children = result;
     }
   });
-  // Consecutive image-only lines become one thumbnail grid; a lone image keeps its inline form.
+  // Consecutive image-only lines become one thumbnail grid; a lone image keeps its inline form, and any other file its own frame (Studio issue 769).
   md.core.ruler.push("image_grid", state => {
     const imageOnly = (inline: Token | undefined) => !!inline?.children?.length
       && inline.children.some(token => token.type === "image")
-      && inline.children.every(token => token.type === "image" ? hasImageDestination(token)
+      && inline.children.every(token => token.type === "image" ? drawsImage(token)
         : token.type === "softbreak" || (token.type === "text" && !token.content.trim()));
     const tokens = state.tokens;
     const result: Token[] = [];

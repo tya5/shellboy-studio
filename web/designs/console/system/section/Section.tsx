@@ -132,12 +132,9 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
           : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} /> },
       status: row.valuePlacement === "secondary" ? { label: value } : undefined,
     } : undefined,
-    feedback: row.artifactReveal && <>
-      <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>
-        {row.artifactReveal.status === "revealed" ? t("artifact.reveal.revealed") : null}
-      </span>
-      {row.artifactReveal.status && row.artifactReveal.status !== "revealed" && row.artifactReveal.status !== "busy_request" &&
-        <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${row.artifactReveal.status}`)}</span>}
+    feedback: row.fileAction && <>
+      <span role="status" data-file-action-status="" class={row.fileAction.done ? "file-action-words" : undefined}>{row.fileAction.done && t(row.fileAction.done)}</span>
+      {row.fileAction.failed && <span role="alert" class="file-action-words">{t(row.fileAction.failed)}</span>}
     </>,
     // The action's name is its visible label, then the row's title (WCAG 2.5.3: the label comes first).
     afterActions: action ? <span data-row-text-action="">{action.copy ? <CopyButton treatment="text" text={action.copy.text} label={action.label} name={`${action.label} ${row.title}`} state={action.state}

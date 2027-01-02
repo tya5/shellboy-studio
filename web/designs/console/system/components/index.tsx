@@ -23,6 +23,8 @@ export { CountBadge, CountValue, StableValue, type CountFact } from "./StableVal
 
 export { WorkGroupHeading } from "./WorkGroupHeading";
 
+export { MediaFrame } from "./MediaFrame";
+
 export { RetainedImage, type ImageRead } from "./RetainedImage";
 
 export { DocumentTabs, type DocumentTab } from "./DocumentTabs";

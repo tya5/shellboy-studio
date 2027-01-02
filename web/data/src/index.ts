@@ -18,6 +18,7 @@ export * from "./human-inbox";
 export { CopyMirror, SessionCopy, type CopyStorage } from "./session-copy";
 
 export * from "./artifacts";
+export * from "./shown-files";
 export * from "./activity";
 
 export { DEFAULT_RETAINED_BYTES } from "./retained-budget";

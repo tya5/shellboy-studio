@@ -1,0 +1,17 @@
+# MediaFrame
+
+- **Use for:** A file wherever Studio shows one: a local file a message shows with `![name](path)`, and the file of an artifact version on its page.
+- **Do not use for:** A web image (Message keeps its inline box: there is no file of ours to save), a thumbnail in a run of images (Message's grid), a choice's picture ([#743](https://github.com/tya5/shellboy-studio/issues/743) has its own failure form), a saved attachment in the Composer's strip, or a file link in text (Message's file action).
+- **Why:** One look and one place for the file's name, its actions and its failure. Before, a video in an answer was an empty box, and an artifact could be seen but not saved on another device.
+- **Source:** [Studio #769](https://github.com/tya5/shellboy-studio/issues/769), form A and the pictures of round 3; [Obsidian embeds](https://obsidian.md/help/embeds) for one syntax whose file type decides.
+
+Styles: style.css in this directory
+
+- **Kind:** `mediaByName` (a message's path) and `mediaByType` (an artifact's MIME type) in `kind.ts` are the only readers of a file's type. The kind is known before anything loads, so the first frame has its final height: an image has the 16:9 body of [#582](https://github.com/tya5/shellboy-studio/issues/582), any other file has no body.
+- **Foot:** one line in every state. Left the name: its head gives way with an ellipsis, its last letters and the extension stay whole, and the full path is its tooltip. Right the actions, icons with tooltips: Download, and the file manager on this computer. A failure is said between them, as an alert; its words stay whole and the name gives way.
+- **States:** loading, a lost connection and a file that is gone keep the same frame, the same height and the same buttons. A lost connection blocks the buttons through the status bar's connection status. Without a file to reach (a Core on another computer, no folder to resolve against, Compare) there are no buttons.
+- **Width:** the inline image width in a conversation. Directly in a `.stack` page of cards it is as wide as they are and has their corners.
+
+The component only draws. `screens/FileFrame.tsx` binds it to one file, for the conversation and the artifact page: the bridge's address, one question after a picture failed, and the actions through `screens/file-actions.ts`, which the artifact list and the image viewer share.
+
+Do not add a second place for a file's actions, explanatory text, or a height of its own in a caller.

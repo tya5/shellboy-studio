@@ -6,7 +6,8 @@ import { createContext, h, type ComponentChild, type ComponentChildren } from "p
 import { memo } from "preact/compat";
 import { useContext, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
-import { RetainedImage, type ImageRead } from "../RetainedImage";
+import { MediaFrame, mediaByName, type Media } from "../MediaFrame";
+import { RetainedImage, type ImageRead, type NativeImage } from "../RetainedImage";
 import { ImageViewerHost, type ViewerImage } from "../ImageViewer";
 import { CopyButton } from "../CopyButton";
 import { isImeKeydown } from "../../../../../ui-core/src";
@@ -49,6 +50,8 @@ export const MessageAppSample = createContext<AppLinkRenderer | undefined>(undef
 export const MessageFileLinks = createContext<{
   render: AppLinkRenderer;
   image: (destination: string) => { key: string; href?: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
+  /** A file in its frame: Conversation finds it, draws its picture through `picture` and gives the foot its actions. */
+  frame: (destination: string, file: { media: Media; name: string; picture: (props: NativeImage, href: string | undefined) => ComponentChild }) => ComponentChild;
   unavailable: string;
   inertImageReason: string;
 } | undefined>(undefined);
@@ -87,16 +90,21 @@ const notePath = (destination: string) => fileDestination(destination)?.replace(
 function LocalMarkdownImage({ destination, alt, title, grid, children }: { destination: string; alt: string; title?: string; grid?: boolean; children: ComponentChildren }) {
   const links = useContext(MessageFileLinks);
   const fill = useContext(MessageImageFill);
-  const target = links?.image(destination);
-  // Outside a grid every state of the image keeps the inline image's fixed box, so a state change never changes the row's height.
-  const box = (content: ComponentChildren) => grid ? <span>{content}</span> : <span class="message-image-box">{content}</span>;
-  if (!target) return fill ? <FilledFailure reason={links?.inertImageReason} path={<code>{fileDestination(destination)}</code>} /> : box(<>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</>);
-  return <RetainedImage key={target.key} read={target.read} pending={grid ? <>{children} <code>{fileDestination(destination)}</code></> : box(<>{children} <code>{fileDestination(destination)}</code></>)}
-    unavailable={fill ? <FilledFailure reason={links?.unavailable} path={target.fallback} /> : box(<>{!grid && alt ? <span>{alt}</span> : null}{links?.unavailable} {target.fallback}</>)}
-    image={props => <a href={target.href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+  const path = fileDestination(destination) ?? destination;
+  const link = (props: NativeImage, href: string | undefined, caption?: ComponentChildren) =>
+    <a href={href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
       <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
-      {grid && alt ? <span class="message-image-caption">{alt}</span> : null}
-    </a>} />;
+      {caption}
+    </a>;
+  if (!grid && !fill) {
+    const media = mediaByName(path), name = alt || (path.split(/[\\/]/).filter(Boolean).at(-1) ?? path);
+    return <>{links ? links.frame(destination, { media, name, picture: link }) : <MediaFrame media={media} name={name} path={path} />}</>;
+  }
+  const target = links?.image(destination);
+  if (!target) return fill ? <FilledFailure reason={links?.inertImageReason} path={<code>{path}</code>} /> : <span>{children} <code>{path}</code>{links && <> — {links.inertImageReason}</>}</span>;
+  return <RetainedImage key={target.key} read={target.read} pending={fill ? <span class="message-image-box">{children} <code>{path}</code></span> : <>{children} <code>{path}</code></>}
+    unavailable={fill ? <FilledFailure reason={links?.unavailable} path={target.fallback} /> : <span>{links?.unavailable} {target.fallback}</span>}
+    image={props => link(props, target.href, grid && alt ? <span class="message-image-caption">{alt}</span> : null)} />;
 }
 
 /** An inline web image: on a load error the native broken-image glyph and link-coloured alt text are replaced by the same box with the shared muted alt text. */

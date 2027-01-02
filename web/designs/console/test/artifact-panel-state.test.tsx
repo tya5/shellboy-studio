@@ -16,7 +16,7 @@ const version = (uri: string, mime: string | null, number = 2) => ({ version: nu
 function facts(latest: ReturnType<typeof version>): ArtifactDetailViewState {
   return { t, lang: "en", cut: { loading: false, header: { artifact_id: "report", thread_id: "lead", latest, created_at: at, updated_at: at },
     items: [{ version: 1, created_at: at }] }, selection: undefined, version: latest, action: artifactAction(latest, true),
-    platform: undefined, revealStatus: undefined, preview: undefined, failed: false, openFailed: false, disconnected: false };
+    preview: undefined, failed: false, openFailed: false, disconnected: false };
 }
 
 it.each([
@@ -68,7 +68,7 @@ it("shows the old URI after picking its version and the latest URI on return", a
     const header = readVersion();
     await act(async () => {
       closeHistory = model.artifacts.observeHistory(data.threadContext("lead"), "report");
-      render(<ArtifactDetail model={model} platform={undefined} />, host);
+      render(<ArtifactDetail model={model} />, host);
     });
     const first = await header;
     await show(latest.uri, () => transport.ok(first.id, { ...identity, latest, versions: { items: [{ version: 1, created_at: at }] } }));

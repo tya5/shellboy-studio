@@ -1,9 +1,11 @@
 import { MountedConversation } from "./conversation-host";
-import { createContext, type ComponentChildren } from "preact";
+import { createContext, type ComponentChildren, type ComponentProps } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { openFileLink, saveFileLinkDownload, type FileLinkReason } from "../../../data/src/file-links";
-import type { HistoryItem, ThreadDetails } from "../../../data/src";
+import { shownFileUrl, type HistoryItem, type ThreadDetails } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
+import { FileFrame, type FrameFile } from "./FileFrame";
+import { fileRefusal, noFiles } from "./file-actions";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
 import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
@@ -81,7 +83,7 @@ export function ConversationFileFeedback({ model, scope, children, port = browse
 }
 
 type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
-  data: OwnerSource & Pick<ScreenData, "pathBrowse" | "sidebarOwner" | "connectionGeneration">;
+  data: OwnerSource & Pick<ScreenData, "pathBrowse" | "sidebarOwner" | "connectionGeneration" | "shownFiles" | "revealPlatform">;
 };
 
 export function ConversationFileLinks({ model, scope: suppliedScope, node, children }: {
@@ -104,7 +106,8 @@ export function ConversationFileLinks({ model, scope: suppliedScope, node, child
   const reader = binding?.longReader?.value;
   const snapshot = reader?.acceptedView.current;
   const current = !reader || !!snapshot && reader.acceptedView.isCurrent(snapshot);
-  const context = useMemo(() => {
+  const context = useMemo((): ComponentProps<typeof MessageFileLinks.Provider>["value"] => {
+    const address = (target: Target) => local && epoch ? shownFileUrl("message-file", target.instance, epoch, target.path) : undefined;
     const bind = (href: string) => bindFileLink(href, { cwd }, thread, details, instance);
     const action = (bound: ReturnType<typeof bindFileLink>, label: ComponentChildren) =>
       <ConversationFileLink model={model} bound={bound} boundOwner={owner} binding={binding}>{label}</ConversationFileLink>;
@@ -115,16 +118,36 @@ export function ConversationFileLinks({ model, scope: suppliedScope, node, child
         const target = bound.target;
         const path = bound.path;
         if (!localCapability || !thread || !path || !scope) return undefined;
-        const url = local && epoch && target && current
-          ? `/markdown-image/${[target.instance, epoch, path].map(encodeURIComponent).join("/")}` : undefined;
+        const url = current && target ? address(target) : undefined;
         return { key: JSON.stringify([scope, thread, path]), href: url, read: url ? { url, generation } : undefined,
           fallback: action(bound, <code>{path}</code>) };
+      },
+      frame: (href: string, { media, name, picture }) => {
+        const { path, target } = bind(href);
+        const url = target && address(target);
+        // The file is the same one while the connection is lost; only its address waits.
+        const file = localCapability && thread && path && scope
+          ? { url, read: url && current ? { url, generation } : undefined, target } : undefined;
+        return <ConversationFileFrame key={JSON.stringify([scope, thread, path ?? href])} model={model} media={media} name={name} path={path ?? href}
+          file={file} words={noFiles(model.data.pathBrowse.value) ?? (path || !details ? undefined : "fileLink.noBase")} picture={props => picture(props, url)} />;
       },
       unavailable: t("convo.imageUnavailable"),
       inertImageReason: t(local ? "convo.imageUnavailable" : "convo.imageLocalOnly"),
     };
   }, [model, cwd, owner, binding, thread, details, instance, epoch, local, localCapability, scope, generation, current, t]);
   return <MessageFileLinks.Provider value={context}>{children}</MessageFileLinks.Provider>;
+}
+
+/** The file a message shows, with the reveal of the conversation's own file links; its failure is said in the frame. */
+function ConversationFileFrame({ file, ...frame }: Omit<ComponentProps<typeof FileFrame>, "file"> & {
+  file: { url: FrameFile["url"]; read: FrameFile["read"]; target: Target | undefined } | undefined;
+}) {
+  const perform = useContext(FileFeedback)?.port.perform ?? openFileLink;
+  return <FileFrame {...frame} file={file && { url: file.url, read: file.read, reveal: async signal => {
+    if (!file.target) return "fileLink.owner_changed";
+    const result = await perform(file.target.instance, file.target.path, "reveal", signal);
+    return result.kind === "revealed" ? undefined : fileRefusal(result.kind === "refused" ? result.reason : "unavailable");
+  } }} />;
 }
 
 function ConversationFileLink({ model, bound, boundOwner, binding, children }: {

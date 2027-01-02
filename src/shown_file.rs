@@ -1,7 +1,8 @@
-//! Same-origin raster images: a Markdown target bound by Conversation, or the file of a saved
-//! image attachment at the path in Core's exact row for it (Studio #623). One read serves both.
+//! The files a Thread shows, for the page to draw or to save (Studio #769). A file is found three
+//! ways: a Markdown target bound by Conversation, a saved image attachment and an artifact version,
+//! the last two at the path in Core's exact row (Studio #623). One read serves all of them.
 use crate::{
-    artifact_content::{ReadFileError, local_path, open_regular},
+    artifact_content::{OpenFile, ReadFileError, local_path, mime_type, open_regular, resolve_at},
     envelope::OwnerState,
     local_browser::{RequestKind, admit},
     owner::Owner,
@@ -10,16 +11,25 @@ use crate::{
 };
 use axum::{
     Extension,
-    extract::{ConnectInfo, Path as RoutePath, State},
-    http::{HeaderMap, StatusCode, header},
+    body::Body,
+    extract::{ConnectInfo, Path as RoutePath, RawQuery, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use futures_util::StreamExt;
 use shellboy::protocol::{AttachmentListArgs, Command, ErrorCode, PROTOCOL_VERSION};
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
 use tokio::time::{Instant, timeout_at};
+use tokio_util::sync::CancellationToken;
+
+/// Files one bridge streams to browsers' downloads at once. A person can pause one for hours, so the
+/// stream holds a place of its own and none of the page's shared permits. The place is free again at
+/// the last byte, when the browser cancels, or with the bridge; a Core restart does not cut a file
+/// that was admitted and is open.
+pub(crate) const MAX_DOWNLOADS: usize = 16;
 
 struct Selection {
     instance: String,
@@ -32,24 +42,27 @@ fn selected<O: Owner>(state: &AppState<O>, q: &Selection) -> bool {
         && info.operation_epoch.as_deref() == Some(&q.epoch))
 }
 
+/// What a request names, and the one image type its name or Core's row gives it. Nothing else is ever
+/// shown inline, and an image only when its bytes are that type (Studio #769).
+struct Found {
+    path: PathBuf,
+    image: Option<&'static RasterFormat>,
+}
+
+impl From<PathBuf> for Found {
+    fn from(path: PathBuf) -> Self {
+        let image = raster_suffix(&path);
+        Self { path, image }
+    }
+}
+
 async fn read(
-    given: &Path,
+    found: &Found,
     selected: impl Fn() -> bool,
     reader: impl for<'a> AsyncFnOnce(&'a Path) -> Result<Vec<u8>, StatusCode>,
 ) -> Result<(&'static str, Vec<u8>), StatusCode> {
-    let format = given
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .and_then(|extension| {
-            RASTER_FORMATS.iter().find(|format| {
-                format
-                    .suffixes
-                    .iter()
-                    .any(|suffix| extension.eq_ignore_ascii_case(suffix))
-            })
-        })
-        .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-    let bytes = reader(given).await?;
+    let format = found.image.ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    let bytes = reader(&found.path).await?;
     if !(format.matches)(&bytes) {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
@@ -59,14 +72,69 @@ async fn read(
     Ok((format.mime, bytes))
 }
 
-pub(crate) async fn read_local_file(path: &Path) -> Result<Vec<u8>, StatusCode> {
-    let file_error = |error| match error {
+fn file_error(error: ReadFileError) -> StatusCode {
+    match error {
         ReadFileError::Missing => StatusCode::NOT_FOUND,
-        ReadFileError::Permission | ReadFileError::Refused => StatusCode::FORBIDDEN,
+        ReadFileError::Permission => StatusCode::FORBIDDEN,
+        // A folder, a device or a link out of the local disks: there is no file to give.
+        ReadFileError::Refused => StatusCode::UNPROCESSABLE_ENTITY,
         ReadFileError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-    };
+    }
+}
+
+async fn read_image(path: &Path) -> Result<Vec<u8>, StatusCode> {
     let file = open_regular(path, None).await.map_err(file_error)?;
     file.read_buffered().await.map_err(file_error)
+}
+
+/// A file as the browser's own download: streamed from the disk under its name, so its size is no
+/// matter. `hold` is charged until the last byte; the bridge's end cuts the stream.
+pub(crate) fn attachment(
+    file: OpenFile,
+    name: &str,
+    hold: impl Send + 'static,
+    cancel: CancellationToken,
+) -> Response {
+    let len = file.len();
+    let body = Body::from_stream(
+        file.stream()
+            .map(move |chunk| {
+                let _hold = &hold;
+                chunk
+            })
+            .take_until(cancel.cancelled_owned()),
+    );
+    attach(
+        (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/octet-stream"),
+                ),
+                (header::CONTENT_LENGTH, HeaderValue::from(len)),
+                (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+                (
+                    header::X_CONTENT_TYPE_OPTIONS,
+                    HeaderValue::from_static("nosniff"),
+                ),
+            ],
+            body,
+        )
+            .into_response(),
+        name,
+    )
+}
+
+pub(crate) fn attach(mut response: Response, name: &str) -> Response {
+    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let value = format!("attachment; filename=\"download\"; filename*=UTF-8''{encoded}");
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        value.parse().expect("encoded attachment name"),
+    );
+    response
 }
 
 struct RasterFormat {
@@ -98,15 +166,55 @@ const RASTER_FORMATS: &[RasterFormat] = &[
     },
 ];
 
-/// Both routes: a local owner, the browser admission of `local_browser`, the selected owner
+fn raster_suffix(path: &Path) -> Option<&'static RasterFormat> {
+    let extension = path.extension()?.to_str()?;
+    RASTER_FORMATS.iter().find(|format| {
+        format
+            .suffixes
+            .iter()
+            .any(|suffix| extension.eq_ignore_ascii_case(suffix))
+    })
+}
+
+/// What the browser asked for: `?save` is the file as a download, anything else the image to draw.
+/// A `HEAD` of either tells why it would fail, without the file.
+struct Ask {
+    headers: HeaderMap,
+    peer: Option<SocketAddr>,
+    save: bool,
+    admission: RequestKind,
+}
+
+impl Ask {
+    fn new(
+        peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+        method: &Method,
+        headers: HeaderMap,
+        query: Option<&str>,
+    ) -> Self {
+        let save = query == Some("save");
+        Self {
+            headers,
+            peer: peer.map(|Extension(ConnectInfo(peer))| peer),
+            save,
+            // The browser navigates to a download, as it does to a Thread export.
+            admission: if save && method == Method::GET {
+                RequestKind::Navigation
+            } else {
+                RequestKind::Read
+            },
+        }
+    }
+}
+
+/// Every route: a local owner, the browser admission of `local_browser`, the selected owner
 /// before and after the read, and one bound on time for the wait for a global permit and the read.
 async fn serve<O: Owner>(
     state: &AppState<O>,
-    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
-    headers: &HeaderMap,
+    ask: Ask,
     q: &Selection,
     valid: bool,
-    target: impl AsyncFnOnce() -> Result<PathBuf, StatusCode>,
+    target: impl AsyncFnOnce() -> Result<Found, StatusCode>,
 ) -> Response {
     let safe_headers = [
         (header::CACHE_CONTROL, "no-store"),
@@ -117,14 +225,7 @@ async fn serve<O: Owner>(
             "same-origin",
         ),
     ];
-    if !state.owner.is_local_ipc()
-        || admit(
-            state,
-            peer.map(|Extension(ConnectInfo(peer))| peer),
-            headers,
-            RequestKind::Read,
-        )
-        .is_none()
+    if !state.owner.is_local_ipc() || admit(state, ask.peer, &ask.headers, ask.admission).is_none()
     {
         return (StatusCode::FORBIDDEN, safe_headers).into_response();
     }
@@ -140,48 +241,122 @@ async fn serve<O: Owner>(
         if !selected(state, q) {
             return Err(StatusCode::CONFLICT);
         }
-        let path = target().await?;
-        read(&path, || selected(state, q), read_local_file).await
+        let found = target().await?;
+        if ask.save {
+            return save(state, q, &found.path).await;
+        }
+        read(&found, || selected(state, q), read_image)
+            .await
+            .map(|(mime, bytes)| ([(header::CONTENT_TYPE, mime)], bytes).into_response())
     };
     match timeout_at(until, read).await {
-        Ok(Ok((mime, bytes))) => {
-            (safe_headers, [(header::CONTENT_TYPE, mime)], bytes).into_response()
-        }
+        Ok(Ok(response)) => (safe_headers, response).into_response(),
         Ok(Err(status)) => (status, safe_headers).into_response(),
         Err(_) => (StatusCode::GATEWAY_TIMEOUT, safe_headers).into_response(),
     }
 }
 
-pub(crate) async fn image<O: Owner>(
+async fn save<O: Owner>(
+    state: &AppState<O>,
+    q: &Selection,
+    path: &Path,
+) -> Result<Response, StatusCode> {
+    let place = state
+        .downloads
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let file = open_regular(path, None).await.map_err(file_error)?;
+    if !selected(state, q) {
+        return Err(StatusCode::CONFLICT);
+    }
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    Ok(attachment(file, name, place, state.cancel.clone()))
+}
+
+/// A file a message names, at the path Conversation bound.
+pub(crate) async fn message<O: Owner>(
     State(state): State<AppState<O>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    method: Method,
     headers: HeaderMap,
+    RawQuery(query): RawQuery,
     RoutePath((instance, epoch, path)): RoutePath<(String, String, String)>,
 ) -> Response {
     let valid = !path.is_empty() && path.len() <= 4096 && !path.chars().any(char::is_control);
     serve(
         &state,
-        peer,
-        &headers,
+        Ask::new(peer, &method, headers, query.as_deref()),
         &Selection { instance, epoch },
         valid,
-        async || local_path(&path).ok_or(StatusCode::BAD_REQUEST),
+        async || {
+            local_path(&path)
+                .map(Found::from)
+                .ok_or(StatusCode::BAD_REQUEST)
+        },
     )
+    .await
+}
+
+/// The file of one artifact version. The page names only the version; the path and the type are the
+/// ones in Core's row.
+pub(crate) async fn artifact<O: Owner>(
+    State(state): State<AppState<O>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+    RoutePath((instance, epoch, thread, artifact, version)): RoutePath<(
+        String,
+        String,
+        String,
+        String,
+        i64,
+    )>,
+) -> Response {
+    let valid = version >= 1 && !thread.is_empty() && !artifact.is_empty();
+    let q = Selection { instance, epoch };
+    let instance = q.instance.clone();
+    let ask = Ask::new(peer, &method, headers, query.as_deref());
+    serve(&state, ask, &q, valid, async || {
+        let row = resolve_at(
+            state.owner.as_ref(),
+            &thread,
+            &artifact,
+            version,
+            Some(&instance),
+        )
+        .await
+        .ok_or(StatusCode::NOT_FOUND)?
+        .version;
+        let mime = mime_type(row.mime.as_deref().unwrap_or_default());
+        let image = RASTER_FORMATS
+            .iter()
+            .find(|format| format.mime.eq_ignore_ascii_case(mime));
+        let path = local_path(&row.uri).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+        Ok(Found { path, image })
+    })
     .await
 }
 
 /// A saved image attachment, whoever attached it. The page names only the attachment ID; the
 /// path is the one in Core's exact row, never one the page sends.
-pub(crate) async fn attachment<O: Owner>(
+pub(crate) async fn saved_image<O: Owner>(
     State(state): State<AppState<O>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    method: Method,
     headers: HeaderMap,
+    RawQuery(query): RawQuery,
     RoutePath((instance, epoch, thread, attachment)): RoutePath<(String, String, String, String)>,
 ) -> Response {
     let valid = crate::composer_images::uuid(&attachment) && !thread.is_empty();
     let q = Selection { instance, epoch };
     let instance = q.instance.clone();
-    serve(&state, peer, &headers, &q, valid, async || {
+    let ask = Ask::new(peer, &method, headers, query.as_deref());
+    serve(&state, ask, &q, valid, async || {
         let reply = state
             .owner
             .call_selected(
@@ -213,7 +388,9 @@ pub(crate) async fn attachment<O: Owner>(
             );
         }
         let path = attachment_path(reply.result.as_ref(), &thread, &attachment)?;
-        local_path(path).ok_or(StatusCode::BAD_GATEWAY)
+        local_path(path)
+            .map(Found::from)
+            .ok_or(StatusCode::BAD_GATEWAY)
     })
     .await
 }
@@ -310,7 +487,7 @@ mod tests {
             .bytes()
             .map(|byte| format!("%{byte:02X}"))
             .collect::<String>();
-        format!("/markdown-image/instance/epoch/{path}")
+        format!("/message-file/instance/epoch/{path}")
     }
 
     fn page_get(url: &str) -> axum::http::Request<axum::body::Body> {
@@ -430,13 +607,118 @@ mod tests {
         }
     }
 
+    fn ask(method: &str, url: &str, mode: Option<&str>) -> axum::http::Request<axum::body::Body> {
+        let mut request = axum::http::Request::builder()
+            .method(method)
+            .uri(format!("{url}?save"))
+            .header(header::HOST, "tail.test")
+            .header("sec-fetch-site", "same-origin");
+        if let Some(mode) = mode {
+            request = request.header("sec-fetch-mode", mode);
+        }
+        request.body(axum::body::Body::empty()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_file_of_any_kind_and_size_is_saved_from_the_disk_under_its_name() {
+        use tower::ServiceExt;
+        const LARGE: u64 = 40 * 1024 * 1024;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("操作 紹介.zip");
+        std::fs::File::create(&file)
+            .unwrap()
+            .set_len(LARGE)
+            .unwrap();
+        let router = crate::server::router(selected_state(root.path()));
+        let send = |request| router.clone().oneshot(request);
+        let url = image_url(&file);
+
+        let asked = send(ask("HEAD", &url, Some("cors"))).await.unwrap();
+        assert_eq!(asked.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(asked.into_body(), 1).await.unwrap();
+        assert!(bytes.is_empty(), "the question does not carry the file");
+
+        let saved = send(ask("GET", &url, Some("navigate"))).await.unwrap();
+        assert_eq!(saved.status(), StatusCode::OK);
+        assert_eq!(saved.headers()[header::CONTENT_LENGTH], LARGE.to_string());
+        assert_eq!(
+            saved.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"download\"; \
+             filename*=UTF-8''%E6%93%8D%E4%BD%9C%20%E7%B4%B9%E4%BB%8B.zip"
+        );
+        let bytes = axum::body::to_bytes(saved.into_body(), usize::MAX).await;
+        assert_eq!(bytes.unwrap().len() as u64, LARGE);
+
+        for (request, expected) in [
+            (ask("GET", &url, None), StatusCode::FORBIDDEN),
+            (ask("GET", &url, Some("cors")), StatusCode::FORBIDDEN),
+            (
+                ask("HEAD", &image_url(&root.path().join("gone.zip")), None),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                ask("HEAD", &image_url(root.path()), None),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+        ] {
+            let uri = request.uri().clone();
+            assert_eq!(send(request).await.unwrap().status(), expected, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_download_frees_its_place() {
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("film.mp4");
+        std::fs::File::create(&file)
+            .unwrap()
+            .set_len(1024 * 1024 * 1024)
+            .unwrap();
+        let state = selected_state(root.path());
+        let router = crate::server::router(state.clone());
+        let save = || {
+            let request = ask("GET", &image_url(&file), Some("navigate"));
+            async { router.clone().oneshot(request).await.unwrap() }
+        };
+        let mut open = Vec::new();
+        for _ in 0..MAX_DOWNLOADS {
+            let mut body = save().await.into_body().into_data_stream();
+            assert!(body.next().await.unwrap().is_ok());
+            open.push(body);
+        }
+        assert_eq!(save().await.status(), StatusCode::SERVICE_UNAVAILABLE);
+        open.pop();
+        assert_eq!(save().await.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn the_end_of_the_bridge_ends_a_download() {
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("film.mp4");
+        std::fs::File::create(&file)
+            .unwrap()
+            .set_len(1024 * 1024 * 1024)
+            .unwrap();
+        let state = selected_state(root.path());
+        let saved = crate::server::router(state.clone())
+            .oneshot(ask("GET", &image_url(&file), Some("navigate")))
+            .await
+            .unwrap();
+        let mut body = saved.into_body().into_data_stream();
+        assert!(body.next().await.unwrap().is_ok());
+        state.cancel.cancel();
+        assert!(body.next().await.is_none());
+    }
+
     #[tokio::test]
     async fn replaced_owner_cannot_publish_completed_image_bytes() {
         use std::cell::Cell;
         let path = std::env::temp_dir().join("chart.png");
         let current = Cell::new("old.0");
         let result = read(
-            &path,
+            &path.clone().into(),
             || current.get() == "old.0",
             async |qualified| {
                 assert_eq!(qualified, path);
@@ -450,7 +732,7 @@ mod tests {
 
     #[tokio::test]
     async fn admits_only_supported_suffixes_with_matching_signatures() {
-        let query = |name: &str| std::env::temp_dir().join(name);
+        let query = |name: &str| Found::from(std::env::temp_dir().join(name));
         for (name, bytes, mime) in [
             ("test.PNG", b"\x89PNG\r\n\x1a\n".as_slice(), "image/png"),
             ("test.jpg", b"\xff\xd8\xff".as_slice(), "image/jpeg"),

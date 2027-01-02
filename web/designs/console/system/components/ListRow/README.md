@@ -18,7 +18,7 @@ its announcement text changes. Thread rows
 supply their native link or checkbox layout; the action stays a sibling of those
 controls. For Thread rows, `afterActions` keeps trailing metadata in its existing
 position. Panel rows can use this slot for an always-visible, independently
-labelled action after the selection button, such as revealing an artifact.
+labelled action after the selection button, such as revealing or downloading an artifact.
 Storage-only rows use the remaining title space before the intrinsic value and fixed disclosure columns. The disclosure lane remains reserved even when the row cannot open, and an optional fact has a separate line. A Storage row may carry the selection checkbox (`check`) in its own leading column, a sibling of the row target: the checkbox selects, the target opens (Large Threads, Studio #671). Ordinary navigation and checkout/action rows keep their existing columns.
 In Section lists, a leading icon shares the first title line’s center with the disclosure cue. Align its artwork to the card text edge inside the leading track without moving the title.
 A Section list reserves a common title-line value track when any row declares a title-line `value` field (or a choice declares `reason`), even when that field is `undefined`. Otherwise the third track is the width of the disclosure icon; navigation and secondary-line values do not reserve it (#681).

@@ -6,18 +6,13 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import type { ComponentProps } from "preact";
-import type { OwnerState, ThreadDetails } from "../../../data/src";
+import type { PageFileEffects } from "../../../data/src/thread-export";
+import { ShownFiles, type OwnerState, type RevealPlatform, type ThreadDetails } from "../../../data/src";
+import { domPublication } from "../../../test-support/dom-publication";
 import { translator } from "../../../ui-core/src";
-import type { FileLinkResult } from "../../../data/src/file-links";
 import { Markdown, MessageExternalImages } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 import { ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
-
-function completion<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
-}
 
 const source = "![**Local**](./plot%20one.png) ![Web](https://example.com/image.png) ![**App**](shellboy-app:board)";
 const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />;
@@ -25,25 +20,28 @@ const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" 
 const thread = { thread_id: "lead", title: "Lead", cwd: "/current", connection: "c", model: "m", shells_count: 0 } satisfies ThreadDetails;
 const scope = { threadId: thread.thread_id, longReader: signal(undefined), capture: (current: () => boolean) => current,
   handle: { detail: signal({ value: thread }) } };
-function imageInputs(locality: "available" | "remote_owner") {
+function imageInputs(locality: "available" | "remote_owner", platform?: RevealPlatform) {
+  const request = vi.fn<PageFileEffects["request"]>(async () => new Response(null, { status: 404 }));
+  const download = vi.fn<PageFileEffects["download"]>();
   const owner = { state: "connected", info: { instance_id: "i1", operation_epoch: "i1.epoch", protocol_version: 97, capabilities: [] } } satisfies OwnerState;
   const selected = signal<OwnerState>(owner), generation = signal(1);
   const model = {
     t: signal(translator("en")),
-    connection: signal("connected" as const),
-    data: screenData({ sidebarOwner: signal("i1"), connectionGeneration: generation, owner: selected, pathBrowse: signal(locality) }),
+    connection: signal<"connected" | "ownerDown">("connected"),
+    data: screenData({ sidebarOwner: signal("i1"), connectionGeneration: generation, owner: selected, pathBrowse: signal(locality), revealPlatform: signal(platform), shownFiles: new ShownFiles({ request, download }) }),
   } satisfies ComponentProps<typeof ConversationFileLinks>["model"];
-  return { model, owner, selected, generation };
+  return { model, owner, selected, generation, request, download };
 }
 
 it.each([
   { kind: "saved", node: { cwd: "/recorded" }, live: false, expectedCwd: "/recorded" },
   { kind: "live", node: undefined, live: true, expectedCwd: thread.cwd },
-])("uses one qualified image and fallback target for $kind Markdown", async ({ node, live, expectedCwd }) => {
-  const { model, owner, selected, generation } = imageInputs("available");
+])("draws one qualified image in its frame for $kind Markdown and asks for it only after it failed", async ({ node, live, expectedCwd }) => {
+  const { model, owner, selected, generation, request } = imageInputs("available");
   const host = document.body.appendChild(document.createElement("div"));
-  const settlement = completion<FileLinkResult>();
-  const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
+  const perform = vi.fn<FileLinkPort["perform"]>();
+  const local = () => host.querySelector<HTMLImageElement>('img[alt="Local"]');
+  const said = () => host.querySelector('.media-frame [role="alert"]')?.textContent;
   try {
     await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform, save() {} }}>
       <ConversationFileLinks model={model} scope={scope} node={node}>
@@ -51,58 +49,72 @@ it.each([
       </ConversationFileLinks>
     </ConversationFileFeedback>, host));
     const path = `${expectedCwd}/./plot one.png`;
-    const image = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
-    expect(image).toBeInstanceOf(HTMLImageElement);
+    const image = local()!;
     const url = new URL(image.src);
     expect(url.origin).toBe(location.origin);
-    const imageTarget = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1));
-    expect(imageTarget).toBe(path);
-    act(() => { image.dispatchEvent(new Event("error")); });
-    expect(host.querySelector('img[alt="Local"]')).toBeNull();
-    expect(host.textContent).toContain(model.t.peek()("convo.imageUnavailable"));
-    expect(perform).not.toHaveBeenCalled();
-    const fallback = host.querySelector<HTMLButtonElement>(`button[title="${path}"]`)!;
-    expect(fallback.textContent).toBe(path);
-    act(() => fallback.click());
-    expect(perform).toHaveBeenCalledWith(owner.info.instance_id, imageTarget, "open", expect.any(AbortSignal));
-    expect(fallback.getAttribute("aria-busy")).toBe("true");
-    const published = completion<void>();
-    const observer = new MutationObserver(() => {
-      if (fallback.getAttribute("aria-busy") === "false") published.resolve();
-    });
-    observer.observe(fallback, { attributes: true, attributeFilter: ["aria-busy"] });
-    try {
-      settlement.resolve({ kind: "refused", reason: "missing_file" });
-      await published.promise;
-      expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBe(model.t.peek()("fileLink.missing_file"));
-    } finally { observer.disconnect(); }
+    expect(decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1))).toBe(path);
+    expect(request).not.toHaveBeenCalled();
+    const gone = domPublication(host, () => said() === model.t.peek()("fileLink.missing_file"));
+    try { act(() => { image.dispatchEvent(new Event("error")); }); await gone.promise; } finally { gone.dispose(); }
+    expect(request.mock.calls.map(([asked, init]) => [asked, init.method])).toEqual([[`${url.pathname}?save`, "HEAD"]]);
+    expect(local()).toBeNull();
+    expect(host.querySelectorAll(".media-body"), "the frame keeps its box").toHaveLength(1);
 
-    perform.mockClear();
     act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled-while-failed" } }; });
-    expect(host.querySelector('img[alt="Local"]')).toBeNull();
-    expect(host.textContent).toContain(model.t.peek()("convo.imageUnavailable"));
+    expect(local()).toBeNull();
+    expect(said()).toBe(model.t.peek()("fileLink.missing_file"));
     await act(async () => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
-    expect(host.contains(fallback)).toBe(false);
-    const next = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
+    const next = local()!;
     expect(next.src).not.toBe(image.src);
     expect(next.closest("a")?.href).toContain("i1.next");
     expect(next.getAttribute("loading")).toBe("lazy");
     expect(next.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
     act(() => { next.dispatchEvent(new Event("load")); });
+    expect(said()).toBeUndefined();
     const displayed = next.getAttribute("src");
     act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled" } }; });
-    expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
-    expect(host.querySelector('img[alt="Local"]')?.closest("a")?.getAttribute("href")).toContain("i1.rolled");
+    expect(local()?.getAttribute("src")).toBe(displayed);
+    expect(local()?.closest("a")?.getAttribute("href")).toContain("i1.rolled");
     act(() => { selected.value = { state: "unreachable" }; });
-    expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
-    expect(host.querySelector('img[alt="Local"]')?.closest("a")?.hasAttribute("href")).toBe(false);
-    expect(host.textContent).not.toContain(model.t.peek()("convo.imageUnavailable"));
-    act(() => fallback.click());
-    expect(perform).not.toHaveBeenCalled();
+    expect(local()?.getAttribute("src")).toBe(displayed);
+    expect(local()?.closest("a")?.hasAttribute("href")).toBe(false);
+    expect(said()).toBeUndefined();
   } finally {
     act(() => render(null, host));
     host.remove();
   }
+});
+
+it("saves a file from its frame, says a refusal there, and waits while the connection is lost", async () => {
+  const { model, request, download } = imageInputs("available", "finder");
+  const perform = vi.fn<FileLinkPort["perform"]>(async () => ({ kind: "refused", reason: "reveal_failed" }));
+  const host = document.body.appendChild(document.createElement("div"));
+  const press = (label: string) => host.querySelector<HTMLButtonElement>(`.media-actions button[aria-label="${label}"]`)!;
+  const when = async (predicate: () => boolean, action: () => void) => {
+    const seen = domPublication(host, predicate);
+    try { act(action); await seen.promise; } finally { seen.dispose(); }
+  };
+  const said = (key: "fileLink.missing_file" | "fileLink.reveal_failed") => host.querySelector('[role="alert"]')?.textContent === model.t.peek()(key);
+  try {
+    await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform, save() {} }}>
+      <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
+        <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+      </ConversationFileLinks></ConversationFileFeedback>, host));
+    await when(() => said("fileLink.missing_file"), () => press("Download").click());
+    expect(download).not.toHaveBeenCalled();
+    request.mockResolvedValue(new Response(null));
+    const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
+    await act(async () => { press("Download").click(); await handed; });
+    expect(download).toHaveBeenCalledWith(`/message-file/i1/i1.epoch/${encodeURIComponent("/recorded/plan.pdf")}?save`, "");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await when(() => said("fileLink.reveal_failed"), () => press("Show in Finder").click());
+    expect(perform).toHaveBeenCalledWith("i1", "/recorded/plan.pdf", "reveal", expect.any(AbortSignal));
+    act(() => { model.connection.value = "ownerDown"; });
+    request.mockClear();
+    act(() => { press("Download").click(); });
+    expect(press("Download").disabled || press("Download").getAttribute("aria-disabled") === "true").toBe(true);
+    expect(request).not.toHaveBeenCalled();
+  } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it("keeps remote local images inert and HTTPS images native or link-only by preference", () => {
@@ -115,7 +127,8 @@ it("keeps remote local images inert and HTTPS images native or link-only by pref
     draw(true);
     expect(host.querySelector('img[alt="Local"]')).toBeNull();
     expect(host.querySelector('img[alt="App"]')).toBeNull();
-    expect(host.textContent).toContain(model.t.peek()("convo.imageLocalOnly"));
+    expect(host.textContent).toContain(model.t.peek()("fileLink.remote_core"));
+    expect(host.querySelector(".media-frame button")).toBeNull();
     expect(host.querySelector('img[alt="Web"]')?.getAttribute("referrerpolicy")).toBe("no-referrer");
     draw(false);
     expect(host.querySelector('img[alt="Web"]')).toBeNull();

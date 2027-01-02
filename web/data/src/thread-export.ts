@@ -1,3 +1,4 @@
+import type { ShownFileUrl } from "./shown-files";
 import { type BoundThread, type OwnerBinding, type ThreadContext } from "./owner-context";
 
 type ExportSession = { instance: string; epoch: string };
@@ -7,7 +8,7 @@ type Picker = (options: { suggestedName: string }) => Promise<{ createWritable()
 /** File effects granted by the page that owns the same-origin bridge. */
 export type PageFileEffects = {
   readonly pick?: Picker;
-  request(path: "/artifact-content" | "/artifact-reveal" | "/thread-export", init: RequestInit): Promise<Response>;
+  request(path: "/artifact-content" | "/artifact-reveal" | "/thread-export" | `${ShownFileUrl}?save`, init: RequestInit): Promise<Response>;
   download(href: string, name: string): void;
 };
 const mediaType = "application/x-ndjson";
