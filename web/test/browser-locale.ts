@@ -17,10 +17,9 @@ if (typeof document !== "undefined") {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const path = url.origin === location.origin ? url.pathname + url.search : url.href;
     if (method === "GET") {
-      // A host with no login registration, configured pairing hosts, or desktop reveal capability.
+      // A host with no login registration or configured pairing hosts.
       if (path === "/login-startup") return new Response(null, { status: 403 });
       if (path === "/pairing") return Response.json({ hosts: [] });
-      if (path === "/artifact-reveal") return Response.json({ platform: null });
     }
     const call = `${method} ${path}`;
     // Report even when production catches the rejected fetch from a mount effect.

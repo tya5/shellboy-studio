@@ -76,7 +76,7 @@ let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "band" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,revealPlatform:configure?.revealPlatform,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
   db.threads={lead:summary('lead',{cwd:'/fixture/panel'})};
   // History cases supply the selected path they assert; do not render the demo transcript in every mount.
   db.history.lead=[];
@@ -1607,7 +1607,7 @@ describe('right panel purpose',()=>{
   const fetchArtifact = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
     ? succeeds || (init.body && JSON.parse(String(init.body)).action === 'preview') ? new Response(null, {status: 204})
       : Response.json({code: 'file_unavailable'}, {status: 404})
-    : Response.json({platform}));
+    : Response.json(null, {status: 500}));
   vi.stubGlobal('fetch', fetchArtifact);
   const original = ResizeObserver;
   let reveal: (() => void) | undefined;
@@ -1615,7 +1615,7 @@ describe('right panel purpose',()=>{
     constructor(cb: ResizeObserverCallback) { super(cb); reveal = () => cb([], this); }
     override observe(node: Element) { if (node.matches('[data-panel-root]')) reveal?.(); }
   });
-  const f=await setup(['attachment.list.page','artifact.list.page']);
+  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: platform});
   const at='2026-11-21T00:00:00Z';
   const version=(n:number,title:string)=>({version:n,title,uri:`/fixture/notes-${n}.md`,mime:'text/markdown',created_at:at});
   const row=(id:string,n:number,title:string)=>({artifact_id:id,thread_id:'lead',created_at:at,updated_at:at,latest:version(n,title)});
@@ -1700,6 +1700,37 @@ describe('right panel purpose',()=>{
 
    act(() => f.t.ok(artifactRead.id, {items:[]}));
    await observePublication(page, () => !!namedRegion(page, f.model.t.value('artifact.band'))?.textContent?.includes(f.model.t.value('panel.emptyList')));
+  } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
+ });
+
+ // Studio issue 769: what was read stays over a lost connection; only the actions wait for it.
+ it('keeps the artifact rows and the open artifact page over a lost connection', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, {status: 204})));
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
+  });
+  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: 'finder'});
+  const at='2026-11-21T00:00:00Z';
+  const latest={artifact_id:'film',thread_id:'lead',created_at:at,updated_at:at,latest:{version:1,title:'Film',uri:'/fixture/film.zip',mime:'application/zip',created_at:at}};
+  const answer=f.db.answer.bind(f.db);
+  f.db.answer=call=>call.command==='attachment.list' ? {ok:true,result:{items:[]}}
+   : call.command==='artifact.list' ? {ok:true,result:{items:[latest]}}
+   : call.command==='artifact.get' ? {ok:true,result:{...latest,versions:{items:[{version:1,created_at:at}]}}} : answer(call);
+  const page=f.host.querySelector('#panel-page-outputs')!;
+  const row=()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="film"] button[aria-label="Finderで表示"]');
+  const detail=()=>page.querySelector('[data-panel-detail]');
+  try {
+   await interact(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await observePublication(f.host, () => !!row());
+   await interact(()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="film"] button')!.click());
+   await observePublication(f.host, () => !!detail()?.textContent?.includes('/fixture/film.zip'));
+   await interact(()=>f.t.drop());
+   expect(f.model.connection.value).not.toBe('connected');
+   expect(detail()?.textContent).toContain('/fixture/film.zip');
+   expect(detail()?.textContent).toContain('application/zip');
+   expect(row()?.getAttribute('aria-disabled')).toBe('true');
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 

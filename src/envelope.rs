@@ -154,7 +154,8 @@ pub enum ServerFrame {
         bundled_services_version: Option<&'static str>,
         core_management: bool,
         path_browse: PathBrowse,
-        local_reveal: bool,
+        /// The file manager this browser may open on this computer, or null (Studio issue 769).
+        reveal_platform: Option<&'static str>,
         local_attachments: bool,
         /// The enrolled Studio's origin for this browser session, or null (Studio #600). A launch fact: it changes
         /// only when the bridge restarts, and every Thread read waits for this frame.

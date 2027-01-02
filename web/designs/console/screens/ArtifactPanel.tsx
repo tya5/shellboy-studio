@@ -2,7 +2,7 @@ import { panelPageState, subjectState, sectionRetry } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
-import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
+import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type RevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
@@ -29,23 +29,7 @@ function artifactIcon(mime: string | null): IconRole {
     : kind === "application/pdf" ? "artifact.pdf" : "artifact.unknown";
 }
 
-export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: OwnerScope, readable: boolean) {
-  const scope = useMemo(() => ({}), [files, active, owner, readable]);
-  const [state, setState] = useState<ArtifactRead<ArtifactRevealPlatform | null>>();
-  useEffect(() => {
-    if (!active || !readable) return;
-    const abort = new AbortController();
-    const request = { scope };
-    setState(state => transitionArtifactRead(state, { type: "request", request }));
-    void files.revealPlatform(abort.signal).then(platform => {
-      if (!abort.signal.aborted) setState(state => transitionArtifactRead(state, { type: "result", request, value: platform ?? null }));
-    }, () => {});
-    return () => abort.abort();
-  }, [scope]);
-  return artifactReadIn(state, scope)?.result ?? undefined;
-}
-
-function fileArtifact(uri: string, platform: ArtifactRevealPlatform): boolean {
+function fileArtifact(uri: string, platform: RevealPlatform): boolean {
   if (platform === "explorer" ? /^[a-z]:[\\/]/i.test(uri) : uri.startsWith("/")) return true;
   try {
     const url = new URL(uri);
@@ -56,7 +40,7 @@ function fileArtifact(uri: string, platform: ArtifactRevealPlatform): boolean {
 
 type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
 
-function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
+function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: ArtifactContentTarget | undefined, platform?: RevealPlatform) {
   const scheduler = useContext(SchedulerContext);
   const scope = useMemo(() => ({}), [files, owner, target?.thread.owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
   const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
@@ -87,7 +71,7 @@ function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: Artifa
   return { status, reveal };
 }
 
-function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealPlatform | undefined, status: RevealStatus | undefined, reveal: () => void) {
+function artifactRevealView(t: AppModel["t"]["value"], platform: RevealPlatform | undefined, status: RevealStatus | undefined, reveal: () => void) {
   if (!platform) return {};
   const label = t(`artifact.reveal.${platform}`);
   const action = <IconButton glyph="artifact.reveal" label={label} state={status === "busy_request" ? running(t("activity.actionPending")) : undefined} onClick={reveal} />;
@@ -99,10 +83,11 @@ function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealP
 type ArtifactPage = AppModel["artifacts"]["list"]["state"]["value"];
 type ArtifactAttempt = { controller: AbortController; status: RevealStatus; clear?: () => void };
 
-export function useArtifactListRows(model: AppModel | undefined, platform: ArtifactRevealPlatform | undefined, page: ArtifactPage | undefined,
+export function useArtifactListRows(model: AppModel | undefined, page: ArtifactPage | undefined,
   onSelect?: (id: string, opener: HTMLButtonElement) => void): ListRowSpec[] {
   const owner = model && ownerScope(model.data);
   const files = model?.data.artifactFiles;
+  const platform = model?.data.revealPlatform.value;
   const scheduler = useContext(SchedulerContext);
   const attempts = useMemo(() => new Map<string, ArtifactAttempt>(), [owner, platform, files, scheduler]);
   const [, update] = useState(0);
@@ -122,6 +107,7 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
   if (!model || !files) return [];
   const t = model.t.value;
   const selected = model.panelOpener.value.outputs;
+  const lost = model.connection.value !== "connected";
   const reveal = async (row: ArtifactSummary) => {
     const id = key(row);
     const prior = attempts.get(id);
@@ -145,7 +131,7 @@ export function useArtifactListRows(model: AppModel | undefined, platform: Artif
     return { family: "list", id: row.artifact_id, title: row.latest.title, mark: { kind: "icon", icon: artifactIcon(row.latest.mime) },
       line2: { left: row.latest.version > 1 ? { kind: "revision", version: row.latest.version } : undefined, right: { kind: "compact-date", iso: row.updated_at } },
       selected: !!onSelect && selected?.kind === "artifact" && selected.id === row.artifact_id,
-      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), block: status === "busy_request" ? { kind: "running", words: t(ACTION_PENDING) } : undefined, run: () => void reveal(row) } : undefined,
+      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), block: lost ? { kind: "connection" } : status === "busy_request" ? { kind: "running", words: t(ACTION_PENDING) } : undefined, run: () => void reveal(row) } : undefined,
       artifactReveal: local ? { status } : undefined,
       target: onSelect ? { kind: "open", open: opener => onSelect(row.artifact_id, opener) } : { kind: "none" },
     };
@@ -240,7 +226,8 @@ function PreviewView({ t, mime, title, content }: { t: AppModel["t"]["value"]; m
 
 type DetailIntent = { type: "select"; version: number | undefined } | { type: "more" | "open" | "reveal" | "retryHistory" };
 
-export function ArtifactDetail({ model, platform }: { model: AppModel; platform: ArtifactRevealPlatform | undefined }) {
+export function ArtifactDetail({ model }: { model: AppModel }) {
+  const platform = model.data.revealPlatform.value;
   const cut = model.artifacts.history.state.value;
   const row = cut.header;
   const [versionState, setVersionState] = useState<ArtifactVersionState>({});
@@ -295,7 +282,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
 export type ArtifactDetailViewState = {
   t: AppModel["t"]["value"]; lang: string; cut: AppModel["artifacts"]["history"]["state"]["value"];
   selection: number | undefined; version: ArtifactVersion | undefined; action: ReturnType<typeof artifactAction>;
-  platform: ArtifactRevealPlatform | undefined; revealStatus: RevealStatus | undefined; preview: PreviewContent | undefined;
+  platform: RevealPlatform | undefined; revealStatus: RevealStatus | undefined; preview: PreviewContent | undefined;
   failed: boolean; openFailed: boolean;
   /** Open is placed by the version and the desktop record; the lost connection only blocks it (Studio issue 603). */
   disconnected: boolean;

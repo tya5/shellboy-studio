@@ -251,44 +251,6 @@ impl Platform {
     }
 }
 
-fn reveal_platform<O: Owner>(
-    state: &AppState<O>,
-    peer: SocketAddr,
-    headers: &HeaderMap,
-    mutation: bool,
-) -> Option<Platform> {
-    use crate::local_browser::{BrowserAccess, RequestKind, admit};
-    let request = if mutation {
-        RequestKind::Post
-    } else {
-        RequestKind::Read
-    };
-    if !state.owner.is_local_ipc()
-        || admit(state, Some(peer), headers, request) != Some(BrowserAccess::Local)
-        || !state.config.extra_hosts.is_empty()
-        || !headers
-            .get(header::HOST)
-            .is_some_and(|value| value == state.config.listen.to_string().as_str())
-    {
-        return None;
-    }
-    Platform::current()
-}
-
-pub(crate) async fn reveal_capability<O: Owner>(
-    State(state): State<AppState<O>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-) -> Response {
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({
-            "platform": reveal_platform(&state, peer, &headers, false).map(Platform::label),
-        })),
-    )
-        .into_response()
-}
-
 fn reveal_error(status: StatusCode, code: &str) -> Response {
     (status, Json(serde_json::json!({ "code": code }))).into_response()
 }
@@ -300,9 +262,7 @@ pub(crate) fn reveal_route<O: Owner>() -> axum::routing::MethodRouter<AppState<O
 fn reveal_route_with<O: Owner, R: RevealRunner>(
     runner: R,
 ) -> axum::routing::MethodRouter<AppState<O>> {
-    axum::routing::get(reveal_capability::<O>)
-        .post(reveal::<O, R>)
-        .layer(Extension(runner))
+    axum::routing::post(reveal::<O, R>).layer(Extension(runner))
 }
 
 async fn reveal<O: Owner, R: RevealRunner>(
@@ -312,7 +272,7 @@ async fn reveal<O: Owner, R: RevealRunner>(
     Extension(runner): Extension<R>,
     Json(target): Json<RevealTarget>,
 ) -> Response {
-    let Some(platform) = reveal_platform(&state, peer, &headers, true) else {
+    let Some(platform) = crate::locations::reveal_platform(&state, Some(peer), &headers) else {
         return reveal_error(StatusCode::FORBIDDEN, "not_local");
     };
     if target.version < 1 || target.thread_id.is_empty() || target.artifact_id.is_empty() {
@@ -668,9 +628,9 @@ mod reveal_tests {
     }
     #[tokio::test]
     async fn no_auth_artifact_reveal_routes_require_a_direct_same_origin_browser() {
-        let Some(platform) = Platform::current() else {
+        if Platform::current().is_none() {
             return;
-        };
+        }
         let root = crate::startup_attempt::ProgressTestDir::new();
         let path = root.path().join("report.txt");
         std::fs::write(&path, "fixture").unwrap();
@@ -724,36 +684,19 @@ mod reveal_tests {
                 true,
             ),
         ] {
-            let request = |method: &str| {
-                let mut req = Request::builder()
-                    .method(method)
-                    .uri("/artifact-reveal")
-                    .header(header::HOST, host)
-                    .header("sec-fetch-site", site);
-                if method == "POST" {
-                    req = req
-                        .header(header::ORIGIN, origin)
-                        .header(header::CONTENT_TYPE, "application/json");
-                }
-                let mut req = req
-                    .body(Body::from(if method == "POST" {
-                        r#"{"thread_id":"lead","artifact_id":"report","version":2}"#
-                    } else {
-                        ""
-                    }))
-                    .unwrap();
-                req.extensions_mut().insert(ConnectInfo(
-                    "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
-                ));
-                req
-            };
-            let cap = app.clone().oneshot(request("GET")).await.unwrap();
-            assert_eq!(cap.status(), StatusCode::OK);
-            let cap =
-                serde_json::from_slice::<Value>(&to_bytes(cap.into_body(), 512).await.unwrap())
-                    .unwrap();
-            assert_eq!(cap, json!({"platform":allowed.then(|| platform.label())}));
-            let reveal = app.clone().oneshot(request("POST")).await.unwrap();
+            let mut req = Request::post("/artifact-reveal")
+                .header(header::HOST, host)
+                .header("sec-fetch-site", site)
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"thread_id":"lead","artifact_id":"report","version":2}"#,
+                ))
+                .unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            let reveal = app.clone().oneshot(req).await.unwrap();
             assert_eq!(
                 reveal.status(),
                 if allowed {

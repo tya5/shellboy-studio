@@ -37,20 +37,11 @@ export const CAPABILITY_ARTIFACTS = "artifact.list.page";
 type ArtifactKey = { artifact_id: string; version: number };
 export type ArtifactContentTarget = ArtifactKey & { thread: ThreadContext };
 
-export type ArtifactRevealPlatform = "finder" | "explorer" | "folder";
 export type ArtifactRevealError = "not_local" | "unknown_artifact" | "file_unavailable" | "busy" | "reveal_failed";
 
 /** Same-origin artifact actions for this store, not an HTTP route to another owner. */
 export class ArtifactFiles {
   constructor(private readonly binding: OwnerBinding, private readonly request?: PageFileEffects["request"]) {}
-
-  async revealPlatform(signal: AbortSignal): Promise<ArtifactRevealPlatform | undefined> {
-    if (!this.request) return;
-    const response = await this.request("/artifact-reveal", { credentials: "same-origin", cache: "no-store", signal });
-    if (!response.ok) return;
-    const { platform } = await response.json();
-    if (platform === "finder" || platform === "explorer" || platform === "folder") return platform;
-  }
 
   /** The bridge resolves this key against the owner; this call never accepts a path. */
   async artifactContent({ thread, ...key }: ArtifactContentTarget, action: "preview" | "open", signal?: AbortSignal): Promise<Response> {

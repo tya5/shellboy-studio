@@ -26,10 +26,10 @@ function useLocationRow({ model, row, owner, locations, kind, path }: { model: A
   const instance = info ? info.instance_id : null;
   const epoch = info ? info.operation_epoch : null;
   const current = () => peekOwnerScope(model.data) === owner && model.data.ownerLocations.peek() === locations;
-  const local = model.data.localReveal.value && instance && epoch;
+  const local = model.data.revealPlatform.value && instance && epoch;
   const reveal = () => {
     if (!instance || !epoch) return;
-    if ((revealPending.current?.owner === owner && revealPending.current.locations === locations) || !current() || !model.data.localReveal.peek()) return;
+    if ((revealPending.current?.owner === owner && revealPending.current.locations === locations) || !current() || !model.data.revealPlatform.peek()) return;
     const attempt = { owner, locations };
     revealPending.current = attempt;
     setFeedback(undefined);

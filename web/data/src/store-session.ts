@@ -1,6 +1,6 @@
 import type { NamedWatch } from "./named-request-cut";
 import type { LinkEvent } from "./link";
-import type { OwnerInfo, OwnerLocations, OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
+import type { OwnerInfo, OwnerLocations, OwnerState, PathBrowse, RevealPlatform, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
 import type { StartupProgressRecord } from "./startup-progress";
 
 export type OwnerView = { state: "unknown" } | OwnerState;
@@ -72,7 +72,8 @@ export type SessionState = {
   startupProgress: StartupProgressRecord | null;
   startupStage: StartupStage | null;
   pathBrowse: PathBrowse | undefined;
-  localReveal: boolean;
+  /** The file manager this browser may open on this computer. A launch fact, kept over a closed socket. */
+  revealPlatform: RevealPlatform | undefined;
   /** The enrolled Studio named by the bridge's hello: `undefined` before the first hello, `null` when none (Studio issue 600). A launch fact, kept over a closed socket. */
   enrolledOwner?: string | null;
   coreManagement: boolean;
@@ -92,7 +93,7 @@ export function initSession(): SessionState {
   return {
     owner: { state: "unknown" }, desktop: false, loginStartup: false, team: false, localAttachments: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
-    pathBrowse: undefined, localReveal: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
+    pathBrowse: undefined, revealPlatform: undefined, coreManagement: false, invalidFrames: { count: 0, last: undefined },
     readEpoch: 0, connectionGeneration: 0, watchQueued: false,
   };
 }
@@ -190,7 +191,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const moved = identity === "moved";
       const startup = frame.t === "hello" ? {
         desktop: frame.desktop === true, loginStartup: frame.login_startup === true, team: frame.owner_mark !== undefined,
-        releaseNotice: frame.release_notice ?? null, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
+        releaseNotice: frame.release_notice ?? null, localAttachments: frame.local_attachments === true, pathBrowse: frame.path_browse, revealPlatform: frame.reveal_platform ?? undefined,
         enrolledOwner: frame.enrolled_owner,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir,

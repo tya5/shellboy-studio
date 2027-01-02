@@ -559,11 +559,12 @@ async fn ws_upgrade<O: Owner>(
         return (StatusCode::SERVICE_UNAVAILABLE, "too many sessions").into_response();
     };
     let has_origin = header_str(&headers, header::ORIGIN).is_some();
-    let local_reveal = crate::locations::available(
+    let reveal_platform = crate::locations::reveal_platform(
         &state,
         peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
         &headers,
-    );
+    )
+    .map(crate::artifact_content::Platform::label);
     let login_startup = login_startup_here(&state, &headers);
     let enrolled_owner = crate::enrolled::hello_owner(&state, &headers);
     upgrade
@@ -577,7 +578,7 @@ async fn ws_upgrade<O: Owner>(
                 owner_state,
                 ws::HelloContext {
                     has_origin,
-                    local_reveal,
+                    reveal_platform,
                     login_startup,
                     enrolled_owner,
                     owner_mark,

@@ -93,7 +93,7 @@ fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
 #[derive(Default)]
 pub struct HelloContext {
     pub has_origin: bool,
-    pub local_reveal: bool,
+    pub reveal_platform: Option<&'static str>,
     pub login_startup: bool,
     pub enrolled_owner: Option<String>,
     pub owner_mark: Option<String>,
@@ -108,7 +108,7 @@ pub async fn session<O: Owner>(
 ) {
     let HelloContext {
         has_origin,
-        local_reveal,
+        reveal_platform,
         login_startup,
         enrolled_owner,
         owner_mark,
@@ -129,7 +129,7 @@ pub async fn session<O: Owner>(
         bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
         core_management: true,
         path_browse: path_browse(&state),
-        local_reveal,
+        reveal_platform,
         local_attachments: crate::composer_images::local_attachments(&state),
         enrolled_owner,
         owner_mark,

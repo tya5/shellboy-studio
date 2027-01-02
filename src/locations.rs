@@ -52,14 +52,17 @@ pub(crate) async fn observe(owner: &impl Owner, instance: &str, epoch: &str) -> 
     })
 }
 
-pub(crate) fn available<O: Owner>(
+/// The file manager this browser may open: a local Core, and a browser on this computer. One rule for
+/// Settings' locations and for artifacts; the hello tells the page (Studio issue 769).
+pub(crate) fn reveal_platform<O: Owner>(
     state: &AppState<O>,
     peer: Option<SocketAddr>,
     headers: &HeaderMap,
-) -> bool {
-    state.owner.is_local_ipc()
-        && Platform::current().is_some()
-        && admit(state, peer, headers, RequestKind::Post) == Some(BrowserAccess::Local)
+) -> Option<Platform> {
+    (state.owner.is_local_ipc()
+        && admit(state, peer, headers, RequestKind::Post) == Some(BrowserAccess::Local))
+    .then(Platform::current)
+    .flatten()
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -118,10 +121,7 @@ async fn reveal_with<O: Owner>(
     request: Request,
     runner: &impl RevealRunner,
 ) -> Response {
-    if !available(state, peer, headers) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let Some(platform) = Platform::current() else {
+    let Some(platform) = reveal_platform(state, peer, headers) else {
         return StatusCode::FORBIDDEN.into_response();
     };
     let Some(value) = selected_path(state, &request) else {
@@ -316,12 +316,12 @@ mod tests {
                 .status(),
                 StatusCode::FORBIDDEN
             );
-            assert!(!available(&no_auth, peer, &browser));
+            assert!(reveal_platform(&no_auth, peer, &browser).is_none());
         }
         assert!(runner.0.lock().unwrap().is_empty());
         browser.insert(header::HOST, "127.0.0.1:8751".parse().unwrap());
         browser.insert(header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap());
-        assert!(available(&no_auth, peer, &browser));
+        assert!(reveal_platform(&no_auth, peer, &browser).is_some());
         assert_eq!(
             reveal_with(
                 &no_auth,
