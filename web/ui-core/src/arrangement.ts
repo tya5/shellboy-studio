@@ -162,6 +162,7 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
     });
     return activate(changed, target.key);
   }
+  if (act.kind !== "place" && act.kind !== "show" && act.kind !== "right" && act.kind !== "below") return state;
   const anchor = act.anchor ?? state.current;
   const column = columnFor(state, anchor);
   if (!column) return state;
