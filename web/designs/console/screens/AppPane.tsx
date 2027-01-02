@@ -43,7 +43,7 @@ export function appTabEntries(model: AppModel, id: string): MenuEntry[] {
     ...(tab.errors.length ? [{ key: "app-errors", icon: "status.error" as const, label: t("apps.errors", { n: tab.errors.length }), disabled: true, disabledReason: tab.errors.at(-1)!.message },
       ...(thread && tab.threadState === "ok" ? [{ key: "app-send", icon: "composer.send" as const, label: t("apps.sendErrors"), disabled: tab.send.kind === "sending", disabledReason: t("activity.actionPending"), onSelect: () => void apps.sendErrors(tab.name, tab.query) }] : []),
       { key: "app-clear", icon: "action.delete" as const, label: t("apps.dismissErrors"), onSelect: () => apps.dismissErrors(tab.name, tab.query) }] : []),
-    { key: "app-reload", icon: "action.refresh", label: t(tab.launch ? "apps.reopenTab" : "apps.reloadTab"), disabled: !!tab.reloading, onSelect: () => void apps.reload(tab.id) },
+    { key: "app-reload", icon: "action.refresh", label: t(tab.launch === "ended" || tab.launch === "unconfirmed" ? "apps.reopenTab" : "apps.reloadTab"), disabled: !!tab.reloading, onSelect: () => void apps.reload(tab.id) },
     ...(tab.launchRefusal ? [] : [{ key: "app-standalone", icon: "app.open" as const, label: t("apps.openStandalone"), onSelect: () => { open(standalonePath(tab), "_blank", "noopener"); } }]),
     ...startEntry(model, tab),
   ];

@@ -240,7 +240,7 @@ async function openBoard(ownerMark?: string, questions?: readonly string[]) {
   const action = async () => { const label = (await entry()).textContent!.trim(); click(rowMenu()!); return label; };
   const reload = async () => click(await entry());
   /** The menu is closed until the person opens it, so a wait reads the App's launch, and `action` reads the menu. */
-  const ended = (yes: boolean) => p.shown(() => !!p.model.apps.tabs.value[0]?.launch === yes);
+  const ended = (yes: boolean) => p.shown(() => (typeof p.model.apps.tabs.value[0]?.launch === "string") === yes);
   /** What Studio says of the launch on the next connection; a refusal is no word on it. */
   const judged = (verdict: "stands" | "ended" | "refused") => {
     const { answer } = p.db;

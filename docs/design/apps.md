@@ -72,7 +72,8 @@ What an opaque origin costs, and how each is handled:
 The host retains one version per demanded Thread (at most the Hub's 64 watch IDs),
 plus one for list changes. Each demand expires 30 s after its last wait returns
 or is cancelled, independently of other demands; the session is released after
-the last demand expires. Returning to retired demand or crossing a Hub resync
+the last demand expires. A new Thread at capacity receives `busy` without
+displacing existing readers. Returning to retired demand or crossing a Hub resync
 produces a gap. The same
 launch's unfinished bootstrap read follows the next successful launch
 confirmation in the browser; it is the only call automatically reissued.
