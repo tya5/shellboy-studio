@@ -64,6 +64,7 @@ The module-private glyph registry pairs each factory with the artwork’s left i
 | `connection.item` | Identifies a configured connection in a list. | Lucide `plug` (`icons/plug.svg`) |
 | `artifact.detail` | Open artifact details in the current panel. | Lucide `chevronRight` (`icons/chevron-right.svg`) |
 | `artifact.reveal` | Reveal the artifact in its local parent folder. | Lucide `folderOpen` (`icons/folder-open.svg`) |
+| `artifact.download` | Save a file to this device: in a file's frame, an artifact row and the image viewer. | Lucide `download` (`icons/download.svg`) |
 | `settings.appearance` | Identify Appearance settings. | Lucide `palette` (`icons/palette.svg`) |
 | `settings.general` | Identify the General settings section. | Lucide `settings` (`icons/settings.svg`) |
 | `settings.connections` | Identify the Connections settings section. | Lucide `plug` (`icons/plug.svg`) |

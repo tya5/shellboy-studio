@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 export type ImageRead = { url: string; generation: number };
 
-type NativeImage = { src: string; onLoad?: () => void; onError?: () => void };
+export type NativeImage = { src: string; onLoad?: () => void; onError?: () => void };
 
 /** Mounted by authorized occurrence, not by connection or snapshot. */
 export function RetainedImage({ read, image, unavailable, pending }: {

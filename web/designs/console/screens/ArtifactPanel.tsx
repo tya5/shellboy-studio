@@ -1,138 +1,87 @@
 import { panelPageState, subjectState, sectionRetry } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
-import type { ComponentProps } from "preact";
-import { SchedulerContext } from "../system/scheduler-context";
-import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type RevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
+import type { ComponentChildren, ComponentProps } from "preact";
+import { Cancel, pageContinuationBlock, shownFileUrl, type ArtifactContentTarget, type ArtifactFiles, type ArtifactSummary, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button } from "../system/components/Button";
-import { ACTION_PENDING, blocked, LOST_CONNECTION, running } from "../system/connection-status";
+import { blocked, LOST_CONNECTION } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
-import { Icon } from "../system/components/Icon";
-import { IconButton } from "../system/components/Button";
-import type { IconRole } from "../system/components/Icon";
+import { mediaByType } from "../system/components/MediaFrame";
+import type { NativeImage } from "../system/components/RetainedImage";
+import { FileFrame, type FrameFile } from "./FileFrame";
+import { fileBlock, noFiles, saveFile, useFileAttempts } from "./file-actions";
 
 import { useSignal } from "@preact/signals";
 import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionState } from "./artifact-panel-state";
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
-import { ownerScope, peekOwnerScope, type OwnerScope } from "../../../ui-core/src/owner-connection";
+import { ownerScope, peekOwnerScope, scopeInfo } from "../../../ui-core/src/owner-connection";
 
 const media = (mime: string | null) => mime?.split(";", 1)[0]?.trim().toLowerCase();
-function artifactIcon(mime: string | null): IconRole {
-  const kind = media(mime);
-  return kind?.startsWith("image/") ? "artifact.image" : kind?.startsWith("text/") ? "artifact.text"
-    : kind === "application/pdf" ? "artifact.pdf" : "artifact.unknown";
-}
 
-function fileArtifact(uri: string, platform: RevealPlatform): boolean {
-  if (platform === "explorer" ? /^[a-z]:[\\/]/i.test(uri) : uri.startsWith("/")) return true;
+/** A file on the Core's own disk, which the bridge reads; anything else has its own way to open. */
+function localFile(uri: string): boolean {
+  if (/^(?:\/|[a-z]:[\\/])/i.test(uri)) return true;
   try {
     const url = new URL(uri);
-    return url.protocol === "file:" && !url.host && !url.search && !url.hash
-      && (platform !== "explorer" || /^\/[a-z]:\//i.test(url.pathname));
+    return url.protocol === "file:" && !url.host && !url.search && !url.hash;
   } catch { return false; }
 }
 
-type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
-
-function useRevealAction(files: ArtifactFiles, owner: OwnerScope, target: ArtifactContentTarget | undefined, platform?: RevealPlatform) {
-  const scheduler = useContext(SchedulerContext);
-  const scope = useMemo(() => ({}), [files, owner, target?.thread.owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
-  const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
-  const timer = useRef<() => void>();
-  const abortRef = useRef<AbortController>();
-  useLayoutEffect(() => () => {
-    abortRef.current?.abort();
-    timer.current?.();
-  }, [scope]);
-  const active = artifactReadIn(read.value, scope);
-  const reveal = async () => {
-    if (!target || !platform) return;
-    const previous = artifactReadIn(read.peek(), scope);
-    if (previous && previous.result === undefined) return;
-    const request = { scope };
-    const abort = new AbortController();
-    abortRef.current = abort;
-    timer.current?.();
-    read.value = transitionArtifactRead(read.peek(), { type: "request", request });
-    let error: ArtifactRevealError | undefined;
-    try { error = await files.revealArtifact(target, abort.signal); }
-    catch { error = "reveal_failed"; }
-    if (abort.signal.aborted) return;
-    read.value = transitionArtifactRead(read.peek(), { type: "result", request, value: error ?? "revealed" });
-    if (!error) timer.current = scheduler.timeout(() => { read.value = transitionArtifactRead(read.peek(), { type: "clear", request }); }, 1500);
-  };
-  const status: RevealStatus | undefined = active && (active.result ?? "busy_request");
-  return { status, reveal };
+function fileName(uri: string): string {
+  const last = uri.split(/[\\/]/).filter(Boolean).at(-1) ?? uri;
+  if (!/^file:/i.test(uri)) return last;
+  try { return decodeURIComponent(last); } catch { return last; }
 }
 
-function artifactRevealView(t: AppModel["t"]["value"], platform: RevealPlatform | undefined, status: RevealStatus | undefined, reveal: () => void) {
-  if (!platform) return {};
-  const label = t(`artifact.reveal.${platform}`);
-  const action = <IconButton glyph="artifact.reveal" label={label} state={status === "busy_request" ? running(t("activity.actionPending")) : undefined} onClick={reveal} />;
-  const feedback = <><span role="status" data-artifact-reveal-status="" class={status === "revealed" ? "artifact-reveal-message" : undefined}>{status === "revealed" ? t("artifact.reveal.revealed") : null}</span>
-    {status && status !== "busy_request" && status !== "revealed" ? <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${status}`)}</span> : null}</>;
-  return { action, feedback };
+/** One version's file: where the bridge serves it, and how this computer shows it in its folder. */
+function versionFile(model: AppModel, thread: string, artifact: string, version: number): Pick<FrameFile, "url" | "reveal"> {
+  const info = scopeInfo(ownerScope(model.data));
+  const connected = model.connection.value === "connected";
+  const target = { thread: model.data.threadContext(thread), artifact_id: artifact, version };
+  return {
+    url: connected && info?.instance_id && info.operation_epoch
+      ? shownFileUrl("artifact-file", info.instance_id, info.operation_epoch, thread, artifact, String(version)) : undefined,
+    reveal: async signal => {
+      const error = await model.data.artifactFiles.revealArtifact(target, signal).catch(() => "reveal_failed" as const);
+      return error && `artifact.reveal.${error}`;
+    },
+  };
 }
 
 type ArtifactPage = AppModel["artifacts"]["list"]["state"]["value"];
-type ArtifactAttempt = { controller: AbortController; status: RevealStatus; clear?: () => void };
 
 export function useArtifactListRows(model: AppModel | undefined, page: ArtifactPage | undefined,
   onSelect?: (id: string, opener: HTMLButtonElement) => void): ListRowSpec[] {
   const owner = model && ownerScope(model.data);
-  const files = model?.data.artifactFiles;
-  const platform = model?.data.revealPlatform.value;
-  const scheduler = useContext(SchedulerContext);
-  const attempts = useMemo(() => new Map<string, ArtifactAttempt>(), [owner, platform, files, scheduler]);
-  const [, update] = useState(0);
-  const notify = () => update(n => n + 1);
+  const attempts = useFileAttempts(owner);
   const key = (row: ArtifactSummary) => JSON.stringify([row.thread_id, row.artifact_id, row.latest.version, row.latest.uri]);
-  useLayoutEffect(() => () => {
-    for (const request of attempts.values()) { request.controller.abort(); request.clear?.(); }
-    attempts.clear();
-  }, [attempts]);
   useLayoutEffect(() => {
-    const selected = new Set(page?.items.map(key));
-    for (const [id, request] of attempts) {
-      if (selected.has(id)) continue;
-      request.controller.abort(); request.clear?.(); attempts.delete(id);
-    }
-  }, [attempts, page?.items]);
-  if (!model || !files) return [];
+    const listed = new Set(page?.items.map(key));
+    attempts.forget(id => listed.has(id));
+  }, [page?.items]);
+  if (!model) return [];
   const t = model.t.value;
   const selected = model.panelOpener.value.outputs;
-  const lost = model.connection.value !== "connected";
-  const reveal = async (row: ArtifactSummary) => {
-    const id = key(row);
-    const prior = attempts.get(id);
-    if (prior?.status === "busy_request" || peekOwnerScope(model.data) !== owner) return;
-    prior?.clear?.();
-    const request: ArtifactAttempt = { controller: new AbortController(), status: "busy_request" };
-    attempts.set(id, request); notify();
-    let failure: ArtifactRevealError | undefined;
-    try {
-      failure = await files.revealArtifact({ thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version }, request.controller.signal);
-    } catch { failure = "reveal_failed"; }
-    if (request.controller.signal.aborted || attempts.get(id) !== request) return;
-    request.status = failure ?? "revealed"; notify();
-    if (!failure) request.clear = scheduler.timeout(() => {
-      if (attempts.get(id) === request) { attempts.delete(id); notify(); }
-    }, 1500);
-  };
+  const platform = model.data.revealPlatform.value;
+  const readable = model.data.pathBrowse.value === "available";
   return page?.items.map((row): ListRowSpec => {
-    const local = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
-    const status = attempts.get(key(row))?.status;
-    return { family: "list", id: row.artifact_id, title: row.latest.title, mark: { kind: "icon", icon: artifactIcon(row.latest.mime) },
-      line2: { left: row.latest.version > 1 ? { kind: "revision", version: row.latest.version } : undefined, right: { kind: "compact-date", iso: row.updated_at } },
+    const { latest } = row, id = key(row);
+    const file = readable && localFile(latest.uri) ? versionFile(model, row.thread_id, row.artifact_id, latest.version) : undefined;
+    const said = attempts.said(id);
+    // The row's one control: the folder on this computer, the file itself on any other.
+    const act = (run: () => void) => ({ kind: "icon", block: fileBlock(model, said.running), run } as const);
+    return { family: "list", id: row.artifact_id, title: latest.title, mark: { kind: "icon", icon: mediaByType(latest.mime).icon },
+      line2: { left: latest.version > 1 ? { kind: "revision", version: latest.version } : undefined, right: { kind: "compact-date", iso: row.updated_at } },
       selected: !!onSelect && selected?.kind === "artifact" && selected.id === row.artifact_id,
-      control: local ? { kind: "icon", icon: "artifact.reveal", label: t(`artifact.reveal.${local}`), block: lost ? { kind: "connection" } : status === "busy_request" ? { kind: "running", words: t(ACTION_PENDING) } : undefined, run: () => void reveal(row) } : undefined,
-      artifactReveal: local ? { status } : undefined,
+      control: !file ? undefined : platform
+        ? { ...act(() => attempts.run(id, file.reveal, "artifact.reveal.revealed")), icon: "artifact.reveal", label: t(`artifact.reveal.${platform}`) }
+        : { ...act(() => { if (file.url) attempts.run(id, saveFile(model, file.url)); }), icon: "artifact.download", label: t("artifact.download") },
+      fileAction: file && said,
       target: onSelect ? { kind: "open", open: opener => onSelect(row.artifact_id, opener) } : { kind: "none" },
     };
   }) ?? [];
@@ -164,29 +113,18 @@ export function artifactAction(version: ArtifactVersion, desktop: boolean) {
     const url = new URL(version.uri);
     if (url.protocol === "https:" || url.protocol === "http:") return { kind: "link", href: url.href } as const;
   } catch { /* Plain absolute paths are not URLs. */ }
-  const local = /^(?:file:|\/|[a-z]:[\\/])/i.test(version.uri);
-  if (!local) return;
-  if (mime.startsWith("image/") || mime.startsWith("text/") && mime !== "text/html") return { kind: "preview", mime } as const;
+  if (!localFile(version.uri)) return;
+  if (mime.startsWith("text/") && mime !== "text/html") return { kind: "preview", mime } as const;
   // One HTML file is shown as a static page in the same frame.
   if (mime === "text/html") return { kind: "page" } as const;
   if (desktop && mime === "application/pdf") return { kind: "open" } as const;
 }
 
-type PreviewContent = { kind: "image" | "text"; value: string } | "unavailable";
+type PreviewContent = { text: string } | "unavailable";
 
-async function readPreview(files: ArtifactFiles, target: ArtifactContentTarget, mime: string, signal: AbortSignal): Promise<PreviewContent> {
+async function readPreview(files: ArtifactFiles, target: ArtifactContentTarget, signal: AbortSignal): Promise<PreviewContent> {
   const response = await files.artifactContent(target, "preview", signal);
-  if (response.status !== 200) return "unavailable";
-  if (!mime.startsWith("image/")) return { kind: "text", value: await response.text() };
-  const bytes = await response.blob();
-  if (signal.aborted) return "unavailable";
-  const value = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(bytes.slice(0, bytes.size, mime));
-  });
-  return { kind: "image", value };
+  return response.status === 200 ? { text: await response.text() } : "unavailable";
 }
 
 function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContentTarget | undefined, mime: string | undefined) {
@@ -199,7 +137,7 @@ function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContent
     const publish = (value: PreviewContent) => {
       state.value = transitionArtifactRead(state.peek(), { type: "result", request, value });
     };
-    void readPreview(files, target, mime, abort.signal).then(publish, () => publish("unavailable"));
+    void readPreview(files, target, abort.signal).then(publish, () => publish("unavailable"));
     return () => {
       state.value = transitionArtifactRead(state.peek(), { type: "clear", request });
       abort.abort();
@@ -208,26 +146,24 @@ function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContent
   return artifactReadIn(state.value, scope)?.result;
 }
 
-/** Outputs image previews open the shared image viewer. */
-function PreviewImage({ src, alt }: { src: string; alt: string }) {
+/** An artifact's picture opens the shared image viewer. */
+function ArtifactPicture({ image, alt }: { image: NativeImage; alt: string }) {
   const viewer = useContext(ImageViewerHost);
-  return viewer ? <ImageViewerOpener label={alt} fill onOpen={opener => viewer([{ src, alt }], 0, opener)}><img src={src} alt={alt} /></ImageViewerOpener>
-    : <img src={src} alt={alt} />;
+  const picture = <img {...image} alt={alt} />;
+  return viewer ? <ImageViewerOpener label={alt} onOpen={opener => viewer([{ src: image.src, alt }], 0, opener)}>{picture}</ImageViewerOpener> : picture;
 }
 
-function PreviewView({ t, mime, title, content }: { t: AppModel["t"]["value"]; mime: string; title: string; content: PreviewContent | undefined }) {
+function PreviewView({ t, mime, content }: { t: AppModel["t"]["value"]; mime: string; content: PreviewContent | undefined }) {
   return <div class="artifact-preview" aria-label={t("artifact.preview")}>
     {content === undefined ? <p role="status">{t("artifact.loading")}</p> : content === "unavailable" ? <p role="status">{t("artifact.noPreview")}</p>
-      : content.kind === "image" ? <PreviewImage src={content.value} alt={title} />
-      : mime === "text/markdown" ? <Markdown text={content.value} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
-      : <pre>{content.value}</pre>}
+      : mime === "text/markdown" ? <Markdown text={content.text} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
+      : <pre>{content.text}</pre>}
   </div>;
 }
 
-type DetailIntent = { type: "select"; version: number | undefined } | { type: "more" | "open" | "reveal" | "retryHistory" };
+type DetailIntent = { type: "select"; version: number | undefined } | { type: "more" | "open" | "retryHistory" };
 
 export function ArtifactDetail({ model }: { model: AppModel }) {
-  const platform = model.data.revealPlatform.value;
   const cut = model.artifacts.history.state.value;
   const row = cut.header;
   const [versionState, setVersionState] = useState<ArtifactVersionState>({});
@@ -248,11 +184,13 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
     return () => cancel.cancel();
   }, [versionScope]);
   const result = artifactReadIn(versionState.read, versionScope)?.result;
-  const version = selectedArtifactVersion(versionState, versionScope, row);
+  const selected = selectedArtifactVersion(versionState, versionScope, row);
+  // The version on the page stays until the chosen one is read: the frame and the facts change together.
+  const held = useRef<ArtifactVersion>();
+  if (selected) held.current = selected;
+  const version = selected ?? (result === "refused" ? undefined : held.current);
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
   const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
-  const localPlatform = version && platform && fileArtifact(version.uri, platform) ? platform : undefined;
-  const reveal = useRevealAction(model.data.artifactFiles, owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;
   const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
   const preview = usePreview(model.data.artifactFiles, contentScope, model.connection.value === "connected" ? target : undefined, mime);
@@ -262,7 +200,6 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
       case "select": setVersionState(state => transitionArtifactVersion(state, event)); return;
       case "retryHistory": void (cut.loaded ? model.artifacts.history.refreshPrefix() : model.artifacts.history.refresh()); return;
       case "more": void model.artifacts.history.more(); return;
-      case "reveal": if (localPlatform) void reveal.reveal(); return;
       case "open": {
         if (!target || action?.kind !== "open" || model.connection.peek() !== "connected") return;
         const request = { scope: contentScope };
@@ -274,30 +211,39 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
       }
     }
   };
-  return <ArtifactDetailView view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, platform: localPlatform,
-    revealStatus: reveal.status, preview, failed: result === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
+  const frame = row && version && localFile(version.uri) ? <VersionFrame key={JSON.stringify([thread, artifact, version.version, version.uri])} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} /> : null;
+  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: result === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
     disconnected: model.connection.value !== "connected" }} onIntent={intent} />;
+}
+
+/** The version's file in the shared frame, above its facts (Studio issue 769). */
+function VersionFrame({ model, thread, artifact, version }: { model: AppModel; thread: string; artifact: string; version: ArtifactVersion }) {
+  const browse = model.data.pathBrowse.value;
+  const found = browse === "available" ? versionFile(model, thread, artifact, version.version) : undefined;
+  return <FileFrame model={model} media={mediaByType(version.mime)} name={fileName(version.uri)} path={version.uri} words={noFiles(browse)}
+    file={found && { ...found, read: found.url && { url: found.url, generation: model.data.connectionGeneration.value } }}
+    picture={image => <ArtifactPicture image={image} alt={version.title} />} />;
 }
 
 export type ArtifactDetailViewState = {
   t: AppModel["t"]["value"]; lang: string; cut: AppModel["artifacts"]["history"]["state"]["value"];
   selection: number | undefined; version: ArtifactVersion | undefined; action: ReturnType<typeof artifactAction>;
-  platform: RevealPlatform | undefined; revealStatus: RevealStatus | undefined; preview: PreviewContent | undefined;
+  preview: PreviewContent | undefined;
   failed: boolean; openFailed: boolean;
   /** Open is placed by the version and the desktop record; the lost connection only blocks it (Studio issue 603). */
   disconnected: boolean;
 };
 
-export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailViewState; onIntent(event: DetailIntent): void }) {
-  const { t, lang, cut, selection, version, action, platform, revealStatus, preview, failed, openFailed, disconnected } = view;
+export function ArtifactDetailView({ view, frame, onIntent }: { view: ArtifactDetailViewState; frame?: ComponentChildren; onIntent(event: DetailIntent): void }) {
+  const { t, lang, cut, selection, version, action, preview, failed, openFailed, disconnected } = view;
   const row = cut.header;
   const artifact = row?.artifact_id;
-  const { action: reveal, feedback } = artifactRevealView(t, platform, revealStatus, () => onIntent({ type: "reveal" }));
   const retry = { run: () => onIntent({ type: "retryHistory" }), busy: cut.loading || cut.refreshing, blockedBy: cut.transportReady === false ? "connection" as const : undefined };
   if (!row) return <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),
     state: subjectState({ loaded: !!cut.loaded, firstLoading: cut.loading, error: cut.error, readiness: cut.transportReady === false ? "unavailable" : "ready" }),
     failureSubject: t("artifact.versions"), retry, rows: [] }} />;
   return <div class="stack">
+    {frame}
     <Section t={t} language={lang} subject="artifact-detail" spec={{ title: row.latest.title, state: "ready",
       headingAction: action?.kind === "open" ? { kind: "action", label: t("artifact.open"), block: blocked(disconnected ? LOST_CONNECTION : undefined, t), run: () => onIntent({ type: "open" }) } : undefined,
       rows: [
@@ -307,10 +253,9 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       ...(version ? [{ family: "property", id: "uri", label: "URI", value: { kind: "path", path: version.uri }, editor: { kind: "copy", text: version.uri, label: t("artifact.copyPath") } } satisfies PropertyRowSpec] : []),
     ] }} />
     {version ? <>
-      {platform ? <>{reveal}{feedback}</> : null}
       {action && (action.kind === "app" || action.kind === "page") && artifact && selection === undefined ? <a class="nav-link" href={formatRoute({ view: "conversation", appName: artifact })}>{t(action.kind === "app" ? "artifact.openApp" : "artifact.openPage")}</a> : null}
       {action?.kind === "link" ? <a class="nav-link" href={action.href} target="_blank" rel="noopener noreferrer">{t("artifact.open")}</a> : null}
-      {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} title={version.title} content={preview} /> : null}
+      {action?.kind === "preview" ? <PreviewView t={t} mime={action.mime} content={preview} /> : null}
       {openFailed ? <Notice tone="bad">{t("artifact.openFailed")}</Notice> : null}
     </> : failed ? <Notice tone="bad">{t("artifact.failed")}</Notice> : <p role="status">{t("artifact.loading")}</p>}
     {(selection !== undefined || row.latest.version > 1 || readFailed(cut.error)) && <Section t={t} language={lang} subject="artifact-history" spec={{ title: t("artifact.versions"),

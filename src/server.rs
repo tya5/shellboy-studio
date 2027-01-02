@@ -41,6 +41,8 @@ pub struct Shared<O> {
     pub config: ServerConfig,
     pub global: Arc<Semaphore>,
     pub(crate) page_reads: crate::page_reads::PageReads,
+    /// The files this bridge streams to downloads (`shown_file::MAX_DOWNLOADS`).
+    pub(crate) downloads: Arc<Semaphore>,
     pub apps: Arc<Apps<O>>,
     pub cancel: CancellationToken,
     pub launcher: Option<crate::launcher::Control>,
@@ -87,6 +89,7 @@ impl<O: Owner> Shared<O> {
             config,
             global,
             page_reads: apps.page_reads.clone(),
+            downloads: Arc::new(Semaphore::new(crate::shown_file::MAX_DOWNLOADS)),
             apps,
             cancel,
             launcher: None,
@@ -163,12 +166,16 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         )
         .route("/location-reveal", post(crate::locations::reveal::<O>))
         .route(
-            "/markdown-image/{instance}/{epoch}/{path}",
-            get(crate::markdown_image::image::<O>),
+            "/message-file/{instance}/{epoch}/{path}",
+            get(crate::shown_file::message::<O>),
+        )
+        .route(
+            "/artifact-file/{instance}/{epoch}/{thread}/{artifact}/{version}",
+            get(crate::shown_file::artifact::<O>),
         )
         .route(
             "/attachment-image/{instance}/{epoch}/{thread}/{attachment}",
-            get(crate::markdown_image::attachment::<O>),
+            get(crate::shown_file::saved_image::<O>),
         )
         .route(
             "/ws",

@@ -24,7 +24,6 @@ pub mod hub;
 pub mod launcher;
 mod local_browser;
 mod locations;
-mod markdown_image;
 mod paired_picker;
 #[doc(hidden)]
 pub mod startup_attempt;
@@ -39,6 +38,7 @@ pub mod process;
 pub mod release_notice;
 pub mod seam;
 pub mod server;
+mod shown_file;
 mod studio_choice;
 mod studio_files;
 mod themes;

@@ -2677,7 +2677,7 @@ async fn markdown_image_serves_bounded_raster_for_selected_local_owner() {
     std::fs::write(&path, png).unwrap();
     let encoded: String =
         url::form_urlencoded::byte_serialize(path.to_str().unwrap().as_bytes()).collect();
-    let uri = format!("/markdown-image/test-owner/1/{encoded}");
+    let uri = format!("/message-file/test-owner/1/{encoded}");
     for local in [false, true] {
         let (owner, _events) = mock_transport(local, |_| {
             panic!("an absolute image needs no owner request")
@@ -2721,14 +2721,14 @@ async fn markdown_image_serves_bounded_raster_for_selected_local_owner() {
             continue;
         }
         assert_eq!(
-            get("/markdown-image/test-owner/1/chart.png", &cookie)
+            get("/message-file/test-owner/1/chart.png", &cookie)
                 .await
                 .unwrap()
                 .status(),
             StatusCode::BAD_REQUEST
         );
         let stale = get(
-            &format!("/markdown-image/test-owner/stale/{encoded}"),
+            &format!("/message-file/test-owner/stale/{encoded}"),
             &cookie,
         )
         .await

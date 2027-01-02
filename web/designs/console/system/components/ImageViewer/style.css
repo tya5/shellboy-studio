@@ -13,11 +13,9 @@
 .image-viewer-note-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--space-4)}
 .image-viewer-tools{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-8)}
 .image-viewer-group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4)}
+.image-viewer-words{font:var(--type-caption);overflow-wrap:anywhere}
 .image-viewer-zoom{font-variant-numeric:tabular-nums}
 @container app (width < 900px){
   .image-viewer[data-note]{grid-template-columns:minmax(0,1fr)}
 }
 .image-viewer-open{display:block;padding:0;border:0;background:none;color:inherit;border-radius:var(--radius);cursor:zoom-in}
-.image-viewer-open[data-fill]{inline-size:100%;block-size:100%}
-/* A filling opener keeps the contained image look of the surface it fills. */
-.image-viewer-open[data-fill] > img{display:block;margin-inline:auto;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}

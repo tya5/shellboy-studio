@@ -36,7 +36,7 @@ import type { DesignContext } from "../../../ui-core/src";
 import { threadWork } from "../../../ui-core/src/work";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
 import { childPageKey } from "../../../data/src/store";
-import { type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
+import { shownFileUrl, type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { humanPendingCut, threadChildren, threadDecisions, type ThreadChildren } from "../../../ui-core/src/panel-decisions";
 import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
@@ -188,7 +188,7 @@ function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachm
   // Whoever attached the image, the bridge reads the file at Core's row for this ID, where a Markdown
   // image may be read (Studio issue 623).
   const preview = (id: string) => model.data.pathBrowse.value === "available" && model.connection.value === "connected" && instance && epoch && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
-    ? `/attachment-image/${[instance, epoch, thread, id].map(encodeURIComponent).join("/")}` : undefined;
+    ? shownFileUrl("attachment-image", instance, epoch, thread, id) : undefined;
   const src = preview(attachment);
   const scope = model.data.sidebarOwner.value;
   const generation = model.data.connectionGeneration.value;

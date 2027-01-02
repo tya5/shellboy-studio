@@ -5,16 +5,15 @@ use crate::{
     local_browser::{BrowserAccess, RequestKind, admit},
     owner::Owner,
     server::AppState,
+    shown_file::{attach, attachment},
 };
 use axum::{
     Extension, Json,
-    body::Body,
     extract::{ConnectInfo, DefaultBodyLimit, RawQuery, State},
-    http::{HeaderMap, Method, StatusCode, header},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::Metadata,
@@ -175,18 +174,6 @@ async fn export_download<O: Owner>(
     }
 }
 
-fn attach(mut response: Response, name: &str) -> Response {
-    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20");
-    let value = format!("attachment; filename=\"download\"; filename*=UTF-8''{encoded}");
-    response.headers_mut().insert(
-        header::CONTENT_DISPOSITION,
-        value.parse().expect("encoded attachment name"),
-    );
-    response
-}
-
 pub(crate) fn route<O: Owner>(team: bool) -> MethodRouter<AppState<O>> {
     axum::routing::post(
         move |State(state),
@@ -303,30 +290,16 @@ async fn act<O: Owner>(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(Reason::InvalidPath)?;
-    let body = Body::from_stream(file.stream().map(move |chunk| {
-        let _hold = &permit;
-        chunk
-    }));
-    Ok(attach(
-        (
-            [
-                (header::CONTENT_TYPE, "application/octet-stream"),
-                (header::CACHE_CONTROL, "no-store"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            [(
-                OUTCOME,
-                if fallback {
-                    "open_failed_download"
-                } else {
-                    "download"
-                },
-            )],
-            body,
-        )
-            .into_response(),
-        original_name,
-    ))
+    let mut response = attachment(file, original_name, permit, state.cancel.clone());
+    response.headers_mut().insert(
+        OUTCOME,
+        HeaderValue::from_static(if fallback {
+            "open_failed_download"
+        } else {
+            "download"
+        }),
+    );
+    Ok(response)
 }
 
 async fn canonical(path: &Path) -> Result<PathBuf, Reason> {

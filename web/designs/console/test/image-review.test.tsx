@@ -7,6 +7,7 @@ import { useContext } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { render as drawFixture } from "../../../test/mounted-render";
+import { ShownFiles } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
 import { ConversationBinding } from "../../../ui-core/src/conversation-binding";
 import { RetainedBodies } from "../../../ui-core/src/history-bodies";
@@ -19,7 +20,6 @@ import { ImageViewerHost, areaNoteLine, boxBetween, hasArea, noteBounds, type Vi
 import { ConversationImageViewer } from "../screens/ConversationImageViewer";
 import { ConversationComposer } from "../screens/ConversationComposer";
 import { Conversation, ConversationHost } from "../screens/Conversation";
-import { artifactAction, ArtifactDetailView } from "../screens/ArtifactPanel";
 import { respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { domPublication } from "../../../test-support/dom-publication";
@@ -64,7 +64,7 @@ it("reports note bounds as whole percentages of the full image", () => {
 function viewerModel(editable = true) {
   const pageDrafts = new PageDrafts();
   const target = { thread: "lead" };
-  return { model: { t: signal(t), connection: signal<"connected" | "ownerDown">("connected"), pageDrafts, data: { canAttach: signal(true) } }, target, binding: editable ? { threadId: target.thread, capture: (current: () => boolean) => current } : undefined };
+  return { model: { t: signal(t), connection: signal<"connected" | "ownerDown">("connected"), pageDrafts, data: { canAttach: signal(true), shownFiles: new ShownFiles() } }, target, binding: editable ? { threadId: target.thread, capture: (current: () => boolean) => current } : undefined };
 }
 
 it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
@@ -132,8 +132,8 @@ function Opener({ images }: { images: readonly ViewerImage[] }) {
 it("adds area notes with percentage bounds in note order, using Pointer Events and the whole-image action", async () => {
   const { model, target, binding } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
-  const images = [{ src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-02.png", alt: "Slide 2", path: "review/deck-v2/slide-02.png" },
-    { src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-03.png", alt: "Slide 3", path: "review/deck-v2/slide-03.png" }];
+  const images = [{ src: "/message-file/i1/e/%2Freview%2Fdeck-v2%2Fslide-02.png", alt: "Slide 2", path: "review/deck-v2/slide-02.png" },
+    { src: "/message-file/i1/e/%2Freview%2Fdeck-v2%2Fslide-03.png", alt: "Slide 3", path: "review/deck-v2/slide-03.png" }];
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
   const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
   const blob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (callback) { callback(new Blob(["png"], { type: "image/png" })); });
@@ -332,28 +332,6 @@ it("ends the viewer when another Thread is chosen and does not reopen it on retu
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("opens Outputs image previews in the viewer and keeps the preview image a direct child of the opener", async () => {
-  const { model, binding } = viewerModel();
-  const host = document.body.appendChild(document.createElement("div"));
-  const latest = { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: "2026-12-17T00:00:00Z" };
-  const view = { t, lang: "en" as const, cut: { loading: false, header: { artifact_id: "chart", thread_id: "lead", latest, created_at: latest.created_at, updated_at: latest.created_at }, items: [] },
-    selection: undefined, version: latest, action: artifactAction(latest, true), platform: undefined, revealStatus: undefined,
-    preview: { kind: "image" as const, value: "blob:chart" }, failed: false, openFailed: false, disconnected: false };
-  try {
-    await act(async () => render(<ConversationImageViewer model={model} binding={binding}><ArtifactDetailView view={view} onIntent={() => {}} /></ConversationImageViewer>, host));
-    const opener = host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open")!;
-    expect(opener.querySelector(":scope > img")?.getAttribute("src")).toBe("blob:chart");
-    opener.focus();
-    await act(async () => { opener.click(); });
-    const dialog = sheet()!;
-    expect(dialog.querySelector("h2")?.textContent).toBe("Image 1 of 1");
-    expect(dialog.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe("blob:chart");
-    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
-    await closed();
-    expect(document.activeElement).toBe(opener);
-  } finally { act(() => render(null, host)); host.remove(); }
-});
-
 it("opens saved History image attachments in the viewer and moves through the images of that message", async () => {
   const ids = ["11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000"];
   const capabilities = ["history.window", "attachment.list.page"];
@@ -499,16 +477,15 @@ it("sends, interrupts and crops from A's mounted host while B is selected", asyn
 });
 
 it("opens an inspector artifact in the selected Conversation viewer with the image-note action", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true,
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", localAttachments: true, pathBrowse: "available",
     capabilities: ["artifact.list.page"], ownerResponds: call => call.command !== "artifact.get" });
   const host = document.body.appendChild(document.createElement("div"));
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => new Response(String(input) === "/artifact-content" ? "image bytes" : null));
   const at = "2026-12-17T00:00:00Z";
   const when = async (predicate: () => boolean, action: () => void) => {
     const pub = domPublication(host, predicate);
     try { act(action); await pub.promise; } finally { pub.dispose(); }
   };
-  const opener = () => host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open");
+  const opener = () => host.querySelector<HTMLButtonElement>(".media-body > .image-viewer-open");
   let closeHistory: (() => void) | undefined;
   try {
     await when(() => !!host.querySelector("[data-conversation-composer]"), () =>
@@ -522,6 +499,11 @@ it("opens an inspector artifact in the selected Conversation viewer with the ima
     await when(() => !!opener(), () => f.t.ok(read.id, { artifact_id: "chart", thread_id: "lead", created_at: at, updated_at: at,
       latest: { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: at }, versions: {items: []} }));
     await when(() => !!sheet()?.querySelector(".image-viewer-stage img"), () => opener()!.click());
+    expect(sheet()!.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe("/artifact-file/i1/epoch-1/lead/chart/1");
+    expect(button(sheet()!, t("artifact.download")), "the shown image can be saved here too").toBeTruthy();
     expect(button(sheet()!, t("viewer.noteWhole"))).toBeTruthy();
-  } finally { drawFixture(null, host); closeHistory?.(); host.remove(); fetch.mockRestore(); f.model.dispose(); f.data.stop(); }
+    await act(async () => { sheet()!.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    await closed();
+    expect(document.activeElement).toBe(opener());
+  } finally { drawFixture(null, host); closeHistory?.(); host.remove(); f.model.dispose(); f.data.stop(); }
 });

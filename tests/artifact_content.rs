@@ -186,6 +186,98 @@ async fn preview_requires_cookie_and_exact_owner_version_within_frame_limit() {
     ));
 }
 
+/// The page names only the version: path, name and image type are the ones in Core's row (#769).
+#[tokio::test]
+async fn an_artifact_version_is_drawn_when_it_is_an_image_and_saved_whatever_it_is() {
+    use shellboy_studio::{
+        envelope::{OwnerEvent, OwnerState},
+        hub::{EventUpdate, connected},
+    };
+    let dir = std::env::temp_dir().join(format!("studio-artifact-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let dir = FixtureDir(dir);
+    let (plan, chart) = (dir.0.join("計画.pdf"), dir.0.join("chart"));
+    let drawing = dir.0.join("drawing.svg");
+    std::fs::write(&plan, b"%PDF").unwrap();
+    std::fs::write(&chart, b"GIF89a").unwrap();
+    std::fs::write(&drawing, b"<svg/>").unwrap();
+    let (owner, _unused) = common::mock_transport(true, move |cmd: &Command| match cmd {
+        Command::ArtifactGet(args) => {
+            let (uri, mime) = match args.version {
+                Some(1) => (chart.to_str().unwrap(), "Image/GIF; x=1"),
+                Some(2) => (plan.to_str().unwrap(), "application/pdf"),
+                Some(3) => (drawing.to_str().unwrap(), "image/svg+xml"),
+                // The row may claim an image; the bytes decide.
+                Some(4) => (drawing.to_str().unwrap(), "image/png"),
+                _ => ("https://example.invalid/film.mp4", "video/mp4"),
+            };
+            common::ok_reply(json!({
+                "thread_id":"thread", "artifact_id":"artifact", "created_at":"now", "updated_at":"now",
+                "version":{"version":args.version, "uri":uri, "title":"File", "mime":mime, "created_at":"now"}
+            }))
+        }
+        _ => panic!("unexpected owner call: {cmd:?}"),
+    });
+    let state = common::app_state(owner, false, "127.0.0.1:8751".parse().unwrap());
+    let mut selected = connected(
+        Some("inst1".into()),
+        shellboy::protocol::PROTOCOL_VERSION,
+        None,
+    );
+    let OwnerState::Connected { info } = &mut selected else {
+        unreachable!()
+    };
+    info.operation_epoch = Some("1".into());
+    state.hub.apply_events(
+        Some((selected, OwnerEvent::Connected)),
+        std::iter::empty::<&str>(),
+        None,
+        vec![],
+        EventUpdate::default(),
+    );
+    let cookie = format!(
+        "{}={}",
+        shellboy_studio::auth::cookie_name(8751),
+        state.auth.issue_session().unwrap()
+    );
+    let app = router(state);
+    let get = |target: &str| {
+        app.clone().oneshot(
+            Request::get(format!("/artifact-file/inst1/1/{target}"))
+                .header(header::HOST, "127.0.0.1:8751")
+                .header(header::COOKIE, &cookie)
+                .header("sec-fetch-site", "same-origin")
+                .header("sec-fetch-mode", "navigate")
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let image = get("thread/artifact/1").await.unwrap();
+    assert_eq!(image.status(), StatusCode::OK);
+    assert_eq!(image.headers()[header::CONTENT_TYPE], "image/gif");
+    let saved = get("thread/artifact/2?save").await.unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let name = saved.headers()[header::CONTENT_DISPOSITION].to_str();
+    assert!(name.unwrap().ends_with("%E8%A8%88%E7%94%BB.pdf"));
+    assert_eq!(
+        saved.headers()[header::CONTENT_TYPE],
+        "application/octet-stream"
+    );
+    assert_eq!(saved.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(to_bytes(saved.into_body(), 8).await.unwrap(), "%PDF");
+    for (target, status) in [
+        ("thread/artifact/2", StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        ("thread/artifact/3", StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        ("thread/artifact/4", StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        ("thread/artifact/3?save", StatusCode::OK),
+        ("thread/artifact/5?save", StatusCode::UNPROCESSABLE_ENTITY),
+        ("other/artifact/2?save", StatusCode::NOT_FOUND),
+        ("thread/artifact/0?save", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(get(target).await.unwrap().status(), status, "{target}");
+    }
+}
+
 #[tokio::test]
 async fn with_every_permit_taken_a_preview_waits_and_a_press_is_refused_at_once() {
     use futures_util::FutureExt;

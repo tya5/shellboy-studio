@@ -76,7 +76,7 @@ let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "band" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,revealPlatform:configure?.revealPlatform,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,revealPlatform:configure?.revealPlatform,pathBrowse:configure?.pathBrowse,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
   db.threads={lead:summary('lead',{cwd:'/fixture/panel'})};
   // History cases supply the selected path they assert; do not render the demo transcript in every mount.
   db.history.lead=[];
@@ -1586,7 +1586,7 @@ describe('right panel purpose',()=>{
     constructor(cb: ResizeObserverCallback) { super(cb); reveal = () => cb([], this); }
     override observe(node: Element) { if (node.matches('[data-panel-root]')) reveal?.(); }
   });
-  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: platform});
+  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: platform, pathBrowse: 'available'});
   const at='2026-11-21T00:00:00Z';
   const version=(n:number,title:string)=>({version:n,title,uri:`/fixture/notes-${n}.md`,mime:'text/markdown',created_at:at});
   const row=(id:string,n:number,title:string)=>({artifact_id:id,thread_id:'lead',created_at:at,updated_at:at,latest:version(n,title)});
@@ -1624,18 +1624,18 @@ describe('right panel purpose',()=>{
     const request = fetchArtifact.mock.calls.find(([path, init]) => path === '/artifact-reveal' && init?.method === 'POST');
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({thread_id:'lead',artifact_id:'z',version:2});
     expect(page.querySelector('[data-panel-detail]')).toBeNull();
-    const selector = '[data-panel-row-id="z"] + * [data-artifact-reveal-status][role="status"]';
+    const selector = '[data-panel-row-id="z"] + * [data-file-action-status][role="status"]';
     const region = page.querySelector(selector);
     expect(region?.textContent).toBe('');
     expect(region?.hasAttribute('hidden')).toBe(false);
     expect(region?.hasAttribute('aria-hidden')).toBe(false);
-    expect(region?.classList.contains('artifact-reveal-message')).toBe(false);
+    expect(region?.classList.contains('file-action-words')).toBe(false);
     succeeds = true;
     await interact(() => revealRow.click());
    await observePublication(f.host, () => !!page.querySelector(selector)?.textContent);
     const toast = page.querySelector(selector);
     expect(toast).toBe(region);
-    expect(toast?.classList.contains('artifact-reveal-message')).toBe(true);
+    expect(toast?.classList.contains('file-action-words')).toBe(true);
     expect(toast?.textContent).toBe(f.model.t.peek()('artifact.reveal.revealed'));
     expect(page.querySelector('[data-panel-row-id="z"] + * [role="alert"]')).toBeNull();
    }
@@ -1682,7 +1682,7 @@ describe('right panel purpose',()=>{
    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
    override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
   });
-  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: 'finder'});
+  const f=await setup(['attachment.list.page','artifact.list.page'], {revealPlatform: 'finder', pathBrowse: 'available'});
   const at='2026-11-21T00:00:00Z';
   const latest={artifact_id:'film',thread_id:'lead',created_at:at,updated_at:at,latest:{version:1,title:'Film',uri:'/fixture/film.zip',mime:'application/zip',created_at:at}};
   const answer=f.db.answer.bind(f.db);
