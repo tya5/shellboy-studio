@@ -267,7 +267,7 @@ async function scrollablePlan() {
         sequence={items.map(i => ({ kind: "conversation", itemKey: i.key }))}
         renderItem={i => i.key === "n39" ? <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
           <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
-        </ConversationFileLinks> : i.source.text} />} />
+        </ConversationFileLinks> : i.source.kind === "text" ? i.source.text : null} />} />
     </ConversationFileFeedback>, host));
     Object.defineProperties(scroll(), { scrollHeight: { value: 4000 }, clientHeight: { value: 100 } });
     await scrollTo(3900);

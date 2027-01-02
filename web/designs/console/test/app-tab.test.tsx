@@ -225,7 +225,7 @@ it("shows and dismisses Reload refusal and uncertain Send independently", async 
     try { act(action); await seen.promise; } finally { seen.dispose(); }
   };
   const item = (words: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent?.trim() === words);
-  const click = (el: HTMLElement) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  const click = (el: HTMLElement) => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); };
   const openMenu = async (words: string) => {
     const row = () => [...host.querySelectorAll<HTMLElement>(".document-tab-list-row")].find(row => row.textContent?.includes("Board"));
     if (!row()) await when(() => !!row(), () => click(host.querySelector<HTMLElement>(".document-tab-list")!));
