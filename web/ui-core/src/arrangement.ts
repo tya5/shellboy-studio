@@ -26,6 +26,7 @@ export type TabMove = { kind: "move"; id: string; target: string; side: "before"
 export type ArrangementAct =
   | TabMove
   | { kind: "place" | SplitDirection; id: string; anchor?: number }
+  | { kind: "show"; id: string; anchor: number }
   | { kind: "reveal" | "select" | "close"; id: string; replacing?: string }
   | { kind: "focus"; pane: number }
   | { kind: "merge" }
@@ -144,23 +145,35 @@ export function reduceArrangement(state: Arrangement | undefined, current: strin
   if (act.kind === "close") return found ? close(state, found, act.id) : state;
   if (act.kind === "reveal" || act.kind === "select") {
     if (!found && act.kind === "select") return state;
-    const target = found ?? panesOf(state).find(pane => pane.tabs.includes(act.replacing!)) ?? currentSlot;
-    const old = act.replacing !== undefined && target.tabs.includes(act.replacing) ? act.replacing : target.selected;
+    const { replacing } = act;
+    const asking = replacing === undefined ? undefined : panesOf(state).find(pane => pane.tabs.includes(replacing));
+    if (asking && replacing !== undefined && replacing !== act.id) {
+      if (found) {
+        const answered = close(state, asking, replacing);
+        if (currentSlot.selected !== replacing) return answered;
+        const target = paneFor(answered, found.key)!;
+        return activate(replacePane(answered, { ...target, selected: act.id }), target.key);
+      }
+      return replacePane(state, { ...asking, selected: act.id, tabs: asking.tabs.map(id => id === replacing ? act.id : id) });
+    }
+    const target = found ?? currentSlot;
     const changed = target.selected === act.id ? state : replacePane(state, {
-      ...target, selected: act.id, tabs: found ? target.tabs : target.tabs.map(id => id === old ? act.id : id),
+      ...target, selected: act.id, tabs: found ? target.tabs : target.tabs.map(id => id === target.selected ? act.id : id),
     });
     return activate(changed, target.key);
   }
-  if (act.kind !== "place" && act.kind !== "right" && act.kind !== "below") return state;
   const anchor = act.anchor ?? state.current;
   const column = columnFor(state, anchor);
   if (!column) return state;
   const target = paneFor(state, anchor)!;
-  if (found === target && (act.kind === "place" || target.tabs.length === 1)) {
-    return activate(target.selected === act.id ? state : replacePane(state, { ...target, selected: act.id }), anchor);
+  if (act.kind === "place" || act.kind === "show") {
+    const moved = found && found !== target ? close(state, found, act.id) : state;
+    const tabs = found === target ? target.tabs : [...target.tabs, act.id];
+    const placed = target.selected === act.id ? moved : replacePane(moved, { ...target, tabs, selected: act.id });
+    return act.kind === "show" ? placed : activate(placed, anchor);
   }
+  if (found === target && target.tabs.length === 1) return activate(state, anchor);
   const moved = found ? close(state, found, act.id) : state;
-  if (act.kind === "place") return activate(replacePane(moved, { ...target, tabs: [...target.tabs, act.id], selected: act.id }), anchor);
   const key = moved.nextKey;
   const home = columnFor(moved, anchor)!;
   const pane = { key, tabs: [act.id], selected: act.id, share: 1 };
