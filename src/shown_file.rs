@@ -42,17 +42,24 @@ fn selected<O: Owner>(state: &AppState<O>, q: &Selection) -> bool {
         && info.operation_epoch.as_deref() == Some(&q.epoch))
 }
 
-/// What a request names, and the one image type its name or Core's row gives it. Nothing else is ever
-/// shown inline, and an image only when its bytes are that type (Studio #769).
+/// The most one answer gives of a film or a sound. The browser asks again from where it stands, so a
+/// paused player holds no permit and no open file, at most one such answer it has not read.
+const PIECE: u64 = 2 * 1024 * 1024;
+
+/// The first bytes that tell a film's or a sound's type.
+const SIGNATURE: u64 = 64;
+
+/// What a request names, and the one type its name or Core's row gives it. Nothing else is ever shown
+/// inline, and a type only when the bytes are that type (Studio #769).
 struct Found {
     path: PathBuf,
-    image: Option<&'static RasterFormat>,
+    format: Option<&'static Format>,
 }
 
 impl From<PathBuf> for Found {
     fn from(path: PathBuf) -> Self {
-        let image = raster_suffix(&path);
-        Self { path, image }
+        let format = suffix_format(&path);
+        Self { path, format }
     }
 }
 
@@ -61,7 +68,7 @@ async fn read(
     selected: impl Fn() -> bool,
     reader: impl for<'a> AsyncFnOnce(&'a Path) -> Result<Vec<u8>, StatusCode>,
 ) -> Result<(&'static str, Vec<u8>), StatusCode> {
-    let format = found.image.ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    let format = found.format.ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
     let bytes = reader(&found.path).await?;
     if !(format.matches)(&bytes) {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
@@ -69,7 +76,55 @@ async fn read(
     if !selected() {
         return Err(StatusCode::CONFLICT);
     }
-    Ok((format.mime, bytes))
+    Ok((format.mimes[0], bytes))
+}
+
+/// The piece of a film or a sound a `Range` names, or why there is none: a player always names one.
+fn piece(range: Option<&HeaderValue>, len: u64) -> Option<(u64, u64)> {
+    let (first, last) = range?
+        .to_str()
+        .ok()?
+        .strip_prefix("bytes=")?
+        .split_once('-')?;
+    let (start, end) = match (first, last) {
+        ("", last) => (len.saturating_sub(last.parse().ok()?), len),
+        (first, "") => (first.parse().ok()?, len),
+        (first, last) => (
+            first.parse().ok()?,
+            last.parse::<u64>().ok()?.checked_add(1)?,
+        ),
+    };
+    let size = end.min(len).checked_sub(start)?.min(PIECE);
+    (size > 0).then_some((start, size))
+}
+
+/// One piece of a film or a sound, read whole before the answer starts.
+async fn read_piece(
+    found: &Found,
+    format: &Format,
+    range: Option<&HeaderValue>,
+    selected: impl Fn() -> bool,
+) -> Result<Response, StatusCode> {
+    let mut file = open_regular(&found.path, None).await.map_err(file_error)?;
+    let len = file.len();
+    let head = file.read_at(0, len.min(SIGNATURE)).await;
+    if !(format.matches)(&head.map_err(file_error)?) {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let Some((start, size)) = piece(range, len) else {
+        let whole = [(header::CONTENT_RANGE, format!("bytes */{len}"))];
+        return Ok((StatusCode::RANGE_NOT_SATISFIABLE, whole).into_response());
+    };
+    let bytes = file.read_at(start, size).await.map_err(file_error)?;
+    if !selected() {
+        return Err(StatusCode::CONFLICT);
+    }
+    let given = format!("bytes {start}-{}/{len}", start + size - 1);
+    let headers = [
+        (header::CONTENT_TYPE, format.mimes[0].to_owned()),
+        (header::CONTENT_RANGE, given),
+    ];
+    Ok((StatusCode::PARTIAL_CONTENT, headers, bytes).into_response())
 }
 
 fn file_error(error: ReadFileError) -> StatusCode {
@@ -137,38 +192,109 @@ pub(crate) fn attach(mut response: Response, name: &str) -> Response {
     response
 }
 
-struct RasterFormat {
+struct Format {
     suffixes: &'static [&'static str],
-    mime: &'static str,
+    /// The names an artifact may carry for it. The first one is the answer's own type.
+    mimes: &'static [&'static str],
+    /// A film or a sound: the browser's player reads it in pieces.
+    player: bool,
     matches: fn(&[u8]) -> bool,
 }
 
-const RASTER_FORMATS: &[RasterFormat] = &[
-    RasterFormat {
+/// The one list of what the page shows; `MediaFrame/kind.ts` draws a frame for each of them.
+const FORMATS: &[Format] = &[
+    Format {
         suffixes: &["png"],
-        mime: "image/png",
+        mimes: &["image/png"],
+        player: false,
         matches: |bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
     },
-    RasterFormat {
+    Format {
         suffixes: &["jpg", "jpeg"],
-        mime: "image/jpeg",
+        mimes: &["image/jpeg"],
+        player: false,
         matches: |bytes| bytes.starts_with(b"\xff\xd8\xff"),
     },
-    RasterFormat {
+    Format {
         suffixes: &["gif"],
-        mime: "image/gif",
+        mimes: &["image/gif"],
+        player: false,
         matches: |bytes| bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
     },
-    RasterFormat {
+    Format {
         suffixes: &["webp"],
-        mime: "image/webp",
+        mimes: &["image/webp"],
+        player: false,
         matches: |bytes| bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+    },
+    Format {
+        suffixes: &["mp4", "m4v"],
+        mimes: &["video/mp4", "video/x-m4v"],
+        player: true,
+        matches: |bytes| bytes.get(4..8) == Some(b"ftyp"),
+    },
+    Format {
+        suffixes: &["mov"],
+        mimes: &["video/quicktime"],
+        player: true,
+        matches: |bytes| {
+            [b"ftyp", b"moov", b"mdat", b"wide", b"free"]
+                .iter()
+                .any(|atom| bytes.get(4..8) == Some(atom.as_slice()))
+        },
+    },
+    Format {
+        suffixes: &["webm"],
+        mimes: &["video/webm"],
+        player: true,
+        matches: |bytes| {
+            bytes.starts_with(b"\x1a\x45\xdf\xa3") && bytes.windows(4).any(|part| part == b"webm")
+        },
+    },
+    Format {
+        suffixes: &["mp3"],
+        mimes: &["audio/mpeg", "audio/mp3"],
+        player: true,
+        matches: |bytes| {
+            bytes.starts_with(b"ID3")
+                || matches!(bytes, [0xff, second, ..] if second & 0xe0 == 0xe0 && second & 0x06 != 0)
+        },
+    },
+    Format {
+        suffixes: &["m4a"],
+        mimes: &["audio/mp4", "audio/x-m4a", "audio/m4a"],
+        player: true,
+        matches: |bytes| bytes.get(4..8) == Some(b"ftyp"),
+    },
+    Format {
+        suffixes: &["wav"],
+        mimes: &["audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"],
+        player: true,
+        matches: |bytes| bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"),
+    },
+    Format {
+        suffixes: &["ogg", "oga", "opus"],
+        mimes: &["audio/ogg", "audio/opus"],
+        player: true,
+        matches: |bytes| bytes.starts_with(b"OggS"),
+    },
+    Format {
+        suffixes: &["flac"],
+        mimes: &["audio/flac", "audio/x-flac"],
+        player: true,
+        matches: |bytes| bytes.starts_with(b"fLaC"),
+    },
+    Format {
+        suffixes: &["aac"],
+        mimes: &["audio/aac", "audio/x-aac"],
+        player: true,
+        matches: |bytes| matches!(bytes, [0xff, second, ..] if second & 0xf6 == 0xf0),
     },
 ];
 
-fn raster_suffix(path: &Path) -> Option<&'static RasterFormat> {
+fn suffix_format(path: &Path) -> Option<&'static Format> {
     let extension = path.extension()?.to_str()?;
-    RASTER_FORMATS.iter().find(|format| {
+    FORMATS.iter().find(|format| {
         format
             .suffixes
             .iter()
@@ -178,7 +304,7 @@ fn raster_suffix(path: &Path) -> Option<&'static RasterFormat> {
 
 /// What the browser asked for.
 enum Want {
-    /// The image to draw.
+    /// The image to draw, or the piece of a film or a sound that its `Range` names.
     Show,
     /// `?save`: the file as a download.
     Save,
@@ -268,9 +394,15 @@ async fn serve<O: Owner>(
                 .await
                 .map(|_| StatusCode::OK.into_response()),
             Want::Save => save(state, q, &found.path).await,
-            Want::Show => read(&found, || selected(state, q), read_image)
-                .await
-                .map(|(mime, bytes)| ([(header::CONTENT_TYPE, mime)], bytes).into_response()),
+            Want::Show => match found.format.filter(|format| format.player) {
+                Some(format) => {
+                    let range = ask.headers.get(header::RANGE);
+                    read_piece(&found, format, range, || selected(state, q)).await
+                }
+                None => read(&found, || selected(state, q), read_image)
+                    .await
+                    .map(|(mime, bytes)| ([(header::CONTENT_TYPE, mime)], bytes).into_response()),
+            },
         }
     };
     match timeout_at(until, read).await {
@@ -367,11 +499,12 @@ pub(crate) async fn artifact<O: Owner>(
         .map_err(|error| error.status())?
         .version;
         let mime = mime_type(row.mime.as_deref().unwrap_or_default());
-        let image = RASTER_FORMATS
-            .iter()
-            .find(|format| format.mime.eq_ignore_ascii_case(mime));
+        let format = FORMATS.iter().find(|format| {
+            let mut mimes = format.mimes.iter();
+            mimes.any(|name| name.eq_ignore_ascii_case(mime))
+        });
         let path = local_path(&row.uri).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-        Ok(Found { path, image })
+        Ok(Found { path, format })
     })
     .await
 }
@@ -801,6 +934,126 @@ mod tests {
             .await,
             Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
         );
+    }
+
+    fn part_get(url: &str, range: Option<&str>) -> axum::http::Request<axum::body::Body> {
+        let mut request = page_get(url);
+        if let Some(range) = range {
+            let range = range.parse().unwrap();
+            request.headers_mut().insert(header::RANGE, range);
+        }
+        request
+    }
+
+    #[tokio::test]
+    async fn a_film_is_given_in_bounded_pieces_that_hold_no_permit() {
+        use tower::ServiceExt;
+        const LEN: u64 = 2 * PIECE + 100;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("操作の紹介.mp4");
+        let mut bytes = b"\0\0\0\x18ftypmp42".to_vec();
+        bytes.resize(LEN as usize, 7);
+        std::fs::write(&file, &bytes).unwrap();
+        let state = selected_state(root.path());
+        let router = crate::server::router(state.clone());
+        let url = image_url(&file);
+        let mut held = Vec::new();
+        for (range, start, end) in [
+            ("bytes=0-", 0, PIECE),
+            ("bytes=0-1", 0, 2),
+            ("bytes=100-", 100, 100 + PIECE),
+            ("bytes=-50", LEN - 50, LEN),
+            (&format!("bytes={}-{LEN}", LEN - 7), LEN - 7, LEN),
+        ] {
+            let request = part_get(&url, Some(range));
+            let answer = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::PARTIAL_CONTENT, "{range}");
+            assert_eq!(answer.headers()[header::CONTENT_TYPE], "video/mp4");
+            assert_eq!(answer.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert_eq!(
+                answer.headers()[header::CONTENT_RANGE],
+                format!("bytes {start}-{}/{LEN}", end - 1)
+            );
+            if range == "bytes=100-" {
+                held.push(answer);
+                continue;
+            }
+            let given = axum::body::to_bytes(answer.into_body(), usize::MAX).await;
+            assert!(
+                given.unwrap() == bytes[start as usize..end as usize],
+                "{range}"
+            );
+        }
+        assert_eq!(
+            state.global.available_permits(),
+            crate::server::GLOBAL_CALLS,
+            "an answer the browser has not taken holds nothing"
+        );
+        for range in [
+            None,
+            Some(&*format!("bytes={LEN}-")),
+            Some("bytes=5-2"),
+            Some("bytes=0-1,5-6"),
+            Some("bytes=-"),
+            Some("rows=0-1"),
+        ] {
+            let request = part_get(&url, range);
+            let answer = router.clone().oneshot(request).await.unwrap();
+            assert_eq!(
+                answer.status(),
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                "{range:?}"
+            );
+            assert_eq!(
+                answer.headers()[header::CONTENT_RANGE],
+                format!("bytes */{LEN}")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_film_or_a_sound_plays_only_when_its_bytes_are_its_type() {
+        use tower::ServiceExt;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let router = crate::server::router(selected_state(root.path()));
+        let ftyp = b"\0\0\0\x18ftypqt  ".as_slice();
+        for (name, bytes, mime) in [
+            ("a.mp4", ftyp, Some("video/mp4")),
+            ("a.M4V", ftyp, Some("video/mp4")),
+            ("a.mov", ftyp, Some("video/quicktime")),
+            ("a.mov", b"\0\0\0\x08wide", Some("video/quicktime")),
+            (
+                "a.webm",
+                b"\x1a\x45\xdf\xa3\x42\x82\x84webm",
+                Some("video/webm"),
+            ),
+            ("a.webm", b"\x1a\x45\xdf\xa3\x42\x82\x88matroska", None),
+            ("a.mp3", b"ID3\x04", Some("audio/mpeg")),
+            ("a.mp3", b"\xff\xfb\x90\x00", Some("audio/mpeg")),
+            ("a.mp3", b"\xff\xf1\x50\x80", None),
+            ("a.m4a", ftyp, Some("audio/mp4")),
+            ("a.wav", b"RIFF....WAVE", Some("audio/wav")),
+            ("a.opus", b"OggS", Some("audio/ogg")),
+            ("a.flac", b"fLaC", Some("audio/flac")),
+            ("a.aac", b"\xff\xf1\x50\x80", Some("audio/aac")),
+            ("a.mp4", b"<html><script>", None),
+            ("a.mp4", b"", None),
+            ("a.mkv", b"\x1a\x45\xdf\xa3", None),
+            ("a.pdf", b"%PDF-1.4", None),
+        ] {
+            let file = root.path().join(name);
+            std::fs::write(&file, bytes).unwrap();
+            let request = part_get(&image_url(&file), Some("bytes=0-"));
+            let answer = router.clone().oneshot(request).await.unwrap();
+            let given = answer.headers().get(header::CONTENT_TYPE);
+            assert_eq!(given.map(|mime| mime.to_str().unwrap()), mime, "{name}");
+            let expected = if mime.is_some() {
+                StatusCode::PARTIAL_CONTENT
+            } else {
+                StatusCode::UNSUPPORTED_MEDIA_TYPE
+            };
+            assert_eq!(answer.status(), expected, "{name}");
+        }
     }
 
     /// Core's answer to the exact attachment lookup, as `attachment.list` gives it.

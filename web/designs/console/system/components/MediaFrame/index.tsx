@@ -21,7 +21,7 @@ function FrameName({ name, path }: { name: string; path: string }) {
 
 /**
  * The one look of a file wherever Studio shows one (Studio issue 769). The kind alone decides the height; `children`
- * is the picture, and every state of it (none yet, lost, gone) keeps the same box. `words` are a failure, said in the foot.
+ * is the picture or the player, and every state of it (none yet, lost, gone) keeps the same box. `words` are a failure, said in the foot.
  */
 export function MediaFrame({ media, name, path, words, done, download, reveal, children }: {
   media: Media; name: string; path: string; words?: string | undefined; done?: string | undefined;
@@ -29,9 +29,9 @@ export function MediaFrame({ media, name, path, words, done, download, reveal, c
 }) {
   const status = useContext(ConnectionStatus);
   return <span class="media-frame" data-media={media.kind}>
-    {media.kind === "image" ? <span class="media-body">{children}</span> : null}
+    {media.kind === "other" ? null : <span class={media.kind === "audio" ? "media-bar" : "media-body"}>{children}</span>}
     <span class="media-foot">
-      {media.kind === "image" ? null : <Icon role={media.icon} size="small" />}
+      {media.kind !== "other" ? null : <Icon role={media.icon} size="small" />}
       <FrameName name={name} path={path} />
       {words ? <span role="alert" class="media-words">{words}</span> : null}
       {reveal ? <span role="status" class="media-done">{done}</span> : null}

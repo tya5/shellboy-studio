@@ -122,13 +122,14 @@ export function ConversationFileLinks({ model, scope: suppliedScope, node, child
         return { key: JSON.stringify([scope, thread, path]), href: url, read: url ? { url, generation } : undefined,
           fallback: action(bound, <code>{path}</code>) };
       },
-      frame: (href: string, { media, name, picture }) => {
+      frame: (href: string, { media, name, live, picture }) => {
         const { path, target } = bind(href);
         const url = target && address(target);
         // The file is the same one while the connection is lost; only its address waits.
         const file = localCapability && thread && path && scope
           ? { url, read: url && current ? { url, generation } : undefined, target } : undefined;
-        return <ConversationFileFrame key={JSON.stringify([scope, thread, path ?? href])} model={model} media={media} name={name} path={path ?? href}
+        const place = JSON.stringify([scope, thread, path ?? href]);
+        return <ConversationFileFrame key={place} place={place} live={live} model={model} media={media} name={name} path={path ?? href}
           file={file} words={noFiles(model.data.pathBrowse.value) ?? (path || !details ? undefined : "fileLink.noBase")} picture={props => picture(props, url)} />;
       },
       unavailable: t("convo.imageUnavailable"),

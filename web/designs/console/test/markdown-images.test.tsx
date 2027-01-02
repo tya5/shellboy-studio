@@ -112,6 +112,33 @@ it("does not say of a picture what its former address answers late", async () =>
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
+it("hands a Download over at the frame's address of that moment, and says so when there is none", async () => {
+  const { model, owner, selected, generation, request, download } = imageInputs("available");
+  const host = document.body.appendChild(document.createElement("div"));
+  const answers: ((response: Response) => void)[] = [];
+  request.mockImplementation(() => new Promise(resolve => { answers.push(resolve); }));
+  const press = () => act(() => { host.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!.click(); });
+  const address = (epoch: string) => `/message-file/i1/${epoch}/${encodeURIComponent("/recorded/plan.pdf")}?save`;
+  try {
+    await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform: vi.fn(), save() {} }}>
+      <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
+        <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+      </ConversationFileLinks></ConversationFileFeedback>, host));
+    press();
+    act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
+    const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
+    const ready = domPublication(host, () => host.querySelector('button[aria-label="Download"]')?.getAttribute("aria-disabled") !== "true");
+    try { await act(async () => { answers[0]!(new Response(null)); await handed; }); await ready.promise; } finally { ready.dispose(); }
+    expect(request.mock.calls[0]?.[0]).toBe(address("i1.epoch"));
+    expect(download.mock.calls).toEqual([[address("i1.next"), ""]]);
+    press();
+    act(() => { model.connection.value = "ownerDown"; });
+    const said = domPublication(host, () => host.querySelector('[role="alert"]')?.textContent === model.t.peek()("fileLink.unavailable"));
+    try { act(() => { answers[1]!(new Response(null)); }); await said.promise; } finally { said.dispose(); }
+    expect(download).toHaveBeenCalledOnce();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("saves a file from its frame, says a refusal there, and waits while the connection is lost", async () => {
   const { model, request, download } = imageInputs("available", "finder");
   const perform = vi.fn<FileLinkPort["perform"]>(async () => ({ kind: "refused", reason: "reveal_failed" }));
@@ -167,4 +194,33 @@ it("keeps remote local images inert and HTTPS images native or link-only by pref
     act(() => render(null, host));
     host.remove();
   }
+});
+
+it("gives a film and a sound their player with the saved answer, and says what one question finds after a failure", async () => {
+  const { model, request } = imageInputs("available");
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = model.t.peek();
+  const player = (kind: "video" | "audio") => host.querySelector<HTMLMediaElement>(`.media-frame ${kind}`);
+  const show = (live: boolean) => act(async () => render(<ConversationFileLinks model={model} scope={scope}>
+    <Markdown text={"![Film](film.mp4)\n\n![Voice](voice.mp3)\n\n![Set](set.zip)"} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" live={live} />
+  </ConversationFileLinks>, host));
+  const names = () => [...host.querySelectorAll(".media-frame")].map(frame => [frame.getAttribute("data-media"), frame.querySelector(".media-name")?.textContent]);
+  const said = (kind: string) => host.querySelector(`[data-media="${kind}"] [role="alert"]`)?.textContent;
+  const failure = async (kind: "video" | "audio", words: string) => {
+    const published = domPublication(host, () => said(kind) === words);
+    try { act(() => { player(kind)!.dispatchEvent(new Event("error")); }); await published.promise; } finally { published.dispose(); }
+  };
+  try {
+    await show(true);
+    const frames = names();
+    expect(frames).toEqual([["video", "Film"], ["audio", "Voice"], ["other", "Set"]]);
+    expect([player("video"), player("audio")]).toEqual([null, null]);
+    await show(false);
+    expect(names()).toEqual(frames);
+    expect(player("video")?.getAttribute("src")).toContain("film.mp4");
+    expect(request).not.toHaveBeenCalled();
+    await failure("video", t("fileLink.missing_file"));
+    request.mockResolvedValue(new Response(null, { status: 200 }));
+    await failure("audio", t("fileLink.unplayable"));
+  } finally { render(null, host); host.remove(); }
 });

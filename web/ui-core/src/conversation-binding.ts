@@ -51,6 +51,8 @@ export class ConversationBinding {
   /** The person's presses on Work groups, in the order made; they live as long as this binding (Studio #747). */
   readonly workGroupChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
+  /** Where the person paused a film or a sound of this Thread, in seconds; gone when they leave it (Studio #769). */
+  readonly mediaPlaces = new Map<string, number>();
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   readonly longReader = signal<ConversationWindow>();
   private threadReads = new Cancel();
@@ -144,6 +146,7 @@ export class ConversationBinding {
 
   private unmount(remember: boolean): void {
     this.mounted.value = false;
+    this.mediaPlaces.clear();
     this.shellActivity.releaseOutputWatches();
     this.shellActivity.retireScope();
     this.threadReads.cancel();

@@ -186,16 +186,17 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
     };
     const measure = (key: string) => mountedRefs.get(key);
     const shown = Array.from({ length: end - first }, (_, offset) => first + offset);
-    // Keep at most one extra slot, in its original keyed wrapper and DOM order.
-    const focusedIndex = viewport?.focusedKey === undefined ? -1 : cut?.keys.indexOf(viewport.focusedKey) ?? -1;
-    const focused = focusedIndex < 0 ? undefined : focusedIndex;
-    if (focused !== undefined && focused < first) shown.unshift(focused);
-    if (focused !== undefined && focused >= end) shown.push(focused);
+    // Keep at most two extra slots, the focused one and the one that plays, in their original keyed wrapper and DOM order.
+    const kept = new Set([viewport?.focusedKey, viewport?.playingKey].flatMap(key => {
+      const index = key === undefined ? -1 : cut?.keys.indexOf(key) ?? -1;
+      return index < 0 || (index >= first && index < end) ? [] : [index];
+    }));
+    shown.push(...kept);
     // Keep the disclosure heading with any mounted member. Its original
     // position and the measured gap to the slice remain in the scroll flow.
     const headings = new Set(shown.flatMap(index => {
       const heading = slots[index]?.headingIndex;
-      return heading === undefined || (heading >= first && heading < end) || heading === focused ? [] : [heading];
+      return heading === undefined || (heading >= first && heading < end) || kept.has(heading) ? [] : [heading];
     }));
     shown.push(...headings);
     shown.sort((a, b) => a - b);
