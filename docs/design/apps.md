@@ -74,7 +74,8 @@ plus one for list changes. Each demand expires 30 s after its last wait returns
 or is cancelled, independently of other demands; the session is released after
 the last demand expires. A new Thread at capacity receives `busy` without
 displacing existing readers. Returning to retired demand or crossing a Hub resync
-produces a gap. The same
+produces a gap. The first wait for either feed answers with the same refresh
+request as a gap, once its baseline exists. The same
 launch's unfinished bootstrap read follows the next successful launch
 confirmation in the browser; it is the only call automatically reissued.
 

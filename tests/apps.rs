@@ -1462,9 +1462,11 @@ async fn on_change_uses_the_shared_hints() {
     write_app(&f, "one", "bound", &[PAGE]);
     let wait = |args| f.state.apps.call("one", "events.wait", args);
     let initial = wait(json!({})).await;
-    assert_eq!(initial["result"]["changed"], false, "{initial}");
     f.state.hub.hint(["elsewhere"]);
     f.state.hub.hint(["bound"]);
+    let joining = wait(json!({})).await;
+    assert_eq!(joining["result"]["changed"], true, "{joining}");
+    assert_eq!(joining["result"]["gap"], true, "{joining}");
     let out = wait(json!({"version": initial["result"]["version"]})).await;
     assert_eq!(out["result"]["changed"], true);
     assert_eq!(out["result"]["threads"], json!(["bound"]));
@@ -1553,8 +1555,8 @@ async fn data_changes_from_outside_reach_the_page_through_one_watcher() {
     let first = call(&f, "one", "data.wait", json!({})).await;
     let mut version = first["result"]["version"].clone();
     assert_eq!(
-        first["result"]["changed"], false,
-        "the first call only learns where things stand"
+        first["result"]["gap"], true,
+        "the first call requests a full read"
     );
     // Write outside the API and wait for the public version change.
     let path = f.apps.join("one/data/a.json");

@@ -228,26 +228,24 @@ async function openBoard(ownerMark?: string, questions?: readonly string[]) {
   const doc = p.el.ownerDocument;
   const rowMenu = () => doc.querySelector<HTMLButtonElement>(".document-tab-list-row button[aria-haspopup=menu]");
   const item = () => [...doc.querySelectorAll<HTMLElement>("[role=menuitem]")].find(item => [tr("apps.reloadTab"), tr("apps.reopenTab")].includes(item.textContent!.trim()));
-  const entry = async () => {
+  const entry = async (label?: string) => {
     if (!rowMenu()) click(p.el.querySelector<HTMLButtonElement>(".document-tab-list")!);
     await p.shown(() => !!rowMenu());
     if (!item()) click(rowMenu()!);
     // The menu opens in the page's layer, outside the App's root.
-    const seen = domPublication(doc.body, () => !!item());
+    const seen = domPublication(doc.body, () => label === undefined ? !!item() : item()?.textContent?.trim() === label);
     try { await seen.promise; } finally { seen.dispose(); }
     return item()!;
   };
   const action = async () => { const label = (await entry()).textContent!.trim(); click(rowMenu()!); return label; };
   const reload = async () => click(await entry());
-  /** The menu is closed until the person opens it, so a wait reads the App's launch, and `action` reads the menu. */
-  const ended = (yes: boolean) => p.shown(() => (typeof p.model.apps.tabs.value[0]?.launch === "string") === yes);
   /** What Studio says of the launch on the next connection; a refusal is no word on it. */
   const judged = (verdict: "stands" | "ended" | "refused") => {
     const { answer } = p.db;
     p.db.answer = call => call.command !== "apps.launches" ? answer(call)
       : verdict === "refused" ? { ok: false, code: "busy" } : { ok: true, result: { standing: verdict === "stands" ? ["first"] : [] } };
   };
-  return { ...p, frame, first, say, hello, action, reload, judged, ended };
+  return { ...p, frame, first, say, hello, action, entry, reload, judged };
 }
 
 it.each([["while a call waits", true], ["while none does", false]])("keeps an open App's page over a lost connection %s, and its calls work again", async (_, waits) => {
@@ -286,9 +284,10 @@ it("initializes the same App page when its first app.info answer is lost", async
     p.hello({});
     return confirmation;
   };
+  await p.entry();
   const refused = await reconnect();
   act(() => p.t.ownerError(refused.id, "busy", "Cannot confirm Board"));
-  expect(await p.action()).toBe(tr("apps.reopenTab"));
+  await p.entry(tr("apps.reopenTab"));
   const retry = p.ask("apps.call", info);
   await p.answer(reconnect(), { standing: ["first"] });
   const outcome = await Promise.race([retry.then(read => ({ read })), ready.then(reply => ({ reply }))]);
@@ -351,24 +350,26 @@ it("ends every open App when the person signs out, before the page is left", asy
 
 it("offers Reopen beside the kept page when Studio refused to confirm the launch, until a later connection confirms it", async () => {
   const p = await openBoard();
+  await p.entry();
   p.judged("refused");
   act(() => { p.t.drop(); p.t.open(); });
   p.hello({});
-  await p.ended(true); expect(await p.action()).toBe(tr("apps.reopenTab"));
+  await p.entry(tr("apps.reopenTab"));
   expect(p.frame()).toBe(p.first);
   p.judged("stands");
   act(() => { p.t.drop(); p.t.open(); });
   p.hello({});
-  await p.ended(false); expect(await p.action()).toBe(tr("apps.reloadTab"));
+  await p.entry(tr("apps.reloadTab"));
   expect(p.frame()).toBe(p.first);
 });
 
 it.each([["before", true], ["after", false]])("restores an unconfirmed launch from the current connection's check when the earlier one is answered %s it", async (_, earlyFirst) => {
   const p = await openBoard();
+  await p.entry();
   p.judged("refused");
   act(() => { p.t.drop(); p.t.open(); });
   p.hello({});
-  await p.ended(true); expect(await p.action()).toBe(tr("apps.reopenTab"));
+  await p.entry(tr("apps.reopenTab"));
   held.add("apps.launches");
   try {
     const back = async () => { const asked = p.ask("apps.launches"); act(() => { p.t.drop(); p.t.open(); }); p.hello({}); return (await asked).id; };
@@ -376,7 +377,7 @@ it.each([["before", true], ["after", false]])("restores an unconfirmed launch fr
     const stale = () => act(() => p.t.ok(early, { standing: [] }));
     if (earlyFirst) stale();
     act(() => p.t.ok(current, { standing: ["first"] }));
-    await p.ended(false); expect(await p.action()).toBe(tr("apps.reloadTab"));
+    await p.entry(tr("apps.reloadTab"));
     if (!earlyFirst) stale();
     const asked = p.ask("apps.call"), reply = p.say(1, "data.read");
     await p.answer(asked, { ok: true, result: {} });
@@ -404,10 +405,11 @@ it("keeps an ended launch ended when a check asked before its end still calls it
 
 it.each([["Core restarted", { instance: "i2" }], ["Studio ended the launch and the same Core returned", {}]])("keeps the page after %s, until the person reopens it", async (_, returned) => {
   const p = await openBoard();
+  await p.entry();
   p.judged("ended");
   act(() => { p.t.drop(); p.t.open(); });
   p.hello(returned);
-  await p.ended(true); expect(await p.action()).toBe(tr("apps.reopenTab"));
+  await p.entry(tr("apps.reopenTab"));
   expect(p.frame()).toBe(p.first);
   expect(await p.say(1, "data.read")).toMatchObject({ ok: false, error: { code: "app_ended" } });
 
@@ -430,7 +432,7 @@ it("offers Reopen when Studio refuses a call because it no longer serves the lau
   const asked = p.ask("apps.call"), reply = p.say(1, "data.read");
   await p.answer(asked, { ok: false, error: { code: "app_ended", message: "ended" } });
   expect(await reply).toMatchObject({ ok: false, error: { code: "app_ended" } });
-  await p.ended(true); expect(await p.action()).toBe(tr("apps.reopenTab"));
+  await p.entry(tr("apps.reopenTab"));
   expect(p.frame()).toBe(p.first);
 });
 

@@ -78,7 +78,8 @@ try again. When its launch has ended, for example because Core or Studio restart
 | `shellboy.inbox.open(messageId)` | Shows the person their Inbox on that question; **Back** returns to the app. Works only while your page is shown in Studio and has the focus, so call it from a press on the page; otherwise it rejects with code `not_in_use`. It returns nothing about the question and answers nothing. An ID that is no longer waiting shows what the Inbox shows for it |
 | `shellboy.call(serviceName, path, body?)` | Resolves `serviceName` only among services owned by this app's Thread through Core (there is no cross-Thread service target), then makes one `POST path` with `body` as JSON and the service token. Returns `{status, body}`, where `body` is parsed JSON for a JSON answer, else text. Rejects with `no_backend` (unknown service), `backend_down`, `backend_refused`, `backend_timeout` (25 s), `backend_failed`, `too_large` (over 8 MiB either way) or `invalid_path`. Other HTTP statuses are the service's answer and arrive as results. No retry: the page decides |
 
-Each `onChange` subscription follows its own position. For `data.onChange`,
+Each `onChange` subscription calls its listener once when its watch begins, then for later changes.
+For `data.onChange`,
 `paths` covers the changed files since that listener's last reply. If `gap` is
 true, re-list and re-read the files your page uses instead of relying on
 `paths`: a file may have been removed, or the bridge no longer has that
@@ -205,9 +206,8 @@ async function draw() {
   const { exists, text } = await shellboy.data.read("state.json");
   render(exists ? JSON.parse(text) : { step: "starting" });
 }
-shellboy.data.onChange(draw);
 await shellboy.ready;
-draw();
+shellboy.data.onChange(draw);
 form.onsubmit = () => shellboy.thread.send(JSON.stringify({ answer: input.value }));
 ```
 
@@ -316,7 +316,6 @@ async function draw() {
   render(exists ? JSON.parse(text) : []);
 }
 shellboy.data.onChange(draw);
-draw();
 refresh.onclick = () => shellboy.call("tracker", "/refresh", {}).catch((e) => show(e.code === "backend_down" ? "The tracker service is stopped" : e.code === "no_backend" ? "No tracker service is configured" : e.message));
 ```
 
@@ -397,7 +396,6 @@ while True:
   }
   await shellboy.ready;
   shellboy.data.onChange(draw);
-  draw();
 </script>
 ```
 

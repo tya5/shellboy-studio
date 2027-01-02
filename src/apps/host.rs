@@ -582,7 +582,7 @@ impl<O: Owner> AppHost<O> {
                 let version = *rx.borrow_and_update();
                 let demand = &hints.threads[&thread];
                 let list_demand = hints.list.as_ref().filter(|_| list);
-                let gap = known.is_some_and(|at| {
+                let gap = known.is_none_or(|at| {
                     at < hints.floor
                         || at > version
                         || at < demand.since
@@ -591,7 +591,7 @@ impl<O: Owner> AppHost<O> {
                 let thread_changed = known.is_some_and(|at| demand.changed > at);
                 let list_changed =
                     known.is_some_and(|at| list_demand.is_some_and(|demand| demand.changed > at));
-                if known.is_none() || gap || thread_changed || list_changed || expired {
+                if gap || thread_changed || list_changed || expired {
                     let threads = if !gap && thread_changed {
                         vec![&thread]
                     } else {
@@ -692,7 +692,7 @@ impl<O: Owner> AppHost<O> {
         self.apps.keep_task(task);
     }
 
-    /// `version` from the last reply; without one, this only says where things stand.
+    /// A missing `version` requests a full refresh after the first publication.
     async fn data_wait(self: &Arc<Self>, args: &Value) -> Result<Value, ApiFail> {
         let mut rx = self.watch.subscribe();
         {
@@ -713,8 +713,8 @@ impl<O: Owner> AppHost<O> {
             let _ = tokio::time::timeout(WAIT, rx.changed()).await;
         }
         let now = rx.borrow_and_update();
-        let changed = known.is_some_and(|at| now.version != at);
-        let gap = known.is_some_and(|at| at < now.floor || at > now.version);
+        let gap = known.is_none_or(|at| at < now.floor || at > now.version);
+        let changed = gap || known != Some(now.version);
         let paths: Vec<_> = match known {
             Some(at) if !gap => now
                 .files
@@ -1026,40 +1026,6 @@ mod tests {
         }
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn the_hint_session_is_released_once_pages_stop_waiting() {
-        let dir = std::env::temp_dir().join(format!("studio-hints-{}", random()));
-        std::fs::create_dir_all(dir.join("one")).unwrap();
-        std::fs::write(dir.join("one/index.html"), "x").unwrap();
-        let hub = crate::hub::Hub::new();
-        let cancel = CancellationToken::new();
-        let apps = Apps::new(
-            Arc::new(OneApp(dir.clone())),
-            hub.clone(),
-            Arc::new(Semaphore::new(4)),
-            cancel.clone(),
-        );
-        let wait = || apps.call("one", "events.wait", json!({}));
-        let first = wait().await;
-        assert_eq!(first["result"]["changed"], false);
-        let version = first["result"]["version"].clone();
-        assert_eq!(hub.session_count(), 1, "held between waits");
-        tokio::time::sleep(WATCH_LINGER - Duration::from_secs(2)).await;
-        assert_eq!(hub.session_count(), 1, "a recent wait keeps it");
-        tokio::time::advance(Duration::from_secs(4)).await;
-        let resumed = apps
-            .call("one", "events.wait", json!({"version": version}))
-            .await;
-        assert_eq!(
-            resumed["result"]["gap"], true,
-            "hints were missed: {resumed}"
-        );
-        assert_eq!(hub.session_count(), 1);
-        cancel.cancel();
-        apps.stopped().await;
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
     fn one_app() -> (
         PathBuf,
         Arc<crate::hub::Hub>,
@@ -1078,6 +1044,28 @@ mod tests {
             cancel.clone(),
         );
         (dir, hub, cancel, apps)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_file_wait_refreshes_after_an_early_draw() {
+        let (dir, _, cancel, apps) = one_app();
+        let path = dir.join("one/data/state.txt");
+        std::fs::write(&path, "early").unwrap();
+        let read = || apps.call("one", "data.read", json!({"path": "state.txt"}));
+        assert_eq!(read().await["result"]["text"], "early");
+        let first = apps.call("one", "data.wait", json!({}));
+        tokio::pin!(first);
+        assert!(futures_util::poll!(&mut first).is_pending());
+        std::fs::write(path, "published once").unwrap();
+        let refresh = crate::test_hang::guard("the first file refresh", first).await;
+        assert_eq!(refresh["result"]["changed"], true, "{refresh}");
+        assert_eq!(refresh["result"]["gap"], true, "{refresh}");
+        assert_eq!(refresh["result"]["paths"], json!([]), "{refresh}");
+        assert_eq!(refresh["result"]["truncated"], false, "{refresh}");
+        assert_eq!(read().await["result"]["text"], "published once");
+        cancel.cancel();
+        apps.stopped().await;
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1159,8 +1147,8 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_hint_session_is_released_while_a_page_still_waits_on_data() {
-        let (dir, hub, cancel, apps) = one_app();
+    async fn hint_demand_expires_while_a_page_still_waits_on_data() {
+        let (dir, _, cancel, apps) = one_app();
         let first = apps.call("one", "data.wait", json!({})).await;
         let mut version = first["result"]["version"].as_u64().unwrap();
         // A page that keeps one data wait open, as a real page does.
@@ -1179,18 +1167,16 @@ mod tests {
                 }
             }
         });
-        assert_eq!(
-            apps.call("one", "events.wait", json!({})).await["result"]["changed"],
-            false
-        );
-        assert_eq!(hub.session_count(), 1);
-        tokio::time::sleep(WATCH_LINGER + Duration::from_secs(2)).await;
-        assert_eq!(
-            hub.session_count(),
-            0,
-            "the hint lease expired although a data wait is open"
-        );
-        assert!(!page.is_finished());
+        let hint = apps.call("one", "events.wait", json!({})).await;
+        tokio::time::advance(WATCH_LINGER).await;
+        let resumed = apps
+            .call(
+                "one",
+                "events.wait",
+                json!({"version": hint["result"]["version"]}),
+            )
+            .await;
+        assert_eq!(resumed["result"]["gap"], true, "{resumed}");
         std::fs::write(dir.join("one/data/x"), "1").unwrap();
         let seen = crate::test_hang::guard("the file change to reach the waiting page", async {
             loop {

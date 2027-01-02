@@ -89,6 +89,27 @@
     };
   }
 
+  function followChanges(op, args, notify) {
+    let stopped = false;
+    (async () => {
+      let delay = 1000;
+      let version;
+      while (!stopped) {
+        try {
+          const out = await call(op, version === undefined ? args : { ...args, version });
+          version = out.version;
+          delay = 1000;
+          if (!stopped && out.changed) notify(out);
+        } catch (e) {
+          if (e.code === "no_host") return;
+          await new Promise((r) => setTimeout(r, delay));
+          delay = Math.min(delay * 2, 10000);
+        }
+      }
+    })();
+    return () => { stopped = true; };
+  }
+
   const shellboy = {
     app: undefined,
     ready: undefined,
@@ -98,51 +119,15 @@
       read: (path) => call("data.read", { path }),
       write: (path, text, options) => call("data.write", { path, text, ...(options && "hash" in options ? { hash: options.hash, check: true } : {}) }),
       list: (path) => call("data.list", path ? { path } : {}),
-      onChange(fn) {
-        let stopped = false;
-        (async () => {
-          let delay = 1000;
-          let version;
-          while (!stopped) {
-            try {
-              const out = await call("data.wait", version === undefined ? {} : { version });
-              version = out.version;
-              delay = 1000;
-              if (!stopped && out.changed) fn(out);
-            } catch (e) {
-              if (e.code === "no_host") return;
-              await new Promise((r) => setTimeout(r, delay));
-              delay = Math.min(delay * 2, 10000);
-            }
-          }
-        })();
-        return () => { stopped = true; };
-      },
+      onChange: (fn) => followChanges("data.wait", {}, fn),
     },
     thread: {
       send: (text, options) => call("thread.send", { text, ...options }),
       get: (thread) => call("thread.get", thread ? { thread } : {}),
       messages: (options) => call("thread.messages", options),
       onChange(fn, options) {
-        let stopped = false;
         const watch = { ...(options && options.thread ? { thread: options.thread } : {}), list: !!(options && options.list) };
-        (async () => {
-          let delay = 1000;
-          let version;
-          while (!stopped) {
-            try {
-              const out = await call("events.wait", version === undefined ? watch : { ...watch, version });
-              version = out.version;
-              delay = 1000;
-              if (!stopped && out.changed) fn(out);
-            } catch (e) {
-              if (e.code === "no_host") return;
-              await new Promise((r) => setTimeout(r, delay));
-              delay = Math.min(delay * 2, 10000);
-            }
-          }
-        })();
-        return () => { stopped = true; };
+        return followChanges("events.wait", watch, fn);
       },
     },
     inbox: { open: (messageId) => call("inbox.open", { message: messageId }) },
