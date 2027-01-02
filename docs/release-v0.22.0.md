@@ -6,7 +6,7 @@
 
 Changes since Studio v0.21.0.
 
-- The desktop bundle includes Studio v0.22.0, Core v0.35.0, and Services v0.16.0. Use the same versions when installing separately. Studio requires Core with native IPC 150; the Core CLI contract stays at 2 and the database stays at schema 108.
+- The desktop bundle includes Studio v0.22.0, Core v0.35.0, and Services v0.17.0. Use the same versions when installing separately. Studio requires Core with native IPC 150; the Core CLI contract stays at 2 and the database stays at schema 108.
 - Quit Studio, [stop Core and confirm it exited](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/user-guide.md#stop-core-and-confirm-it-exited), and back up the entire Core data directory and any configuration stored elsewhere. Replace the old versions with the matching versions, then reload every open Studio tab. If another Studio is enrolled, update both. For Team deployments, update the front and all team backends together.
 
 ### Open an App at startup
@@ -32,7 +32,7 @@ CLI archives and desktop bundles include [third-party notices](https://github.co
 
 Studio v0.21.0 からの変更点です。
 
-- デスクトップ版には Studio v0.22.0、Core v0.35.0、Services v0.16.0 が同梱されます。個別にインストールする場合も同じ組み合わせを使ってください。Studio にはネイティブ IPC 150 の Core が必要です。Core CLI 契約は 2、データベースのスキーマは 108 のままです。
+- デスクトップ版には Studio v0.22.0、Core v0.35.0、Services v0.17.0 が同梱されます。個別にインストールする場合も同じ組み合わせを使ってください。Studio にはネイティブ IPC 150 の Core が必要です。Core CLI 契約は 2、データベースのスキーマは 108 のままです。
 - Studio を終了し、[Core を停止して終了を確認](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/user-guide.ja.md#core-を停止して終了を確認する)してから、Core のデータディレクトリ全体と、別の場所にある設定をバックアップしてください。対応する版に入れ替え、開いている Studio のタブをすべて読み込み直してください。ほかの Studio を登録している場合は両方を、チームで使っている場合は入口の Studio とすべてのチーム用バックエンドを一緒に更新してください。
 
 ### 起動時にアプリを開く

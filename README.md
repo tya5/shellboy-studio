@@ -27,7 +27,7 @@ Shellboy is [MIT-licensed](LICENSE). Connect a supported model API or a compatib
 
 ## Start
 
-The [Studio 0.22](docs/release-v0.22.0.md) desktop package includes Core 0.35 and Services 0.16. If you already use Shellboy, [back up your Core data and configuration](#upgrading-and-connecting) first.
+The [Studio 0.22](docs/release-v0.22.0.md) desktop package includes Core 0.35 and Services 0.17. If you already use Shellboy, [back up your Core data and configuration](#upgrading-and-connecting) first.
 
 ### Desktop
 
