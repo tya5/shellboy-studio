@@ -8,7 +8,7 @@
 Styles: style.css in this directory
 
 - **Kind:** `mediaByName` (a message's path) and `mediaByType` (an artifact's MIME type) in `kind.ts` are the only readers of a file's type. The kind is known before anything loads, so the first frame has its final height: an image has the 16:9 body of [#582](https://github.com/tya5/shellboy-studio/issues/582), any other file has no body.
-- **Foot:** one line in every state. Left the name: its head gives way with an ellipsis, its last letters and the extension stay whole, and the full path is its tooltip. Right the actions, icons with tooltips: Download, and the file manager on this computer. A failure is said between them, as an alert; its words stay whole and the name gives way.
+- **Foot:** one line in every state. Left the name: its head gives way with an ellipsis, its last letters and the extension stay whole, and the full path is its tooltip. Right the actions, icons with tooltips: Download, and the file manager on this computer. A failure is said between them, as an alert; the name gives way before its words. The foot has one height for a width in every state, which holds two lines of words: longer ones than that are cut, with the whole sentence as their tooltip.
 - **States:** loading, a lost connection and a file that is gone keep the same frame, the same height and the same buttons. A lost connection blocks the buttons through the status bar's connection status. Without a file to reach (a Core on another computer, no folder to resolve against, Compare) there are no buttons.
 - **Width:** the inline image width in a conversation. Directly in a `.stack` page of cards it is as wide as they are and has their corners.
 

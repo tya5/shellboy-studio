@@ -5,7 +5,7 @@ import { Cancel, pageContinuationBlock, shownFileUrl, type ArtifactContentTarget
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { blocked, LOST_CONNECTION } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
@@ -15,7 +15,7 @@ import { FileFrame, type FrameFile } from "./FileFrame";
 import { fileBlock, noFiles, saveFile, useFileAttempts } from "./file-actions";
 
 import { useSignal } from "@preact/signals";
-import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionState } from "./artifact-panel-state";
+import { artifactPage, artifactReadIn, shownArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionEvent, type ArtifactVersionState } from "./artifact-panel-state";
 
 import { Markdown } from "../system/components/Message";
 import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
@@ -127,22 +127,22 @@ async function readPreview(files: ArtifactFiles, target: ArtifactContentTarget, 
   return response.status === 200 ? { text: await response.text() } : "unavailable";
 }
 
-function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContentTarget | undefined, mime: string | undefined) {
+/** The text of `scope`, read once: what is shown stays over a lost connection, and a failure is asked for again after it. */
+function usePreview(files: ArtifactFiles, scope: string, target: ArtifactContentTarget | undefined, mime: string | undefined) {
   const state = useSignal<ArtifactRead<PreviewContent>>(undefined);
+  const readable = target !== undefined;
   useLayoutEffect(() => {
-    if (!target || !mime) return;
+    const given = artifactReadIn(state.peek(), scope)?.result;
+    if (!target || !mime || given && given !== "unavailable") return;
     const abort = new AbortController();
     const request = { scope };
     state.value = transitionArtifactRead(state.peek(), { type: "request", request });
     const publish = (value: PreviewContent) => {
-      state.value = transitionArtifactRead(state.peek(), { type: "result", request, value });
+      if (!abort.signal.aborted) state.value = transitionArtifactRead(state.peek(), { type: "result", request, value });
     };
     void readPreview(files, target, abort.signal).then(publish, () => publish("unavailable"));
-    return () => {
-      state.value = transitionArtifactRead(state.peek(), { type: "clear", request });
-      abort.abort();
-    };
-  }, [scope]);
+    return () => abort.abort();
+  }, [files, scope, readable]);
   return artifactReadIn(state.value, scope)?.result;
 }
 
@@ -166,38 +166,41 @@ type DetailIntent = { type: "select"; version: number | undefined } | { type: "m
 export function ArtifactDetail({ model }: { model: AppModel }) {
   const cut = model.artifacts.history.state.value;
   const row = cut.header;
-  const [versionState, setVersionState] = useState<ArtifactVersionState>({});
+  const page = artifactPage(row);
+  const [kept, setVersionState] = useState<ArtifactVersionState>({ page });
+  const versionState: ArtifactVersionState = kept.page === page ? kept : { page };
+  const publishVersion = (event: ArtifactVersionEvent) => setVersionState(state => transitionArtifactVersion(state, page, event));
   const { selection } = versionState;
   const thread = row?.thread_id;
   const artifact = row?.artifact_id;
   const owner = ownerScope(model.data);
-  const versionScope = useMemo(() => ({}), [model, owner, thread, artifact, selection]);
+  const connected = model.connection.value === "connected";
+  // The owner's record stays over a lost connection, so what was read from it does too.
+  const instance = model.data.sidebarOwner.value;
+  const versionScope = JSON.stringify([instance, page, selection]);
+  const read = artifactReadIn(versionState.read, versionScope)?.result;
+  const settled = read !== undefined && read !== "refused";
   useEffect(() => {
-    if (thread === undefined || artifact === undefined || selection === undefined) return;
+    if (!connected || settled || thread === undefined || artifact === undefined || selection === undefined) return;
     const cancel = new Cancel();
     const request = { scope: versionScope };
-    setVersionState(state => transitionArtifactVersion(state, { type: "request", request }));
+    publishVersion({ type: "request", request });
     void model.data.operations.artifactVersion(model.data.threadContext(thread), artifact, selection, { cancel }).then(out => {
       if (cancel.cancelled || peekOwnerScope(model.data) !== owner) return;
-      setVersionState(state => transitionArtifactVersion(state, { type: "result", request, value: out.ok ? out.value : "refused" }));
+      publishVersion({ type: "result", request, value: out.ok ? out.value : "refused" });
     });
     return () => cancel.cancel();
-  }, [versionScope]);
-  const result = artifactReadIn(versionState.read, versionScope)?.result;
-  const selected = selectedArtifactVersion(versionState, versionScope, row);
-  // The version on the page stays until the chosen one is read: the frame and the facts change together.
-  const held = useRef<ArtifactVersion>();
-  if (selected) held.current = selected;
-  const version = selected ?? (result === "refused" ? undefined : held.current);
+  }, [model, versionScope, owner, connected]);
+  const version = shownArtifactVersion(versionState, versionScope, row);
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
   const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
   const mime = action?.kind === "preview" ? action.mime : undefined;
-  const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
-  const preview = usePreview(model.data.artifactFiles, contentScope, model.connection.value === "connected" ? target : undefined, mime);
+  const contentScope = JSON.stringify([instance, page, version?.version, action?.kind, mime]);
+  const preview = usePreview(model.data.artifactFiles, contentScope, connected ? target : undefined, mime);
   const [open, setOpen] = useState<ArtifactRead<boolean>>();
   const intent = (event: DetailIntent) => {
     switch (event.type) {
-      case "select": setVersionState(state => transitionArtifactVersion(state, event)); return;
+      case "select": publishVersion(event); return;
       case "retryHistory": void (cut.loaded ? model.artifacts.history.refreshPrefix() : model.artifacts.history.refresh()); return;
       case "more": void model.artifacts.history.more(); return;
       case "open": {
@@ -212,8 +215,8 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
     }
   };
   const frame = row && version && localFile(version.uri) ? <VersionFrame key={JSON.stringify([thread, artifact, version.version, version.uri])} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} /> : null;
-  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: result === "refused", openFailed: artifactReadIn(open, contentScope)?.result === false,
-    disconnected: model.connection.value !== "connected" }} onIntent={intent} />;
+  return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !version, openFailed: artifactReadIn(open, contentScope)?.result === false,
+    disconnected: !connected }} onIntent={intent} />;
 }
 
 /** The version's file in the shared frame, above its facts (Studio issue 769). */

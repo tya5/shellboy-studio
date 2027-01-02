@@ -8,7 +8,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { artifactAction, ArtifactDetail, ArtifactDetailView, type ArtifactDetailViewState } from "../screens/ArtifactPanel";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ConnectionStatus } from "../system/connection-status";
-import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead as step, transitionArtifactVersion as stepVersion, type ArtifactRead } from "../screens/artifact-panel-state";
+import { artifactPage, artifactReadIn, shownArtifactVersion, transitionArtifactRead as step, transitionArtifactVersion as stepVersion, type ArtifactRead } from "../screens/artifact-panel-state";
 
 const t = translator("en");
 const at = "2026-11-21T00:00:00Z";
@@ -82,34 +82,40 @@ it("shows the old URI after picking its version and the latest URI on return", a
   } finally { render(null, host); closeHistory?.(); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("rejects superseded results and clears, and hides a published result outside its scope", () => {
-  const original = { scope: {} };
-  const newer = { scope: {} };
-  const a = step<string>(undefined, { type: "request", request: original });
-  const first = step(a, { type: "result", request: original, value: "old" });
+it("rejects superseded results, hides a result outside its scope, and keeps it while the same thing is asked for again", () => {
+  const original = { scope: "old" };
+  const newer = { scope: "new" };
+  const first = step(step<string>(undefined, { type: "request", request: original }), { type: "result", request: original, value: "old" });
   expect(artifactReadIn(first, newer.scope)).toBeUndefined();
-  const b: ArtifactRead<string> = step(first, { type: "request", request: newer });
-  const stale = step(step(b, { type: "result", request: original, value: "late" }), { type: "clear", request: original });
+  const asked: ArtifactRead<string> = step(first, { type: "request", request: newer });
+  const stale = step(asked, { type: "result", request: original, value: "late" });
   expect(artifactReadIn(stale, newer.scope)?.result).toBeUndefined();
   const refused = step(stale, { type: "result", request: newer, value: "unavailable" });
-  expect(artifactReadIn(refused, newer.scope)?.result).toBe("unavailable");
-  expect(step(refused, { type: "clear", request: newer })).toBeUndefined();
+  const again = { scope: newer.scope };
+  const waiting = step(refused, { type: "request", request: again });
+  expect(artifactReadIn(waiting, newer.scope)?.result).toBe("unavailable");
+  expect(artifactReadIn(step(waiting, { type: "result", request: again, value: "text" }), newer.scope)?.result).toBe("text");
 });
 
-it("accepts only the selected version for the exact Thread and artifact, and returns to latest on intent", () => {
-  const latest = version("/work/latest.md", "text/markdown");
+it("shows the accepted version until the selected one's own reply, for the exact Thread and artifact", () => {
+  const latest = version("/work/latest.md", "text/markdown", 3);
   const draft = version("/work/draft.md", "text/markdown", 1);
   const row = facts(latest).cut.header!;
-  const pick = stepVersion({}, { type: "select", version: 1 });
-  const request = { scope: {} };
-  const pending = stepVersion(pick, { type: "request", request });
-  const reply = { artifact_id: row.artifact_id, thread_id: row.thread_id, version: draft, created_at: at, updated_at: at };
-  const other = stepVersion(pending, { type: "result", request, value: { ...reply, thread_id: "other" } });
-  expect(selectedArtifactVersion(other, request.scope, row)).toBeUndefined();
-  const exact = stepVersion(pending, { type: "result", request, value: reply });
-  expect(selectedArtifactVersion(exact, request.scope, row)?.uri).toBe(draft.uri);
-  const reset = stepVersion(exact, { type: "select", version: undefined });
-  expect(selectedArtifactVersion(stepVersion(reset, { type: "result", request, value: reply }), request.scope, row)?.uri).toBe(latest.uri);
+  const page = artifactPage(row);
+  const reply = (value: ReturnType<typeof version>) => ({ artifact_id: row.artifact_id, thread_id: row.thread_id, version: value, created_at: at, updated_at: at });
+  const shown = (state: Parameters<typeof shownArtifactVersion>[0], scope: string) => shownArtifactVersion(state, scope, row)?.uri;
+  const one = { scope: "one" }, two = { scope: "two" };
+  const pending = stepVersion(stepVersion({ page }, page, { type: "select", version: 1 }), page, { type: "request", request: one });
+  expect(shown(pending, one.scope), "nothing is accepted yet").toBe(latest.uri);
+  expect(shown(stepVersion(pending, page, { type: "result", request: one, value: { ...reply(draft), thread_id: "other" } }), one.scope)).toBe(latest.uri);
+  const accepted = stepVersion(pending, page, { type: "result", request: one, value: reply(draft) });
+  expect(shown(accepted, one.scope)).toBe(draft.uri);
+  const next = stepVersion(stepVersion(accepted, page, { type: "select", version: 2 }), page, { type: "request", request: two });
+  expect(shown(next, two.scope)).toBe(draft.uri);
+  expect(shown(stepVersion(next, page, { type: "result", request: two, value: "refused" }), two.scope)).toBeUndefined();
+  const back = stepVersion(accepted, page, { type: "select", version: undefined });
+  expect(shown(stepVersion(back, page, { type: "result", request: one, value: reply(draft) }), one.scope)).toBe(latest.uri);
+  expect(shownArtifactVersion(accepted, one.scope, { ...row, artifact_id: "other" })?.uri, "another artifact starts at its latest").toBe(latest.uri);
 });
 
 it("keeps a desktop PDF's Open in place while the connection is lost, blocked by the status bar (Studio issue 603)", () => {

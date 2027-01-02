@@ -33,7 +33,7 @@ export function MediaFrame({ media, name, path, words, done, download, reveal, c
     <span class="media-foot">
       {media.kind === "image" ? null : <Icon role={media.icon} size="small" />}
       <FrameName name={name} path={path} />
-      {words ? <span role="alert" class="media-words">{words}</span> : null}
+      {words ? <span role="alert" class="media-words" title={words}>{words}</span> : null}
       {reveal ? <span role="status" class="media-done">{done}</span> : null}
       {download || reveal ? <span class="media-actions">
         {download ? <IconButton glyph="artifact.download" label={download.label} {...controlOf(download.block, status)} onClick={download.run} /> : null}

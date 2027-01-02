@@ -5,7 +5,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use serde_json::{Value, json};
-use shellboy::protocol::Command;
+use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
 use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use shellboy_studio::server::router;
 use tower::ServiceExt;
@@ -201,7 +201,16 @@ async fn an_artifact_version_is_drawn_when_it_is_an_image_and_saved_whatever_it_
     std::fs::write(&plan, b"%PDF").unwrap();
     std::fs::write(&chart, b"GIF89a").unwrap();
     std::fs::write(&drawing, b"<svg/>").unwrap();
+    let refused = |code| {
+        let error = ApiError::new(code, "fixture");
+        Some(Ok(Response::failure("fixture", error)))
+    };
     let (owner, _unused) = common::mock_transport(true, move |cmd: &Command| match cmd {
+        Command::ArtifactGet(args) if matches!(args.version, Some(6..=8)) => match args.version {
+            Some(6) => refused(ErrorCode::TargetUnavailable),
+            Some(7) => refused(ErrorCode::InvalidState),
+            _ => common::ok_reply(json!({"artifact_id":"artifact"})),
+        },
         Command::ArtifactGet(args) => {
             let (uri, mime) = match args.version {
                 Some(1) => (chart.to_str().unwrap(), "Image/GIF; x=1"),
@@ -273,6 +282,10 @@ async fn an_artifact_version_is_drawn_when_it_is_an_image_and_saved_whatever_it_
         ("thread/artifact/5?save", StatusCode::UNPROCESSABLE_ENTITY),
         ("other/artifact/2?save", StatusCode::NOT_FOUND),
         ("thread/artifact/0?save", StatusCode::BAD_REQUEST),
+        // Only Core's own answer says that there is none.
+        ("thread/artifact/6?save", StatusCode::NOT_FOUND),
+        ("thread/artifact/7?save", StatusCode::BAD_GATEWAY),
+        ("thread/artifact/8?save", StatusCode::BAD_GATEWAY),
     ] {
         assert_eq!(get(target).await.unwrap().status(), status, "{target}");
     }

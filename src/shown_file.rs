@@ -241,7 +241,14 @@ async fn serve<O: Owner>(
         if !selected(state, q) {
             return Err(StatusCode::CONFLICT);
         }
-        let found = target().await?;
+        // A lookup that failed while the owner changed says nothing about the file.
+        let found = target().await.map_err(|status| {
+            if selected(state, q) {
+                status
+            } else {
+                StatusCode::CONFLICT
+            }
+        })?;
         if ask.save {
             return save(state, q, &found.path).await;
         }
@@ -330,7 +337,7 @@ pub(crate) async fn artifact<O: Owner>(
             Some(&instance),
         )
         .await
-        .ok_or(StatusCode::NOT_FOUND)?
+        .map_err(|error| error.status())?
         .version;
         let mime = mime_type(row.mime.as_deref().unwrap_or_default());
         let image = RASTER_FORMATS

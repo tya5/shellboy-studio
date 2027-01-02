@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use shellboy::protocol::{ArtifactGetArgs, ArtifactSelected, Command, PROTOCOL_VERSION};
+use shellboy::protocol::{ArtifactGetArgs, ArtifactSelected, Command, ErrorCode, PROTOCOL_VERSION};
 use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use std::{
     net::SocketAddr,
@@ -115,11 +115,21 @@ pub(crate) fn local_path(uri: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-async fn read<O: Owner>(owner: &O, command: Command) -> Option<serde_json::Value> {
-    let reply = owner.call(command, None, None).await.ok()?;
-    (reply.ok && reply.protocol_version == PROTOCOL_VERSION)
-        .then_some(reply.result)
-        .flatten()
+/// Why a version could not be looked up. Only Core's own answer proves that there is none; a call
+/// that failed, another error or a reply that does not read says nothing about the artifact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookupError {
+    Missing,
+    Unavailable,
+}
+
+impl LookupError {
+    pub(crate) fn status(self) -> StatusCode {
+        match self {
+            Self::Missing => StatusCode::NOT_FOUND,
+            Self::Unavailable => StatusCode::BAD_GATEWAY,
+        }
+    }
 }
 
 pub(crate) async fn content<O: Owner>(
@@ -150,15 +160,16 @@ pub(crate) async fn content<O: Owner>(
         Ok(permit) => permit,
         Err(status) => return status.into_response(),
     };
-    let Some(version) = resolve(
+    let version = match resolve(
         state.owner.as_ref(),
         &target.thread_id,
         &target.artifact_id,
         target.version,
     )
     .await
-    else {
-        return StatusCode::NOT_FOUND.into_response();
+    {
+        Ok(version) => version,
+        Err(error) => return error.status().into_response(),
     };
     let Some(mime) = version.version.mime else {
         return StatusCode::NO_CONTENT.into_response();
@@ -181,7 +192,7 @@ pub(crate) async fn resolve<O: Owner>(
     thread: &str,
     artifact: &str,
     version: i64,
-) -> Option<ArtifactSelected> {
+) -> Result<ArtifactSelected, LookupError> {
     resolve_at(owner, thread, artifact, version, None).await
 }
 
@@ -191,29 +202,38 @@ pub(crate) async fn resolve_at<O: Owner>(
     artifact: &str,
     version: i64,
     instance: Option<&str>,
-) -> Option<ArtifactSelected> {
+) -> Result<ArtifactSelected, LookupError> {
     let command = Command::ArtifactGet(ArtifactGetArgs {
         artifact_id: artifact.into(),
         version: Some(version),
         cursor: None,
         limit: None,
     });
-    let value = if let Some(instance) = instance {
-        let reply = owner
-            .call_selected(instance, command, None, None)
-            .await
-            .ok()?;
-        (reply.ok && reply.protocol_version == PROTOCOL_VERSION)
-            .then_some(reply.result)
-            .flatten()?
-    } else {
-        read(owner, command).await?
-    };
-    let selected: ArtifactSelected = serde_json::from_value(value).ok()?;
-    (selected.thread_id == thread
-        && selected.artifact_id == artifact
-        && selected.version.version == version)
-        .then_some(selected)
+    let reply = match instance {
+        Some(instance) => owner.call_selected(instance, command, None, None).await,
+        None => owner.call(command, None, None).await,
+    }
+    .map_err(|_| LookupError::Unavailable)?;
+    if reply.protocol_version != PROTOCOL_VERSION {
+        return Err(LookupError::Unavailable);
+    }
+    if !reply.ok {
+        let code = reply.error.map(|error| error.code);
+        return Err(match code {
+            Some(ErrorCode::TargetUnavailable) => LookupError::Missing,
+            _ => LookupError::Unavailable,
+        });
+    }
+    let selected = reply
+        .result
+        .and_then(|value| serde_json::from_value::<ArtifactSelected>(value).ok())
+        .filter(|row| row.artifact_id == artifact && row.version.version == version)
+        .ok_or(LookupError::Unavailable)?;
+    // Core's row is the evidence: this artifact belongs to another Thread.
+    if selected.thread_id != thread {
+        return Err(LookupError::Missing);
+    }
+    Ok(selected)
 }
 
 #[derive(Deserialize)]
@@ -284,15 +304,22 @@ async fn reveal<O: Owner, R: RevealRunner>(
     let Ok(_permit) = state.global.clone().try_acquire_owned() else {
         return reveal_error(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
-    let Some(selected) = resolve(
+    let selected = match resolve(
         state.owner.as_ref(),
         &target.thread_id,
         &target.artifact_id,
         target.version,
     )
     .await
-    else {
-        return reveal_error(StatusCode::NOT_FOUND, "unknown_artifact");
+    {
+        Ok(selected) => selected,
+        Err(error) => {
+            let code = match error {
+                LookupError::Missing => "unknown_artifact",
+                LookupError::Unavailable => "reveal_failed",
+            };
+            return reveal_error(error.status(), code);
+        }
     };
     let Some(path) = reveal_path(&selected.version.uri).await else {
         return reveal_error(StatusCode::NOT_FOUND, "file_unavailable");
@@ -782,16 +809,16 @@ mod reveal_tests {
                 "lead",
                 "other",
                 2,
-                StatusCode::NOT_FOUND,
-                "unknown_artifact",
+                StatusCode::BAD_GATEWAY,
+                "reveal_failed",
             ),
             (
                 true,
                 "lead",
                 "report",
                 3,
-                StatusCode::NOT_FOUND,
-                "unknown_artifact",
+                StatusCode::BAD_GATEWAY,
+                "reveal_failed",
             ),
             (
                 true,

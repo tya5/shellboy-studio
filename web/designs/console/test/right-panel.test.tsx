@@ -1705,6 +1705,40 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
+ it('keeps an earlier text version and its text over a lost connection, and reads nothing again for it', async () => {
+  const contents = vi.fn(async () => new Response('first draft', {status: 200}));
+  vi.stubGlobal('fetch', contents);
+  const original = ResizeObserver;
+  vi.stubGlobal('ResizeObserver', class extends original {
+   constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
+   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.callback([], this); }
+  });
+  const f=await setup(['attachment.list.page','artifact.list.page'], {pathBrowse: 'available'});
+  const at='2026-11-21T00:00:00Z';
+  const of=(version: number, uri: string)=>({version,title:'Notes',uri,mime:'text/plain',created_at:at});
+  const row={artifact_id:'notes',thread_id:'lead',created_at:at,updated_at:at};
+  const answer=f.db.answer.bind(f.db);
+  f.db.answer=call=>call.command==='attachment.list' ? {ok:true,result:{items:[]}}
+   : call.command==='artifact.list' ? {ok:true,result:{items:[{...row,latest:of(2,'/fixture/new.txt')}]}}
+   : call.command==='artifact.get' ? {ok:true,result:(call.args as {version?: number}).version === 1 ? {...row,version:of(1,'/fixture/old.txt')}
+     : {...row,latest:of(2,'/fixture/new.txt'),versions:{items:[{version:2,created_at:at},{version:1,created_at:at}]}}} : answer(call);
+  const page=f.host.querySelector('#panel-page-outputs')!;
+  const detail=()=>page.querySelector('[data-panel-detail]')?.textContent ?? '';
+  const first=()=>[...page.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => buttonAccessibleName(button).startsWith('v1'));
+  try {
+   await interact(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id="notes"] button'));
+   await interact(()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="notes"] button')!.click());
+   await observePublication(f.host, () => !!first());
+   await interact(()=>first()!.click());
+   await observePublication(f.host, () => detail().includes('/fixture/old.txt') && detail().includes('first draft'));
+   await interact(()=>f.t.drop());
+   expect(f.model.connection.value).not.toBe('connected');
+   expect(detail()).toContain('/fixture/old.txt');
+   expect(detail()).toContain('first draft');
+   expect(detail()).not.toContain(f.model.t.value('artifact.failed'));
+  } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
+ });
 
  // #558 step 10: no count while unread, 0+ on an accepted partial empty cut, 0 on a complete empty cut.
  it.each([

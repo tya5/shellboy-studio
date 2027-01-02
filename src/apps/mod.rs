@@ -754,7 +754,7 @@ impl<O: Owner> Apps<O> {
             Some(&opened.instance),
         )
         .await
-        .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
+        .map_err(|error| ReadFail::Status(error.status()))?;
         let uri = selected.version.uri;
         let (path, root) = if let Some(relative) = relative {
             let folder =
