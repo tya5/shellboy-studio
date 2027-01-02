@@ -64,11 +64,13 @@ Get-FileHash .\shellboy-studio-desktop-v0.22.0-x86_64-pc-windows-msvc.zip -Algor
 
 **Before your first request,** remember that the working folder does not limit what commands can reach: they can read other files your account can read, including credentials, and use the network. "Do not change files" is a request to the model, not a lock. Use a restricted account or a disposable VM with no unrelated secrets.
 
+Studio opens in your browser. It uses Japanese if your browser is set to Japanese and English otherwise; you can open Apps, Settings, and the other pages before connecting a model.
+
 **Get a reply.** On **Connect a model service**, choose a provider, enter a key if required, and select **Test connection**. Choose a model and select **Save and use this connection**. On a fresh install, select **New thread**. Type “Reply with the sentence: Setup is ready.” and select **Send**. You’re connected when the reply appears in the conversation, not when the connection test passes.
 
 **Make something yours.** In the same conversation, ask “Make a release checklist with sample items and register it as a Studio App.” Open the App from the reply. If you only get a code block, ask that conversation to save the files and register the folder as a Studio App. Once it opens, ask “Add a Reset button to this App.” Open the updated App and check that the button resets the checklist.
 
-For **External agent**, install the agent and a compatible handler on the Core computer. Follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent).
+Connect Claude Code or Codex under **External agent**. Install the agent and a compatible handler on the Core computer. Follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent).
 
 If you use **Import settings**, choose only a trusted TOML file. Studio exports omit API key values. Review the changes and supply your own key if needed before choosing **Start a conversation**.
 
@@ -148,11 +150,13 @@ Shellboy は MIT ライセンスです。対応するモデルの API か、互�
 
 > **安全について：** コマンドは Core を動かしているアカウントの権限で実行されます。サンドボックスはなく、実行前の確認もありません。初めて試すときは、権限を絞ったアカウント、コンテナ、仮想マシンのいずれかを使ってください。
 
+Studio はブラウザーで開きます。ブラウザーの言語が日本語なら日本語、それ以外なら英語で表示され、モデルの接続前でも **アプリ** や **設定** などのページを開けます。
+
 **返事を受け取る。** **モデルのサービスに接続** でサービスを選び、必要ならキーを入力して **接続を確認** を押します。モデルを選び、**保存してこの接続を使う** を押します。初めて使う場合は **新しいスレッド** を選びます。「準備ができました、と返事してください」と入力して **送信** を押します。接続の確認だけでなく、会話に返事が表示されることを確かめます。
 
 **自分のアプリを作る。** 同じ会話で「サンプル項目入りのリリース用チェックリストを作り、Studio のアプリとして登録して」と頼みます。返事のリンクからアプリを開きます。コードだけが返ってきたら、同じ会話でファイルを保存し、フォルダーをアプリとして登録するよう頼みます。開けたら「このアプリにリセットボタンを追加して」と頼み、追加されたボタンでチェックが元に戻ることを確かめます。
 
-**外部エージェント** を使うには、Core の端末にエージェントと対応するハンドラーをインストールします。[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)を参照してください。
+Claude Code や Codex は **外部エージェント** で接続します。Core の端末にエージェントと対応するハンドラーをインストールします。[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)を参照してください。
 
 **設定を取り込む** には信頼できる TOML のみを使います。Studio の書き出しに API キーの値は入りません。変更を確認し、必要なキーを入力してから **会話を始める** を選びます。
 

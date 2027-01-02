@@ -111,7 +111,9 @@ Apps now take the place of Home. Studio no longer shows a Home you kept, and lea
 
 **Make something yours.** In the same conversation, ask “Make a release checklist with sample items and register it as a Studio App.” Open the App from the reply. If you only get a code block, ask that conversation to save the files and register the folder as a Studio App. Once it opens, ask “Add a Reset button to this App.” Open the updated App and check that the button resets the checklist.
 
-If **Go to Conversation** appears after saving, choose it to open your existing conversation. **Test connection** asks for a model list; it does not send a message. An API key is separate from a Claude or ChatGPT subscription. For **External agent**, install the agent and a compatible handler on the Core computer, then follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent). Use **Import settings** only with a [trusted file](#share-settings-with-a-colleague). Studio exports omit API key values.
+If **Go to Conversation** appears after saving, choose it to open your existing conversation. **Test connection** asks for a model list; it does not send a message or write settings. Only saving writes the connection. Choose a model from the list or enter its exact ID if the server does not list it. You can skip embeddings. Some presets let you use a key already in Core’s environment.
+
+An API key is separate from a Claude or ChatGPT subscription. Connect Claude Code or Codex under **External agent**. Install the agent and a compatible handler on the Core computer, then follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent). Use **Import settings** only with a [trusted file](#share-settings-with-a-colleague). Studio exports omit API key values.
 
 ## Find Threads and read a conversation
 
@@ -543,7 +545,9 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 **自分のアプリを作る。** 同じ会話で「サンプル項目入りのリリース用チェックリストを作り、Studio のアプリとして登録して」と頼みます。返事のリンクからアプリを開きます。コードだけが返ってきたら、同じ会話でファイルを保存し、フォルダーをアプリとして登録するよう頼みます。開けたら「このアプリにリセットボタンを追加して」と頼み、追加されたボタンでチェックが元に戻ることを確かめます。
 
-保存後に **会話へ進む** が表示されたら、既存の会話を開きます。**接続を確認** はモデル一覧の取得で、会話は送りません。API キーは Claude や ChatGPT のサブスクリプションとは別です。**外部エージェント** を使うには、Core の端末にエージェントと対応するハンドラーをインストールし、[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)に従います。**設定を取り込む** には信頼できるファイルのみを使います。Studio の書き出しに API キーの値は入りません。
+保存後に **会話へ進む** が表示されたら、既存の会話を開きます。**接続を確認** はモデル一覧を取得するだけで、会話の送信や設定の書き込みは行いません。接続は保存したときに記録されます。一覧からモデルを選ぶか、一覧にない場合は正確な ID を入力します。埋め込みは省略できます。一部のサービスでは、Core の環境にあるキーを使えます。
+
+API キーは Claude や ChatGPT のサブスクリプションとは別です。Claude Code や Codex は **外部エージェント** で接続します。Core の端末にエージェントと対応するハンドラーをインストールし、[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)に従います。**設定を取り込む** には信頼できるファイルのみを使います。Studio の書き出しに API キーの値は入りません。
 
 ### スレッド一覧と会話
 

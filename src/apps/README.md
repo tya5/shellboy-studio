@@ -30,6 +30,8 @@ kanban/
   data/       the app's own files, also yours to read and edit from the Thread
 ```
 
+### Register the folder
+
 Register the folder once, from your own working directory, in your own Thread:
 
 ```sh
@@ -40,7 +42,7 @@ The CLI turns `./kanban` into an absolute folder. The entry is always `index.htm
 
 Studio reads regular files inside the folder directly, only when its server runs on the owner machine. Registering a folder does not start or select a service. `data/` is read and written by Studio on the local disk, so an app works where Studio and the folder are on the same machine. Files served unchanged stream up to the length observed when opened, with no configured per-file cap. The pinned Core protocol frame limit bounds the raw file bytes buffered for inline previews and for app HTML that Studio rewrites to add the API and script attributes.
 
-A single HTML file is shared with `shellboy artifact add --uri PATH --mime text/html` instead. Studio shows it as one static page, without `shellboy.*` and without its neighbouring files. Core does not inherit the MIME type on update, so pass `--mime text/html` on every `shellboy artifact update` of that page too; a version without it is no longer opened as a page.
+A single HTML file is shared with `shellboy artifact add --thread "$SHELLBOY_THREAD_ID" --uri ./report.html --title Report --mime text/html` instead. Studio shows it as one static page, without `shellboy.*` and without its neighbouring files. Core does not inherit the MIME type on update, so pass `--mime text/html` on every `shellboy artifact update` of that page too; a version without it is no longer opened as a page.
 
 Hand an app over by copying its folder, then register it again in the other Thread.
 
@@ -142,7 +144,7 @@ Hidden files and folders (names starting with `.`, such as `.env` and `.git`) ar
 
 An app is a portable folder with no Thread ID inside. To share it, ship the folder (git or zip) with:
 
-- a `README.md` with the install steps (`shellboy artifact add --uri shellboy-app:./FOLDER`, then `shellboy service add ...`), the credentials it needs and where the person puts them (outside the folder), and the preference questions to ask the person first;
+- a `README.md` with the install steps ([register the folder](#register-the-folder), then run `shellboy service add ...` if needed), the credentials it needs and where the person puts them (outside the folder), and the preference questions to ask the person first;
 - a `.gitignore` that excludes `data/`.
 
 Installing is the person asking a Thread to follow that README; there is no install command.
@@ -445,8 +447,7 @@ Named-instance links and `shellboy.instance` are retired. Studio no longer reads
 
 Studio generates copyable `file-viewer`, `diff-viewer` and `table-viewer` folders under
 `$SHELLBOY_DATA_DIR/studio/docs/viewers/`. Copy one complete folder to a writable project
-location, give it a unique basename, adapt it if needed, then register its folder with
-`shellboy artifact add --uri shellboy-app:./FOLDER`. Do not edit the generated copies.
+location, give it a unique basename, adapt it if needed, then [register the folder](#register-the-folder). Do not edit the generated copies.
 These are examples, not installed apps or Services recipes. No separate backend is required.
 
 Each starter reads its required `path` launch parameter directly. File Viewer shows a small
