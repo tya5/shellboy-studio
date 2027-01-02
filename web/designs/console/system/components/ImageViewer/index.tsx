@@ -1,3 +1,4 @@
+import { useSignal } from "@preact/signals";
 import { createContext, type ComponentChildren } from "preact";
 import type { Translate } from "../../../../../ui-core/src/i18n";
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -86,7 +87,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const [box, setBox] = useState<ImageBox>();
   const [drawing, setDrawing] = useState(false);
   const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
+  const saving = useSignal<symbol | undefined>(undefined);
   const picture = useRef<HTMLImageElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const previous = useRef<HTMLButtonElement>(null);
@@ -98,7 +99,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const markable = !!image?.path && !!beginAddNote;
   const noteReason = image && !image.path ? labels.noLocalFile : undefined;
   const showNote = !!box && !drawing && hasArea(box);
-  const reset = () => { setZoom(1); setMarking(false); setBox(undefined); setDrawing(false); setNote(""); drag.current = undefined; };
+  const reset = () => { saving.value = undefined; setZoom(1); setMarking(false); setBox(undefined); setDrawing(false); setNote(""); drag.current = undefined; };
   useLayoutEffect(() => { if (!open) reset(); }, [open]);
   useLayoutEffect(() => { if (showNote) form.current?.querySelector("textarea")?.focus(); }, [showNote]);
   const go = (target: number) => {
@@ -114,21 +115,21 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
     return { x: clamp((event.clientX - rect.left) / (rect.width || 1)), y: clamp((event.clientY - rect.top) / (rect.height || 1)) };
   };
   const stopDrag = () => { drag.current = undefined; setDrawing(false); };
-  const cancelNote = () => { setBox(undefined); setMarking(false); setNote(""); markButton.current?.focus(); };
+  const cancelNote = () => { saving.value = undefined; setBox(undefined); setMarking(false); setNote(""); markButton.current?.focus(); };
   async function submit() {
     const path = image?.path;
     const img = picture.current;
     const text = note.trim();
-    if (!box || !path || !img || !text || saving) return;
+    if (!box || !path || !img || !text || saving.peek()) return;
     const addNote = beginAddNote?.();
     if (!addNote) return;
-    setSaving(true);
+    const attempt = saving.value = Symbol();
     try {
       const bounds = noteBounds(box);
       const file = await crop(img, box, cropName(path, bounds));
-      if (addNote({ path, bounds, text, line: areaNoteLine(path, bounds, text), crop: file })) onClose();
+      if (saving.peek() === attempt && addNote({ path, bounds, text, line: areaNoteLine(path, bounds, text), crop: file })) onClose();
     } catch { /* The note stays in the form; nothing was added. */ }
-    finally { setSaving(false); }
+    finally { if (saving.peek() === attempt) saving.value = undefined; }
   }
   return <WorkSheet t={t} open={open} title={open ? labels.title(current + 1, count) : labels.image} onClose={onClose}
     close={{ focus: "initial" }} getReturnFocusTarget={getReturnFocusTarget} keyShortcuts="ArrowLeft ArrowRight"
@@ -176,7 +177,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
         <MultilineField label={labels.noteLabel} rows={2} value={note} onInput={event => setNote(event.currentTarget.value)} />
         <div class="image-viewer-note-actions">
           <Button variant="ghost" onClick={cancelNote}>{labels.cancelNote}</Button>
-          <Button variant="primary" type="submit" state={saving ? running(labels.pending) : !markable || !note.trim() ? UNAVAILABLE : undefined}>{labels.addNote}</Button>
+          <Button variant="primary" type="submit" state={saving.value ? running(labels.pending) : !markable || !note.trim() ? UNAVAILABLE : undefined}>{labels.addNote}</Button>
         </div>
       </form> : null}
       <div class="image-viewer-tools">
@@ -195,9 +196,9 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
         </div> : null}
         <div class="image-viewer-group">
           <Button variant="plain" buttonRef={markButton} aria-pressed={marking} tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => {
-            setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
+            saving.value = undefined; setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
           }}>{labels.markArea}</Button>
-          <Button variant="ghost" tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => { setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
+          <Button variant="ghost" tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => { saving.value = undefined; setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
         </div>
       </div>
     </div> : null}

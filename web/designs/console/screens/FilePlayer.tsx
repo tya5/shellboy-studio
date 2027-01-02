@@ -15,11 +15,13 @@ export function FilePlayer({ kind, label, read, place, places, onReady, onFail }
   const [held, hold] = useState(read);
   const [failedGeneration, fail] = useState<number>();
   const player = useMemo(() => Symbol(), []);
+  const initialPlaces = useMemo(() => new WeakMap<HTMLMediaElement, number>(), []);
   const mounted = useRef<HTMLMediaElement>();
   const active = held ?? (read?.generation === failedGeneration ? undefined : read);
   const attempt = active && JSON.stringify([active.url, active.generation]);
   const remember = (element: HTMLMediaElement) => {
-    if (element.readyState === 0) return;
+    if (element.readyState === 0 || initialPlaces.get(element) === element.currentTime) return;
+    initialPlaces.delete(element);
     // The start is where every player stands anyway.
     if (element.ended || element.currentTime === 0) places?.delete(place);
     else places?.set(place, element.currentTime);
@@ -28,6 +30,7 @@ export function FilePlayer({ kind, label, read, place, places, onReady, onFail }
   useLayoutEffect(() => {
     if (active !== held) hold(active);
     const element = mounted.current;
+    if (element) initialPlaces.set(element, 0);
     return () => { if (element) { remember(element); playback.stopped(element); } };
   }, [attempt]);
   if (!active) return null;
@@ -36,12 +39,14 @@ export function FilePlayer({ kind, label, read, place, places, onReady, onFail }
     // The browser's own download would ask for the whole file here; the foot has Download.
     controlsList: "nodownload",
     onLoadedMetadata: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => {
-      const at = places?.get(place);
+      const at = places?.get(place) ?? 0;
+      if (initialPlaces.has(element)) initialPlaces.set(element, at);
       if (at) element.currentTime = at;
       if (playback.resumes(player)) void element.play().catch(() => {});
       onReady();
     },
     onPlay: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => {
+      initialPlaces.delete(element);
       playback.started(element);
       if (read && read.url !== active.url) { playback.resumeLater(player); hold(read); }
     },

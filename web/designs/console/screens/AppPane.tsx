@@ -65,15 +65,16 @@ export function AppPane({ model, id, paneId, geometry, activate, tabStrip, tabPa
   activate?(): void; tabStrip?: ComponentChildren; tabPanel?: { id: string; label: string } }) {
   const t = model.t.value;
   const tab = openApp(model, id);
-  // The fixed slot: the result of the person's own Reload or Send, until they dismiss it.
-  const result = tab && (tab.launchRefusal?.message ?? (tab.send.kind === "failed" ? tab.send.message : tab.send.kind === "sent" ? t("apps.sent") : undefined));
+  // Each action owns its result until the person dismisses it.
+  const sendResult = tab?.send.kind === "failed" ? tab.send.message : tab?.send.kind === "sent" ? t("apps.sent") : undefined;
   // An address is live, asked or refused by its own launch, or neither: the one launch is another's, and Open asks again.
   const { appName, appQuery } = documentRoute(id), launch = model.apps.launch.value;
   const mine = !tab && !!launch && launch.name === appName && launch.query === appQuery;
   return <div id={paneId} class="convo" style={geometry} onPointerDownCapture={activate} onFocusCapture={activate}>
     {tabStrip}
     <DocumentTabPanel {...tabPanel} owns={tab && appFrameId(tab.id)}>
-      {result && <Notice tone={tab.send.kind === "sent" ? undefined : "bad"} actions={<IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => model.apps.dismissResult(tab.id)} />}>{result}</Notice>}
+      {tab?.launchRefusal && <Notice key="reload" tone="bad" actions={<IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => model.apps.dismissResult(tab.id, "reload")} />}>{tab.launchRefusal.message}</Notice>}
+      {tab && sendResult && <Notice key="send" tone={tab.send.kind === "sent" ? undefined : "bad"} actions={<IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => model.apps.dismissResult(tab.id, "send")} />}>{sendResult}</Notice>}
       {tab ? <AppFrameSlot key={tab.id} id={tab.id} /> : mine && launch.refused === undefined ? <LoadingRows label={t("common.loading")} />
         : <Notice tone={mine ? "bad" : undefined} actions={<>{mine ? <Button variant="retry" onClick={() => model.apps.retryLaunch()}>{t("action.retry")}</Button>
           : <Button variant="primary" onClick={() => model.navigate(documentRoute(id))}>{t("apps.open")}</Button>}

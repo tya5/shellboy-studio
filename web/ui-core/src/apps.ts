@@ -613,8 +613,10 @@ export class AppsModel {
   }
 
   /** The person dismisses the result of their own Reload or Send. */
-  dismissResult(id: number): void {
-    this.tabs.value = this.tabs.peek().map(t => t.id !== id ? t : { ...t, launchRefusal: undefined, send: t.send.kind === "sending" ? t.send : { kind: "idle" } });
+  dismissResult(id: number, action: "reload" | "send"): void {
+    this.tabs.value = this.tabs.peek().map(t => t.id !== id ? t : action === "reload"
+      ? { ...t, launchRefusal: undefined }
+      : t.send.kind === "sending" ? t : { ...t, send: { kind: "idle" } });
   }
 
   /** On a person's press, so it's recorded as from them. */

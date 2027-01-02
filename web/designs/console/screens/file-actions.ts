@@ -7,7 +7,7 @@ import { ACTION_PENDING, type Block } from "../system/connection-status";
 import { SchedulerContext } from "../system/scheduler-context";
 
 /** What one action of a file says: it runs, its success for a moment, or its failure until the next press. */
-type Said = { readonly running?: true; readonly done?: MessageKey; readonly failed?: MessageKey };
+export type Said = { readonly running?: true; readonly done?: MessageKey; readonly failed?: MessageKey };
 type Attempt = { readonly abort: AbortController; said: Said; clear?: () => void };
 /** Resolves with the words of a failure, or with nothing. */
 export type FileAct = (signal: AbortSignal) => Promise<MessageKey | undefined>;
@@ -36,6 +36,7 @@ export function useFileAttempts(scope: unknown) {
       attempts.set(key, attempt); publish();
       void act(attempt.abort.signal).catch((): MessageKey => "fileLink.unavailable").then(failed => {
         if (attempts.get(key) !== attempt) return;
+        if (!failed && !done) { attempts.delete(key); publish(); return; }
         attempt.said = failed ? { failed } : done ? { done } : {};
         if (!failed && done) attempt.clear = scheduler.timeout(() => {
           if (attempts.get(key) === attempt) { attempts.delete(key); publish(); }
