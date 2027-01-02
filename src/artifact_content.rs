@@ -484,10 +484,23 @@ impl OpenFile {
         if stamp.len != self.len || size > self.len.saturating_sub(offset) {
             return Err(ReadFileError::Refused);
         }
+        let bytes = self.read_at(offset, size).await?;
+        if self.read_stamp().await? != *stamp {
+            return Err(ReadFileError::Refused);
+        }
+        Ok(bytes)
+    }
+
+    /// Exactly `size` bytes from `offset`, or a refusal when the file has become shorter.
+    pub(crate) async fn read_at(
+        &mut self,
+        offset: u64,
+        size: u64,
+    ) -> Result<Vec<u8>, ReadFileError> {
         self.file.seek(std::io::SeekFrom::Start(offset)).await?;
         let mut bytes = Vec::new();
         (&mut self.file).take(size).read_to_end(&mut bytes).await?;
-        if bytes.len() as u64 != size || self.read_stamp().await? != *stamp {
+        if bytes.len() as u64 != size {
             return Err(ReadFileError::Refused);
         }
         Ok(bytes)

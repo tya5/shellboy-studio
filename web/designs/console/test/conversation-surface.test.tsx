@@ -522,7 +522,7 @@ it("does not register a mounted Work group again when the conversation renders w
     const registered: (string | null)[] = [];
     let cut: ViewportCut | undefined;
     const planner = new ViewportPlanner();
-    const viewport = { planner, scope: plan.capability, publication: snapshot, fallback: 40, focusedKey: undefined,
+    const viewport = { planner, scope: plan.capability, publication: snapshot, fallback: 40, focusedKey: undefined, playingKey: undefined,
       commit: (mounted?: { cut: ViewportCut }) => { cut = mounted?.cut ?? cut; },
       mount: (key: string, element: HTMLElement | null) => { if (key.startsWith("heading:")) registered.push(element && key); } };
     act(() => render(<conversationViewport.Provider value={viewport}>
@@ -543,6 +543,36 @@ it("does not register a mounted Work group again when the conversation renders w
   }
 });
 
+it("keeps the row that plays and the focused row mounted outside the window, each at its place", async () => {
+  const { model, data } = await fixtureConversation({ nodes: Array.from({ length: 30 }, (_, ordinal) => ({ node_id: `n${ordinal}`, kind: "user",
+    text: `Message ${ordinal}`, selection: { ordinal } })) });
+  try {
+    const snapshot = model.binding.value!.longReader.value!.acceptedView.current;
+    const planner = new ViewportPlanner();
+    let cut: ViewportCut | undefined;
+    const rows = () => [...host.querySelectorAll<HTMLElement>("[data-viewport-key]")].map(row => row.dataset.viewportKey!);
+    const show = (focusedKey: string | undefined, playingKey: string | undefined) => act(() => render(<conversationViewport.Provider value={{ planner,
+      scope: snapshot.displayPlan!.capability, publication: snapshot, fallback: 40, focusedKey, playingKey,
+      commit: mounted => { cut = mounted?.cut ?? cut; }, mount: noop }}>
+      <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={snapshot.displayPlan!} />
+    </conversationViewport.Provider>, host));
+    show(undefined, undefined);
+    // The conversation stands at its end, so its first rows are outside.
+    act(() => { planner.accept(cut!, { observation: { kind: "native", sample: { scrollTop: 1100, scrollHeight: 1200, clientHeight: 100 } } }); });
+    const keys = cut!.keys, seen = rows();
+    const [focused, playing] = [keys[0]!, keys[3]!];
+    expect(seen).not.toContain(playing);
+    show(focused, playing);
+    expect(rows()).toEqual([focused, playing, ...seen]);
+    show(undefined, undefined);
+    expect(rows()).toEqual(seen);
+  } finally {
+    render(null, host);
+    model.dispose();
+    data.stop();
+  }
+});
+
 it("keeps an unresolved Work member from opening the windowed group until the user opens it", async () => {
   const { model, data } = await fixtureConversation({ nodes: [{ node_id: "work-node", kind: "assistant_response",
     selection: { ordinal: 0 }, items: [{ kind: "tool_call", item_identity: "call", execution_ids: ["shell-1"] }] }] });
@@ -552,7 +582,7 @@ it("keeps an unresolved Work member from opening the windowed group until the us
     const group = accepted.workGroups[0]!;
     const plan = { ...accepted, workGroups: [{ ...group, memberKeys: [...group.memberKeys, "unresolved-member"] }] };
     act(() => render(<conversationViewport.Provider value={{ planner: new ViewportPlanner(), scope: accepted.capability, publication: snapshot,
-      fallback: 40, focusedKey: undefined, commit: noop, mount: noop }}>
+      fallback: 40, focusedKey: undefined, playingKey: undefined, commit: noop, mount: noop }}>
       <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={plan} />
     </conversationViewport.Provider>, host));
     const heading = () => host.querySelector<HTMLDetailsElement>("details[data-windowed-work]")!;

@@ -33,9 +33,13 @@ export class ShownFiles {
     }
   }
 
-  async save(url: ShownFileUrl, signal: AbortSignal): Promise<FileLinkReason | undefined> {
-    const refused = await this.refusal(url, signal).catch(() => "unavailable" as const);
-    if (!refused && !signal.aborted) this.browser?.download(`${url}?save`, "");
-    return refused;
+  /** `address` gives the file's address at each moment: the browser gets the one after the question, which may be a newer connection's. */
+  async save(address: () => ShownFileUrl | undefined, signal: AbortSignal): Promise<FileLinkReason | undefined> {
+    const asked = address();
+    const refused = asked ? await this.refusal(asked, signal).catch(() => "unavailable" as const) : "unavailable";
+    if (refused || signal.aborted) return refused;
+    const given = address();
+    if (!given) return "unavailable";
+    this.browser?.download(`${given}?save`, "");
   }
 }

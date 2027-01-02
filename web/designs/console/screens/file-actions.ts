@@ -48,8 +48,8 @@ export function useFileAttempts(scope: unknown) {
 
 export const fileRefusal = (reason: FileLinkReason | undefined): MessageKey | undefined => reason && `fileLink.${reason}`;
 
-export const saveFile = (model: { data: Pick<AppModel["data"], "shownFiles"> }, url: ShownFileUrl): FileAct =>
-  async signal => fileRefusal(await model.data.shownFiles.save(url, signal));
+export const saveFile = (model: { data: Pick<AppModel["data"], "shownFiles"> }, address: () => ShownFileUrl | undefined): FileAct =>
+  async signal => fileRefusal(await model.data.shownFiles.save(address, signal));
 
 /** Why a file's action waits: the lost connection first, then its own run. */
 export function fileBlock(model: Pick<AppModel, "connection" | "t">, running: boolean | undefined): Block | undefined {

@@ -652,8 +652,8 @@ async fn rescue_ws<O: Owner>(
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.
-/// Both end on cancellation; open WebSockets are dropped with the server, as are replies that
-/// outlast [`STOP_GRACE`].
+/// Both end on cancellation; open WebSockets are dropped with the server. Replies that outlast
+/// [`STOP_GRACE`] are only waited for no longer: they end with the process.
 pub async fn serve<O: Owner>(
     listener: tokio::net::TcpListener,
     state: AppState<O>,

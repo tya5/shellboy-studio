@@ -22,6 +22,8 @@ export interface ConversationViewport {
   readonly publication: object;
   readonly fallback: number;
   readonly focusedKey: string | undefined;
+  /** The row whose film or sound plays. */
+  readonly playingKey: string | undefined;
   readonly anchor?: (() => ViewportAnchor | undefined) | undefined;
   commit: (viewport: MountedViewport | undefined) => void;
   mount: (key: string, element: HTMLElement | null, measurement?: SlotMeasurement) => void;

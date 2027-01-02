@@ -28,7 +28,7 @@ export function ConversationImageViewer({ model, binding, children }: { model: V
   const download = ({ src }: ViewerImage) => {
     if (!isShownFile(src)) return undefined;
     const { running, failed } = attempts.said(src);
-    return { label: t("artifact.download"), block: fileBlock(model, running), words: failed && t(failed), run: () => attempts.run(src, saveFile(model, src)) };
+    return { label: t("artifact.download"), block: fileBlock(model, running), words: failed && t(failed), run: () => attempts.run(src, saveFile(model, () => src)) };
   };
   const origin = view?.binding;
   const target = origin && { thread: origin.threadId };

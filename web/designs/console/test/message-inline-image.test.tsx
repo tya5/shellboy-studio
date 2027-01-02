@@ -31,10 +31,10 @@ it("draws an external inline image as an img outside the grid thumbnail, in the 
   } finally { done(); }
 });
 
-it("gives a local file one frame before anything is known of it: a body for an image, a foot for any file", () => {
+it("gives a local file one frame before anything is known of it: a body for an image and a film, a bar for a sound, a foot for any file", () => {
   for (const [text, name, body] of [
     ["![Diagram](/work/a.png)", "Diagram", 1], ["![](/work/a.PNG)", "a.PNG", 1],
-    ["![Plan](/work/plan.pdf)", "Plan", 0], ["![](/work/操作の紹介.mp4)", "操作の紹介.mp4", 0],
+    ["![Plan](/work/plan.pdf)", "Plan", 0], ["![](/work/操作の紹介.mp4)", "操作の紹介.mp4", 1], ["![Voice](/work/a.mp3)", "Voice", 0],
   ] as const) {
     const { host, done } = draw(text);
     try {

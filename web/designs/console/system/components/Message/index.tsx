@@ -19,6 +19,8 @@ type OfferAction = (offer: KeysOffer) => ComponentChildren;
 export const MessageExternalImages = createContext(true);
 /** In a choice's picture box (Studio issue 743) every failure shows its reason first, then the path; the choice shows the name. */
 const MessageImageFill = createContext(false);
+/** The text is still being written. */
+const MessageLive = createContext(false);
 const FilledFailure = ({ reason, path }: { reason: ComponentChildren; path: ComponentChildren }) => <span class="message-image-box">{reason}{path}</span>;
 
 /** A block is where it starts in the message (its first line): appended text never moves it (Studio issue 749). */
@@ -51,7 +53,7 @@ export const MessageFileLinks = createContext<{
   render: AppLinkRenderer;
   image: (destination: string) => { key: string; href?: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
   /** A file in its frame: Conversation finds it, draws its picture through `picture` and gives the foot its actions. */
-  frame: (destination: string, file: { media: Media; name: string; picture: (props: NativeImage, href: string | undefined) => ComponentChild }) => ComponentChild;
+  frame: (destination: string, file: { media: Media; name: string; live: boolean; picture: (props: NativeImage, href: string | undefined) => ComponentChild }) => ComponentChild;
   unavailable: string;
   inertImageReason: string;
 } | undefined>(undefined);
@@ -90,6 +92,7 @@ const notePath = (destination: string) => fileDestination(destination)?.replace(
 function LocalMarkdownImage({ destination, alt, title, grid, children }: { destination: string; alt: string; title?: string; grid?: boolean; children: ComponentChildren }) {
   const links = useContext(MessageFileLinks);
   const fill = useContext(MessageImageFill);
+  const live = useContext(MessageLive);
   const path = fileDestination(destination) ?? destination;
   const link = (props: NativeImage, href: string | undefined, caption?: ComponentChildren) =>
     <a href={href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
@@ -98,7 +101,7 @@ function LocalMarkdownImage({ destination, alt, title, grid, children }: { desti
     </a>;
   if (!grid && !fill) {
     const media = mediaByName(path), name = alt || (path.split(/[\\/]/).filter(Boolean).at(-1) ?? path);
-    return <>{links ? links.frame(destination, { media, name, picture: link }) : <MediaFrame media={media} name={name} path={path} />}</>;
+    return <>{links ? links.frame(destination, { media, name, live, picture: link }) : <MediaFrame media={media} name={name} path={path} />}</>;
   }
   const target = links?.image(destination);
   if (!target) return fill ? <FilledFailure reason={links?.inertImageReason} path={<code>{path}</code>} /> : <span>{children} <code>{path}</code>{links && <> — {links.inertImageReason}</>}</span>;
@@ -174,7 +177,7 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
   const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: { start: 0, text } }, [live, text]);
   const viewer = useContext(ImageViewerHost);
   // Keyed by place, never by text: a growing block, and what a person holds in it (a press, focus, a selection), stays.
-  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{[...blocks.stable, blocks.tail].map(block => block.text ? <MarkdownBlock key={`markdown:${block.start}`} text={block.text} offerAction={!live && block === blocks.tail ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} moved={moved} /> : null)}</div>;
+  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}><MessageLive.Provider value={live}>{[...blocks.stable, blocks.tail].map(block => block.text ? <MarkdownBlock key={`markdown:${block.start}`} text={block.text} offerAction={!live && block === blocks.tail ? offerAction : undefined} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} moved={moved} /> : null)}</MessageLive.Provider></div>;
 }
 
 /** One image of a Markdown text filling its caller's box (a choice's picture), drawn and opened as in the text. */

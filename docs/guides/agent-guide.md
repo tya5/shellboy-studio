@@ -337,9 +337,30 @@ Write a PNG, JPEG, GIF, or WebP file, then include its path in Markdown, for exa
 ![Build graph](./build-graph.png)
 ```
 
-A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Write a path with spaces inside angle brackets, for example `![Chart](<C:\My Files\chart.png>)`. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, Studio offers its path through the normal Markdown file link action. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.
+A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Write a path with spaces inside angle brackets, for example `![Chart](<C:\My Files\chart.png>)`. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, its frame says why and keeps Download. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.
 
 An image you attach with `shellboy attachment add --path PATH --kind image` also shows in the conversation, under the same rules as a local image. Studio reads the file at that path when it shows it, so it shows the file as it is now, not as it was when you attached it.
+
+### Show a film, a sound or another file
+
+The same form shows any local file, and the file's type decides how:
+
+```markdown
+![Screen tour](./tour.mp4)
+
+![Voice A](./voice-a.mp3)
+
+![Voice B](./voice-b.mp3)
+
+![Source files](<./source files.zip>)
+```
+
+- A film (`.mp4`, `.m4v`, `.mov`, `.webm`) and a sound (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.oga`, `.opus`, `.flac`, `.aac`) get a player in the answer. Any other file is its name with Download.
+- Every frame has Download, so the person can take the file on another device. There is no size limit for a film, a sound or a download.
+- The text in the brackets is the name the person sees. Give sounds to compare short names, one file per line.
+- Write the file before you write the answer, and leave it where it is: Studio reads it each time the person plays it.
+- Not every browser plays every file. H.264 with AAC in an MP4, and MP3, play everywhere; Studio does not convert.
+- A film from the web stays a link.
 
 ### Show a picture with each choice
 

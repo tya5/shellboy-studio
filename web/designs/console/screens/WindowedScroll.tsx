@@ -9,6 +9,7 @@ import type { ComponentChildren, JSX, Ref } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type AppModel, type ConversationWindow } from "../../../ui-core/src";
 import { SchedulerContext } from "../system/scheduler-context";
+import { PlaybackOwner } from "../system/playback";
 import { Button, IconButton } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
@@ -75,7 +76,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
     }
   }, []);
   const commit = useCallback((viewport: MountedViewport | undefined) => { active.current = viewport; }, []);
-  return useMemo(() => ({ ...inputs, mount, commit }), [inputs.planner, inputs.scope, inputs.measurementContext, inputs.publication, inputs.fallback, inputs.focusedKey, inputs.anchor]);
+  return useMemo(() => ({ ...inputs, mount, commit }), [inputs.planner, inputs.scope, inputs.measurementContext, inputs.publication, inputs.fallback, inputs.focusedKey, inputs.playingKey, inputs.anchor]);
 }
 
 export type WindowScrollModel = Pick<AppModel,'t'>;
@@ -120,6 +121,8 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
 
   const active = useRef<MountedViewport>();
   const [focusedKey, setFocusedKey] = useState<string>();
+  const playing = useContext(PlaybackOwner).playing.value;
+  const playingKey = playing && el.current?.contains(playing) ? playing.closest<HTMLElement>("[data-viewport-key]")?.dataset.viewportKey : undefined;
   const planner = win.viewportPlanner;
   const measurementContext = win.acceptedView.currentCapability;
   const fallbackProbe = useRef<HTMLDivElement>(null);
@@ -145,7 +148,7 @@ export function WindowedScroll({ model, win, hasOwnSend, renderAcceptedView, onV
     }
   }, [planner, measurementContext]);
   const viewport = useMountedViewport({ planner, scope: win, measurementContext, anchor,
-    publication: accepted, fallback, focusedKey }, active, mounted, byKey, dirty, resize, boundaries);
+    publication: accepted, fallback, focusedKey, playingKey }, active, mounted, byKey, dirty, resize, boundaries);
   const tellWindow = (box: HTMLElement, start: number, following: boolean, previousFollowing?: boolean) => {
     const top = box.scrollTop - start;
     const current = active.current;
