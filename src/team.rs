@@ -722,9 +722,9 @@ async fn serve_inner(
                 cancel: cancel.clone(),
             });
             let app = Router::new().fallback(handle).with_state(front);
-            axum::serve(Gateway { listener, uid }, app)
-                .with_graceful_shutdown(cancel.clone().cancelled_owned())
-                .await
+            let server = axum::serve(Gateway { listener, uid }, app)
+                .with_graceful_shutdown(cancel.clone().cancelled_owned());
+            crate::server::until_stopped(async { server.await }, &cancel).await
         }
         Err(error) => Err(error),
     };

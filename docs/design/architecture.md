@@ -61,6 +61,8 @@ Non-goals:
 | Debug page (`web/debug`) | TypeScript | raw inspection (§2.2) | being enabled by default |
 | Shellboy owner | Rust (separate repo) | all saved facts and their ordering, receipts, cancellation, change hints | knowing that a browser exists |
 
+A stopping bridge gives the replies it has begun two seconds (`STOP_GRACE` in `src/server.rs`, for the bridge, the Team backend and the Team front), so a download that stands paused in a browser does not keep it.
+
 ### 2.1 Layers and the UX boundary
 
 1. **Bridge (Rust)**: owner RPC, one multiplexed `events.wait` long-poll fanned
