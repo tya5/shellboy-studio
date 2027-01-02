@@ -84,22 +84,31 @@ it.each([
   }
 });
 
-it("says nothing of a picture that another address was asked about", async () => {
-  const { model, owner, selected, generation, request } = imageInputs("available");
+it("does not say of a picture what its former address answers late", async () => {
+  const { model, owner, selected, generation, request, download } = imageInputs("available");
   const host = document.body.appendChild(document.createElement("div"));
-  let answer!: (response: Response) => void;
-  request.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
-  const picture = () => host.querySelector("img")!;
+  const picture = () => host.querySelector<HTMLImageElement>('img[alt="Plot"]')!;
   try {
     await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform: vi.fn(), save() {} }}>
       <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
         <Markdown text="![Plot](plot.png)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
       </ConversationFileLinks></ConversationFileFeedback>, host));
-    act(() => { picture().dispatchEvent(new Event("error")); });
+    const former = picture(), question = `${new URL(former.src).pathname}?save`;
+    const late = new Promise<(response: Response) => void>(asked => request.mockImplementation((url, init) =>
+      url === question && init?.method === "HEAD" ? new Promise(asked) : Promise.resolve(new Response(null))));
+    act(() => { former.dispatchEvent(new Event("error")); });
+    const answer = await late;
     await act(async () => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
-    await act(async () => { answer(new Response(null, { status: 404 })); });
-    expect(picture().src).toContain("i1.next");
-    expect(host.querySelector('.media-frame [role="alert"]')).toBeNull();
+    const next = picture();
+    expect(next).not.toBe(former);
+    // A Download asked for after the late answer is handed over: by then the page has taken that answer too.
+    const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
+    await act(async () => {
+      answer(new Response(null, { status: 404 }));
+      next.closest(".media-frame")!.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!.click();
+      await handed;
+    });
+    expect(next.closest(".media-frame")!.textContent).not.toContain(model.t.peek()("fileLink.missing_file"));
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
