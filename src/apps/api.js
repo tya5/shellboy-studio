@@ -127,7 +127,7 @@
       messages: (options) => call("thread.messages", options),
       onChange(fn, options) {
         const watch = { ...(options && options.thread ? { thread: options.thread } : {}), list: !!(options && options.list) };
-        return followChanges("events.wait", watch, fn);
+        return followChanges("events.wait", watch, () => fn());
       },
     },
     inbox: { open: (messageId) => call("inbox.open", { message: messageId }) },
