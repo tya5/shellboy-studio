@@ -1,3 +1,4 @@
+import type { FileLinkReason } from "./file-links";
 import type { PageFileEffects } from "./thread-export";
 import { type BoundThread, type OwnerBinding, type ThreadContext } from "./owner-context";
 import { PageRun } from "./page-run";
@@ -37,8 +38,6 @@ export const CAPABILITY_ARTIFACTS = "artifact.list.page";
 type ArtifactKey = { artifact_id: string; version: number };
 export type ArtifactContentTarget = ArtifactKey & { thread: ThreadContext };
 
-export type ArtifactRevealError = "not_local" | "unknown_artifact" | "file_unavailable" | "busy" | "reveal_failed";
-
 /** Same-origin artifact actions for this store, not an HTTP route to another owner. */
 export class ArtifactFiles {
   constructor(private readonly binding: OwnerBinding, private readonly request?: PageFileEffects["request"]) {}
@@ -58,12 +57,13 @@ export class ArtifactFiles {
     });
   }
 
-  async revealArtifact({ thread, ...key }: ArtifactContentTarget, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
-    return this.binding.thread(thread, bound => this.reveal(bound, key, signal), () => "not_local" as const);
+  /** Shows the version in its folder. A refusal is one of the reasons every file action gives. */
+  async revealArtifact({ thread, ...key }: ArtifactContentTarget, signal: AbortSignal): Promise<FileLinkReason | undefined> {
+    return this.binding.thread(thread, bound => this.reveal(bound, key, signal), () => "forbidden" as const);
   }
 
-  private async reveal(thread: BoundThread, key: ArtifactKey, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
-    if (!this.request) return "not_local";
+  private async reveal(thread: BoundThread, key: ArtifactKey, signal: AbortSignal): Promise<FileLinkReason | undefined> {
+    if (!this.request) return "forbidden";
     const response = await this.request("/artifact-reveal", {
       method: "POST", credentials: "same-origin", cache: "no-store", signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: thread.threadId, artifact_id: key.artifact_id, version: key.version }),
@@ -71,7 +71,9 @@ export class ArtifactFiles {
     if (response.status === 204) return;
     const { code } = await response.json();
     switch (code) {
-      case "not_local": case "unknown_artifact": case "file_unavailable": case "busy": return code;
+      case "not_local": return "forbidden";
+      case "unknown_artifact": case "file_unavailable": return "unavailable";
+      case "busy": return "busy";
       default: return "reveal_failed";
     }
   }

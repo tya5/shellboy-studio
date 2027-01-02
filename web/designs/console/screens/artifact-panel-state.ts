@@ -19,10 +19,11 @@ export function artifactReadIn<T>(state: ArtifactRead<T>, scope: string): Artifa
 }
 
 export type VersionResult = ArtifactSelected | "refused";
-/** The page of one artifact. `accepted` is the last version a selection's own reply gave; it stays until the next one. */
+/** The page of one artifact. `accepted` is the last version a selection's own reply gave, with the owner that gave it. */
 export type ArtifactVersionState = { readonly page: string; readonly selection?: number | undefined;
-  readonly accepted?: ArtifactVersion | undefined; readonly read?: ArtifactRead<VersionResult> };
-export type ArtifactVersionEvent = ArtifactEvent<VersionResult> | { type: "select"; version: number | undefined };
+  readonly accepted?: { readonly owner: string | undefined; readonly version: ArtifactVersion } | undefined; readonly read?: ArtifactRead<VersionResult> };
+export type ArtifactVersionEvent = { type: "request"; request: ArtifactRequest }
+  | { type: "result"; request: ArtifactRequest; owner: string | undefined; value: VersionResult } | { type: "select"; version: number | undefined };
 
 export const artifactPage = (row: Pick<ArtifactSummary, "thread_id" | "artifact_id"> | undefined) => JSON.stringify([row?.thread_id, row?.artifact_id]);
 
@@ -35,13 +36,17 @@ export function transitionArtifactVersion(state: ArtifactVersionState, page: str
   const read = transitionArtifactRead(own.read, event);
   const given = event.type === "result" && read?.request === event.request ? event.value : undefined;
   const fits = given && given !== "refused" && artifactPage(given) === page && given.version.version === own.selection;
-  return { ...own, read, accepted: fits ? given.version : own.accepted };
+  return { ...own, read, accepted: fits && event.type === "result" ? { owner: event.owner, version: given.version } : own.accepted };
 }
 
-/** The version the page shows: the accepted one until the selected one is read, nothing once that is refused. */
-export function shownArtifactVersion(state: ArtifactVersionState, scope: string, row: ArtifactSummary | undefined): ArtifactVersion | undefined {
+/**
+ * The version the page shows: the accepted one until the selected one is read, over a lost connection too. Nothing once
+ * the selected one is refused, and nothing of another owner: an action on it would go to the new one.
+ */
+export function shownArtifactVersion(state: ArtifactVersionState, owner: string | undefined, scope: string, row: ArtifactSummary | undefined): ArtifactVersion | undefined {
   if (!row || state.page !== artifactPage(row) || state.selection === undefined) return row?.latest;
   const { selection, accepted } = state;
-  if (accepted?.version !== selection && artifactReadIn(state.read, scope)?.result === "refused") return undefined;
-  return accepted ?? row.latest;
+  if (!accepted) return artifactReadIn(state.read, scope)?.result === "refused" ? undefined : row.latest;
+  if (accepted.owner !== owner) return undefined;
+  return accepted.version.version !== selection && artifactReadIn(state.read, scope)?.result === "refused" ? undefined : accepted.version;
 }

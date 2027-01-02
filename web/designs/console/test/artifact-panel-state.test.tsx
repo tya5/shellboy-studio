@@ -103,19 +103,24 @@ it("shows the accepted version until the selected one's own reply, for the exact
   const row = facts(latest).cut.header!;
   const page = artifactPage(row);
   const reply = (value: ReturnType<typeof version>) => ({ artifact_id: row.artifact_id, thread_id: row.thread_id, version: value, created_at: at, updated_at: at });
-  const shown = (state: Parameters<typeof shownArtifactVersion>[0], scope: string) => shownArtifactVersion(state, scope, row)?.uri;
+  const shown = (state: Parameters<typeof shownArtifactVersion>[0], scope: string, owner = "core") => shownArtifactVersion(state, owner, scope, row)?.uri;
   const one = { scope: "one" }, two = { scope: "two" };
   const pending = stepVersion(stepVersion({ page }, page, { type: "select", version: 1 }), page, { type: "request", request: one });
   expect(shown(pending, one.scope), "nothing is accepted yet").toBe(latest.uri);
-  expect(shown(stepVersion(pending, page, { type: "result", request: one, value: { ...reply(draft), thread_id: "other" } }), one.scope)).toBe(latest.uri);
-  const accepted = stepVersion(pending, page, { type: "result", request: one, value: reply(draft) });
+  expect(shown(stepVersion(pending, page, { type: "result", request: one, owner: "core", value: { ...reply(draft), thread_id: "other" } }), one.scope)).toBe(latest.uri);
+  const accepted = stepVersion(pending, page, { type: "result", request: one, owner: "core", value: reply(draft) });
   expect(shown(accepted, one.scope)).toBe(draft.uri);
+  // Another owner's arrival retires it: the page's actions would go to that one. Its own reply shows the version again.
+  const restarted = { scope: "one at the next owner" };
+  expect(shown(accepted, restarted.scope, "next core")).toBeUndefined();
+  const asked = stepVersion(accepted, page, { type: "request", request: restarted });
+  expect(shown(stepVersion(asked, page, { type: "result", request: restarted, owner: "next core", value: reply(draft) }), restarted.scope, "next core")).toBe(draft.uri);
   const next = stepVersion(stepVersion(accepted, page, { type: "select", version: 2 }), page, { type: "request", request: two });
   expect(shown(next, two.scope)).toBe(draft.uri);
-  expect(shown(stepVersion(next, page, { type: "result", request: two, value: "refused" }), two.scope)).toBeUndefined();
+  expect(shown(stepVersion(next, page, { type: "result", request: two, owner: "core", value: "refused" }), two.scope)).toBeUndefined();
   const back = stepVersion(accepted, page, { type: "select", version: undefined });
-  expect(shown(stepVersion(back, page, { type: "result", request: one, value: reply(draft) }), one.scope)).toBe(latest.uri);
-  expect(shownArtifactVersion(accepted, one.scope, { ...row, artifact_id: "other" })?.uri, "another artifact starts at its latest").toBe(latest.uri);
+  expect(shown(stepVersion(back, page, { type: "result", request: one, owner: "core", value: reply(draft) }), one.scope)).toBe(latest.uri);
+  expect(shownArtifactVersion(accepted, "core", one.scope, { ...row, artifact_id: "other" })?.uri, "another artifact starts at its latest").toBe(latest.uri);
 });
 
 it("keeps a desktop PDF's Open in place while the connection is lost, blocked by the status bar (Studio issue 603)", () => {
