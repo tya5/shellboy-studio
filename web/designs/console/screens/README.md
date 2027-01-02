@@ -97,6 +97,10 @@ mounted when navigating to another Studio view; use the app tabs to switch or cl
 an instance. New App requests start with the selected Thread's working folder,
 when available. Type a path or use the shared Core folder picker when browsing
 is available; a folder is required before review.
+A portable link that resolves after focus has moved still shows its App in the
+pressing pane. If moving the App removes the current pane, the arrangement
+chooses the surviving current pane. An address request for an already open
+App is consumed without adding a second document or restarting its frame.
 
 ## Inbox
 

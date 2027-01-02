@@ -1283,8 +1283,12 @@ export class AppModel {
       if (!holds()) return;
       const address: Route = { view: "conversation", appName: tab.name, appQuery: tab.query };
       if (!pane || !now || pane.key === now.current) { this.navigate(address); return; }
-      const next = reduceArrangement(now, undefined, { kind: "place", id: appDocument(tab.name, tab.query), anchor: pane.key });
-      if (next) this.setArrangement({ ...next, current: now.current, activation: now.activation });
+      const next = reduceArrangement(now, undefined, { kind: "show", id: appDocument(tab.name, tab.query), anchor: pane.key })!;
+      const selected = currentPane(next).selected;
+      if (selected === currentPane(now).selected) { this.setArrangement(next); return; }
+      const route = documentRoute(selected);
+      batch(() => { this.setArrangement(next); this.tryRoute(route); });
+      this.onNavigate(formatRoute(route), route, "replace");
     } };
   }
 
@@ -1293,7 +1297,7 @@ export class AppModel {
     const from = appDocument(asked.appName!, asked.appQuery), id = appDocument(tab.name, tab.query), state = this.arrangementState.peek();
     if (from === id || !state || !arrangementIds(state).includes(from)) return;
     const next = reduceArrangement(state, undefined, { kind: "reveal", id, replacing: from })!;
-    if (formatRoute(this.route.peek()) !== formatRoute(asked)) { this.setArrangement({ ...next, current: state.current, activation: state.activation }); return; }
+    if (formatRoute(this.route.peek()) !== formatRoute(asked)) { this.setArrangement(next); return; }
     const route = documentRoute(id);
     this.choices.peek()?.start.answered(from, id);
     batch(() => { this.setArrangement(next); this.tryRoute(route); });
