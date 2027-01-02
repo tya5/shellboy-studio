@@ -23,7 +23,7 @@ function enrolledHistory(data: ScreenData) {
   const view = computed(() => {
     const { items: [window], ...state } = history.state.value;
     const complete = state.complete && window?.total === 0;
-    return { ...state, items: window?.items ?? [], total: window?.total, complete, confirmedEmpty: complete && state.emptyAllowed === true };
+    return { ...state, items: window?.items ?? [], total: window?.total, complete, confirmedEmpty: complete && state.transportReady === true && state.emptyAllowed === true };
   });
   return { history, historyView: view };
 }

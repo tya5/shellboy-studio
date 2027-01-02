@@ -185,7 +185,7 @@ it("publishes unavailable with an accepted ordinary cut and revalidates on the s
     await first;
     expect(pages.state.value).toMatchObject({ transportReady: true, emptyAllowed: true });
     t.drop();
-    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: false, emptyAllowed: false });
+    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: false, emptyAllowed: true });
     open();
     expect(pages.state.value).toMatchObject({ loaded: true, transportReady: true, loading: true, emptyAllowed: true });
     const revalidated = acceptance();

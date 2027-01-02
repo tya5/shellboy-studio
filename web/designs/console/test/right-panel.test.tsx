@@ -1573,6 +1573,30 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
+ it('keeps the accepted Outputs empty words over connection loss and return', async () => {
+  const f = await setupExposedPanelWithCapabilities(['artifact.list.page', 'attachment.list.page'], {
+   ownerResponds: call => call.command !== 'attachment.list',
+  });
+  const page = f.host.querySelector('#panel-page-outputs')!;
+  const attachments = () => namedRegion(page, f.model.t.value('panel.attachments'));
+  try {
+   const initial = threadRead(f, 'attachment.list');
+   await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   const call = await initial;
+   await interact(() => f.t.ok(call.id, {items: []}));
+   await observePublication(page, () => attachments()?.textContent?.includes(f.model.t.value('panel.emptyList')) === true);
+   const accepted = attachments()?.textContent;
+   const owner = f.data.owner.peek();
+   if (owner.state !== 'connected') throw new Error('Expected a connected fixture owner');
+   await interact(() => f.t.drop());
+   expect(f.data.connection.peek()).not.toBe('open');
+   expect(attachments()?.textContent).toBe(accepted);
+   await interact(() => { f.t.open(); f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
+   expect(f.data.connection.peek()).toBe('open');
+   expect(attachments()?.textContent).toBe(accepted);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it.each(['finder', null] as const)('keeps artifact order and handles reveal capability %s', async platform => {
   let succeeds = false;
   const fetchArtifact = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'

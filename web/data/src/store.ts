@@ -814,7 +814,7 @@ export class ShellboyData {
     this.threadList = computed(() => ({ ...rowsOf(this.listSig.value), action: this.listPages.action.value.action, actionBusy: this.listPages.action.value.busy }));
     this.archivedList = computed(() => ({ ...rowsOf(this.archivePages.state.value), action: this.archivePages.action.value.action, actionBusy: this.archivePages.action.value.busy }));
     this.noThreads = computed(() => sameListFilter(this.filterSig.value, {}) &&
-      [this.listSig.value, this.archivePages.state.value].every(cut => cut.emptyAllowed && !cut.loading && sameListFilter(cut.filter, {})));
+      [this.listSig.value, this.archivePages.state.value].every(cut => cut.emptyAllowed && !cut.stale && !cut.loading && sameListFilter(cut.filter, {})));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     const membership = ({ acceptedRows, nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed }: ShellboyData["threadList"]["value"]): ListMembership =>
       ({ members: acceptedRows?.map(listedMember), nextCursor, loaded, loading, emptyAllowed, action, actionBusy, error, filter, complete, unconfirmed });
