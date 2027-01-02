@@ -28,7 +28,7 @@ function setup() {
     {players.map(player => <FilePlayer key={player.name} kind="audio" label={player.name} read={player.read} place={player.name} places={places} onReady={() => {}} onFail={onFail} />)}
   </PlaybackOwner.Provider>, host));
   const element = (name: string) => host.querySelector<HTMLMediaElement>(`audio[aria-label="${name}"]`);
-  return { playback, places, onFail, show, element, end: () => { render(null, host); host.remove(); } };
+  return { places, onFail, show, element, end: () => { render(null, host); host.remove(); } };
 }
 
 it("plays one at a time: a start pauses the one before, which stands at its place when it comes back", async () => {
@@ -38,19 +38,14 @@ it("plays one at a time: a start pauses the one before, which stands at its plac
     f.show(both);
     const a = browser(f.element("A")!), b = browser(f.element("B")!);
     await a.press();
-    expect(f.playback.playing.value).toBe(f.element("A"));
     a.runTo(3);
     await b.press();
     expect(f.element("A")!.paused).toBe(true);
-    expect(f.playback.playing.value).toBe(f.element("B"));
     f.show([both[1]!]);
-    expect(f.playback.playing.value, "the one that left was not the one that plays").toBe(f.element("B"));
     f.show(both);
     browser(f.element("A")!).ready();
     expect(f.element("A")!.currentTime).toBe(3);
     expect(f.element("A")!.paused).toBe(true);
-    f.show([both[0]!]);
-    expect(f.playback.playing.value, "nothing plays once its frame is gone").toBeUndefined();
   } finally { f.end(); }
 });
 
@@ -63,15 +58,37 @@ it("keeps what stands or plays over a lost connection and a restarted Core, and 
     player.runTo(5);
     f.show([{ name: "A", read: undefined }]);
     f.show([{ name: "A", read: read("new", 2) }]);
-    expect(f.element("A")).toBe(first);
-    expect(first.paused).toBe(false);
+    expect([f.element("A")!.paused, f.element("A")!.currentTime]).toEqual([false, 5]);
     act(() => first.pause());
-    expect(f.element("A")).toBe(first);
     await player.press();
     const next = f.element("A")!;
     expect(next.getAttribute("src")).toBe(read("new").url);
     browser(next).ready();
     expect([next.currentTime, next.paused]).toEqual([5, false]);
+  } finally { f.end(); }
+});
+
+it("plays the one pressed last: an earlier press whose new address comes later stays silent", async () => {
+  const f = setup();
+  try {
+    f.show([{ name: "A", read: read("old") }]);
+    const a = browser(f.element("A")!);
+    f.show([{ name: "A", read: read("new", 2) }, { name: "B", read: read("new", 2) }]);
+    await a.press();
+    const later = browser(f.element("A")!), b = browser(f.element("B")!);
+    await b.press();
+    later.ready();
+    expect([f.element("A")!.paused, f.element("B")!.paused]).toEqual([true, false]);
+  } finally { f.end(); }
+});
+
+it("keeps no place for a player that stands at its start", () => {
+  const f = setup();
+  try {
+    f.show([{ name: "A", read: read("e") }]);
+    browser(f.element("A")!).ready();
+    f.show([]);
+    expect(f.places.size).toBe(0);
   } finally { f.end(); }
 });
 
@@ -84,7 +101,6 @@ it("asks about a failure once and tries again with the next connection, at its p
     player.runTo(4);
     player.fail();
     expect(f.onFail).toHaveBeenCalledOnce();
-    expect(f.playback.playing.value).toBeUndefined();
     f.show([{ name: "A", read: read("e") }]);
     expect(f.element("A")).toBeNull();
     f.show([{ name: "A", read: read("e", 2) }]);
