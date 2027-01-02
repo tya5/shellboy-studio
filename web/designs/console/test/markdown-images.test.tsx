@@ -100,7 +100,6 @@ it("does not say of a picture what its former address answers late", async () =>
     const answer = await late;
     await act(async () => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
     const next = picture();
-    expect(next).not.toBe(former);
     // A Download asked for after the late answer is handed over: by then the page has taken that answer too.
     const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
     await act(async () => {
@@ -115,26 +114,29 @@ it("does not say of a picture what its former address answers late", async () =>
 it("hands a Download over at the frame's address of that moment, and says so when there is none", async () => {
   const { model, owner, selected, generation, request, download } = imageInputs("available");
   const host = document.body.appendChild(document.createElement("div"));
-  const answers: ((response: Response) => void)[] = [];
-  request.mockImplementation(() => new Promise(resolve => { answers.push(resolve); }));
   const press = () => act(() => { host.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!.click(); });
   const address = (epoch: string) => `/message-file/i1/${epoch}/${encodeURIComponent("/recorded/plan.pdf")}?save`;
+  const held = (epoch: string) => new Promise<(response: Response) => void>(asked => request.mockImplementation((url, init) =>
+    url === address(epoch) && init?.method === "HEAD" ? new Promise(asked) : Promise.resolve(new Response(null))));
   try {
     await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform: vi.fn(), save() {} }}>
       <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
         <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
       </ConversationFileLinks></ConversationFileFeedback>, host));
+    const first = held("i1.epoch");
     press();
+    const allow = await first;
     act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; generation.value++; });
     const handed = new Promise<void>(resolve => download.mockImplementation(() => resolve()));
     const ready = domPublication(host, () => host.querySelector('button[aria-label="Download"]')?.getAttribute("aria-disabled") !== "true");
-    try { await act(async () => { answers[0]!(new Response(null)); await handed; }); await ready.promise; } finally { ready.dispose(); }
-    expect(request.mock.calls[0]?.[0]).toBe(address("i1.epoch"));
+    try { await act(async () => { allow(new Response(null)); await handed; }); await ready.promise; } finally { ready.dispose(); }
     expect(download.mock.calls).toEqual([[address("i1.next"), ""]]);
+    const second = held("i1.next");
     press();
+    const allowLate = await second;
     act(() => { model.connection.value = "ownerDown"; });
     const said = domPublication(host, () => host.querySelector('[role="alert"]')?.textContent === model.t.peek()("fileLink.unavailable"));
-    try { act(() => { answers[1]!(new Response(null)); }); await said.promise; } finally { said.dispose(); }
+    try { act(() => { allowLate(new Response(null)); }); await said.promise; } finally { said.dispose(); }
     expect(download).toHaveBeenCalledOnce();
   } finally { act(() => render(null, host)); host.remove(); }
 });

@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ImageRead } from "../system/components/RetainedImage";
 import { PlaybackOwner } from "../system/playback";
 
@@ -14,14 +14,17 @@ export function FilePlayer({ kind, label, read, place, places, onReady, onFail }
   const playback = useContext(PlaybackOwner);
   const [held, hold] = useState(read);
   const [failedGeneration, fail] = useState<number>();
-  const pressed = useRef(false);
+  const player = useMemo(() => Symbol(), []);
   const mounted = useRef<HTMLMediaElement>();
   const active = held ?? (read?.generation === failedGeneration ? undefined : read);
   const attempt = active && JSON.stringify([active.url, active.generation]);
   const remember = (element: HTMLMediaElement) => {
-    if (element.ended) places?.delete(place);
-    else if (element.readyState > 0) places?.set(place, element.currentTime);
+    if (element.readyState === 0) return;
+    // The start is where every player stands anyway.
+    if (element.ended || element.currentTime === 0) places?.delete(place);
+    else places?.set(place, element.currentTime);
   };
+  useLayoutEffect(() => () => playback.gaveUp(player), []);
   useLayoutEffect(() => {
     if (active !== held) hold(active);
     const element = mounted.current;
@@ -35,19 +38,18 @@ export function FilePlayer({ kind, label, read, place, places, onReady, onFail }
     onLoadedMetadata: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => {
       const at = places?.get(place);
       if (at) element.currentTime = at;
-      if (pressed.current) void element.play().catch(() => {});
-      pressed.current = false;
+      if (playback.resumes(player)) void element.play().catch(() => {});
       onReady();
     },
     onPlay: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => {
       playback.started(element);
-      if (read && read.url !== active.url) { pressed.current = true; hold(read); }
+      if (read && read.url !== active.url) { playback.resumeLater(player); hold(read); }
     },
     onPause: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => { remember(element); playback.stopped(element); },
     onSeeked: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => remember(element),
     onEnded: ({ currentTarget: element }: { currentTarget: HTMLMediaElement }) => remember(element),
     // With a newer connection's address at hand there is nothing to ask: that one is read next.
-    onError: () => { fail(active.generation); hold(undefined); if (read?.generation === active.generation) onFail(); },
+    onError: () => { playback.gaveUp(player); fail(active.generation); hold(undefined); if (read?.generation === active.generation) onFail(); },
   };
   return kind === "video" ? <video key={attempt} {...common} ref={element => { if (element) mounted.current = element; }} playsInline />
     : <audio key={attempt} {...common} ref={element => { if (element) mounted.current = element; }} />;

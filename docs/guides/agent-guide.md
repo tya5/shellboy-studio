@@ -356,10 +356,10 @@ The same form shows any local file, and the file's type decides how:
 ```
 
 - A film (`.mp4`, `.m4v`, `.mov`, `.webm`) and a sound (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.oga`, `.opus`, `.flac`, `.aac`) get a player in the answer. Any other file is its name with Download.
-- Every frame has Download, so the person can take the file on another device. There is no size limit for a film, a sound or a download.
+- With the files on the computer where Studio runs, every frame has Download, so the person can take the file on another device. With a Core on another computer there is no player and no Download. There is no size limit for a film, a sound or a download.
 - The text in the brackets is the name the person sees. Give sounds to compare short names, one file per line.
 - Write the file before you write the answer, and leave it where it is: Studio reads it each time the person plays it.
-- Not every browser plays every file. H.264 with AAC in an MP4, and MP3, play everywhere; Studio does not convert.
+- Prefer H.264 with AAC in an MP4 for a film, and MP3 for a sound. Whether a file plays is up to the person's browser; Studio does not convert.
 - A film from the web stays a link.
 
 ### Show a picture with each choice
