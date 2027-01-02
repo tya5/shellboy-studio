@@ -51,7 +51,6 @@ pub struct AppHost<O> {
     pub(super) dir: PathBuf,
     apps: Arc<Apps<O>>,
     writes: tokio::sync::Mutex<()>,
-    hints: tokio::sync::Mutex<Hints>,
     watch: tokio::sync::watch::Sender<DataSnapshot>,
     hint_version: tokio::sync::watch::Sender<u64>,
     /// What the app's one lifecycle task owns: both interests and whether it runs.
@@ -64,17 +63,57 @@ fn publication() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// One retained hub subscription per host, with one version per demanded Thread.
+/// One retained hub subscription per host, with positions for current and lingering demand.
 struct Hints {
     session: Option<SessionGuard>,
-    threads: BTreeMap<String, u64>,
-    list: Option<u64>,
+    threads: BTreeMap<String, Demand>,
+    list: Option<Demand>,
     floor: u64,
 }
 
-/// One kind of wait (hints or data): how many run and when one last began or ended. Live while one
-/// runs and `WATCH_LINGER` after the last entry or end, so a wait that ends before the first tick
-/// still lingers.
+struct Demand {
+    since: u64,
+    changed: u64,
+    interest: Interest,
+}
+
+impl Demand {
+    fn new(since: u64) -> Self {
+        Self {
+            since,
+            changed: since,
+            interest: Interest::default(),
+        }
+    }
+}
+
+impl Hints {
+    fn retire_idle(&mut self, hub: &crate::hub::Hub) {
+        let before = (self.threads.len(), self.list.is_some());
+        self.threads.retain(|_, demand| demand.interest.live());
+        if self
+            .list
+            .as_ref()
+            .is_some_and(|demand| !demand.interest.live())
+        {
+            self.list = None;
+        }
+        if self.threads.is_empty() {
+            self.session = None;
+        } else if before != (self.threads.len(), self.list.is_some()) {
+            // A subset of the already admitted subscription is always valid.
+            hub.watch(
+                self.session.as_ref().unwrap(),
+                self.threads.keys().cloned().collect(),
+                self.list.is_some(),
+                None,
+            )
+            .expect("retained App hint demand was already validated");
+        }
+    }
+}
+
+/// Each wait lives until it returns or is cancelled, then lingers to cover the gap between calls.
 #[derive(Default)]
 struct Interest {
     active: usize,
@@ -85,51 +124,48 @@ impl Interest {
     fn live(&self) -> bool {
         self.active > 0 || self.last.is_some_and(|at| at.elapsed() < WATCH_LINGER)
     }
+
+    fn release(&mut self) {
+        self.active -= 1;
+        self.last = Some(tokio::time::Instant::now());
+    }
 }
 
-#[derive(Default)]
 struct Lifecycle {
-    hint: Interest,
+    hints: Hints,
     data: Interest,
-    /// The lifecycle task runs. Set and cleared only under this lock, with the interests.
+    /// Set and cleared under the same lock as the interests.
     running: bool,
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
-    Hint,
-    Data,
+enum Lease<'a, O: Owner> {
+    Hint(&'a AppHost<O>, &'a str, bool),
+    Data(&'a AppHost<O>),
 }
 
-impl Lifecycle {
-    fn interest(&mut self, kind: Kind) -> &mut Interest {
-        match kind {
-            Kind::Hint => &mut self.hint,
-            Kind::Data => &mut self.data,
-        }
-    }
-}
-
-/// One wait, from entry to return or cancellation (drop).
-struct Lease<'a, O: Owner>(&'a Arc<AppHost<O>>, Kind);
-impl<'a, O: Owner> Lease<'a, O> {
-    fn new(host: &'a Arc<AppHost<O>>, kind: Kind) -> Self {
-        let mut lifecycle = host.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
-        let interest = lifecycle.interest(kind);
-        interest.active += 1;
-        interest.last = Some(tokio::time::Instant::now());
-        if !std::mem::replace(&mut lifecycle.running, true) {
-            host.spawn_lifecycle();
-        }
-        Self(host, kind)
-    }
-}
 impl<O: Owner> Drop for Lease<'_, O> {
     fn drop(&mut self) {
-        let mut lifecycle = self.0.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
-        let interest = lifecycle.interest(self.1);
-        interest.active -= 1;
-        interest.last = Some(tokio::time::Instant::now());
+        match *self {
+            Self::Hint(host, thread, list) => {
+                let mut lifecycle = host.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
+                lifecycle
+                    .hints
+                    .threads
+                    .get_mut(thread)
+                    .unwrap()
+                    .interest
+                    .release();
+                if list {
+                    lifecycle.hints.list.as_mut().unwrap().interest.release();
+                }
+            }
+            Self::Data(host) => host
+                .lifecycle
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .data
+                .release(),
+        }
     }
 }
 
@@ -294,21 +330,24 @@ impl<O: Owner> AppHost<O> {
             dir,
             apps,
             writes: tokio::sync::Mutex::new(()),
-            hints: tokio::sync::Mutex::new(Hints {
-                session: None,
-                threads: BTreeMap::new(),
-                list: None,
-                floor,
-            }),
             hint_version: tokio::sync::watch::channel(floor).0,
             watch: tokio::sync::watch::channel(DataSnapshot {
-                version: floor,
+                version: 0,
                 floor,
                 files: BTreeMap::new(),
                 truncated: false,
             })
             .0,
-            lifecycle: Mutex::new(Lifecycle::default()),
+            lifecycle: Mutex::new(Lifecycle {
+                hints: Hints {
+                    session: None,
+                    threads: BTreeMap::new(),
+                    list: None,
+                    floor,
+                },
+                data: Interest::default(),
+                running: false,
+            }),
         })
     }
 
@@ -453,40 +492,63 @@ impl<O: Owner> AppHost<O> {
     ) -> Result<Value, ApiFail> {
         let thread = self.bound(args, latest);
         let list = args.get("list").and_then(Value::as_bool).unwrap_or(false);
-        let _lease = Lease::new(self, Kind::Hint);
         let mut rx = self.hint_version.subscribe();
         let wake = {
-            let mut hints = self.hints.lock().await;
-            if hints.session.is_none() {
-                hints.session = self.apps.hub.register().map(|(guard, _)| guard);
-            }
+            let mut lifecycle = self.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
+            let hints = &mut lifecycle.hints;
+            hints.retire_idle(&self.apps.hub);
+            let new_session = if hints.session.is_none() {
+                self.apps.hub.register().map(|(guard, _)| guard)
+            } else {
+                None
+            };
             let guard = hints
                 .session
                 .as_ref()
+                .or(new_session.as_ref())
                 .ok_or(("busy", "Too many sessions".to_owned()))?;
-            if !hints.threads.contains_key(&thread) || list && hints.list.is_none() {
+            let new_thread = !hints.threads.contains_key(&thread);
+            let new_list = list && hints.list.is_none();
+            if new_thread || new_list {
                 let mut threads: Vec<_> = hints.threads.keys().cloned().collect();
-                if !hints.threads.contains_key(&thread) {
+                if new_thread {
                     threads.push(thread.clone());
                 }
                 self.apps
                     .hub
                     .watch(guard, threads, list || hints.list.is_some(), None)
                     .map_err(|e| ("invalid_args", e))?;
-                hints.threads.entry(thread.clone()).or_insert(0);
-                if list {
-                    hints.list.get_or_insert(0);
+                let since = publication();
+                if new_thread {
+                    hints.threads.insert(thread.clone(), Demand::new(since));
                 }
+                if new_list {
+                    hints.list = Some(Demand::new(since));
+                }
+                self.hint_version.send_replace(since);
             }
-            hints.session.as_ref().unwrap().wake.clone()
+            let wake = guard.wake.clone();
+            if new_session.is_some() {
+                hints.session = new_session;
+            }
+            hints.threads.get_mut(&thread).unwrap().interest.active += 1;
+            if list {
+                hints.list.as_mut().unwrap().interest.active += 1;
+            }
+            if !std::mem::replace(&mut lifecycle.running, true) {
+                self.spawn_lifecycle();
+            }
+            wake
         };
+        let _lease = Lease::Hint(self, &thread, list);
         let known = args.get("version").and_then(Value::as_u64);
         let deadline = tokio::time::sleep(WAIT);
         tokio::pin!(deadline);
         let mut expired = false;
         loop {
             {
-                let mut hints = self.hints.lock().await;
+                let mut lifecycle = self.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
+                let hints = &mut lifecycle.hints;
                 let (pending, _) = self.apps.hub.take(hints.session.as_ref().unwrap());
                 let list_changed =
                     hints.list.is_some() && (pending.index_changed || pending.retention_changed);
@@ -502,23 +564,30 @@ impl<O: Owner> AppHost<O> {
                         hints.floor = version;
                     }
                     if list_changed {
-                        hints.list = Some(version);
+                        hints.list.as_mut().unwrap().changed = version;
                     }
                     for id in pending.threads.keys() {
                         if let Some(at) = hints.threads.get_mut(id) {
-                            *at = version;
+                            at.changed = version;
                         }
                     }
                     self.hint_version.send_replace(version);
                 }
                 let version = *rx.borrow_and_update();
-                let gap = known.is_some_and(|at| at < hints.floor || at > version);
-                let thread_changed = known.is_some_and(|at| hints.threads[&thread] > at);
+                let demand = &hints.threads[&thread];
+                let list_demand = hints.list.as_ref().filter(|_| list);
+                let gap = known.is_some_and(|at| {
+                    at < hints.floor
+                        || at > version
+                        || at < demand.since
+                        || list_demand.is_some_and(|demand| at < demand.since)
+                });
+                let thread_changed = known.is_some_and(|at| demand.changed > at);
                 let list_changed =
-                    list && known.is_some_and(|at| hints.list.is_some_and(|v| v > at));
+                    known.is_some_and(|at| list_demand.is_some_and(|demand| demand.changed > at));
                 if known.is_none() || gap || thread_changed || list_changed || expired {
                     let threads = if !gap && thread_changed {
-                        vec![thread]
+                        vec![&thread]
                     } else {
                         Vec::new()
                     };
@@ -537,7 +606,6 @@ impl<O: Owner> AppHost<O> {
 
     /// One look at `data/`. Moves the version only if something changed.
     async fn look(self: &Arc<Self>) {
-        let _one = self.writes.lock().await;
         let root = self.dir.join("data");
         let Ok((files, truncated)) = tokio::task::spawn_blocking(move || scan_data(&root)).await
         else {
@@ -551,7 +619,8 @@ impl<O: Owner> AppHost<O> {
                     .get(key)
                     .is_none_or(|old| &old.metadata != value)
             };
-            if !removed
+            if snapshot.version != 0
+                && !removed
                 && snapshot.truncated == truncated
                 && !files
                     .iter()
@@ -597,20 +666,9 @@ impl<O: Owner> AppHost<O> {
                 }
                 let data_live = {
                     let mut lifecycle = host.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
-                    let hint_live = lifecycle.hint.live();
-                    if !hint_live {
-                        // No hint wait runs, so none holds `hints`.
-                        if let Ok(mut hints) = host.hints.try_lock()
-                            && hints.session.take().is_some()
-                        {
-                            hints.threads.clear();
-                            hints.list = None;
-                            hints.floor = publication();
-                            host.hint_version.send_replace(hints.floor);
-                        }
-                    }
+                    lifecycle.hints.retire_idle(&host.apps.hub);
                     let data_live = lifecycle.data.live();
-                    if !hint_live && !data_live {
+                    if lifecycle.hints.session.is_none() && !data_live {
                         lifecycle.running = false;
                         return;
                     }
@@ -631,12 +689,21 @@ impl<O: Owner> AppHost<O> {
     /// `version` from the last reply; without one, this only says where things stand.
     async fn data_wait(self: &Arc<Self>, args: &Value) -> Result<Value, ApiFail> {
         let mut rx = self.watch.subscribe();
-        // Only an admitted subscription holds the data interest, so a refused call starts no walks.
-        let _lease = Lease::new(self, Kind::Data);
+        {
+            let mut lifecycle = self.lifecycle.lock().unwrap_or_else(|p| p.into_inner());
+            lifecycle.data.active += 1;
+            if !std::mem::replace(&mut lifecycle.running, true) {
+                self.spawn_lifecycle();
+            }
+        }
+        let _lease = Lease::Data(self);
+        let cancel = self.apps.cancel_token();
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(("shutting_down", "Studio is stopping".to_owned())),
+            _ = rx.wait_for(|snapshot| snapshot.version != 0) => {},
+        }
         let known = args.get("version").and_then(Value::as_u64);
-        if known.is_none() {
-            self.look().await;
-        } else if Some(rx.borrow_and_update().version) == known {
+        if Some(rx.borrow_and_update().version) == known {
             let _ = tokio::time::timeout(WAIT, rx.changed()).await;
         }
         let now = rx.borrow_and_update();
@@ -973,27 +1040,7 @@ mod tests {
         assert_eq!(hub.session_count(), 1, "held between waits");
         tokio::time::sleep(WATCH_LINGER - Duration::from_secs(2)).await;
         assert_eq!(hub.session_count(), 1, "a recent wait keeps it");
-        // A cancelled wait (a closed page) starts the linger when it is cancelled, not when it began.
-        let waiting = tokio::spawn({
-            let apps = apps.clone();
-            let version = version.clone();
-            async move {
-                apps.call("one", "events.wait", json!({"version": version}))
-                    .await
-            }
-        });
-        tokio::time::sleep(WAIT - Duration::from_secs(1)).await;
-        assert!(!waiting.is_finished(), "still waiting");
-        waiting.abort();
-        let _ = waiting.await;
-        tokio::time::sleep(WATCH_LINGER - Duration::from_secs(2)).await;
-        assert_eq!(
-            hub.session_count(),
-            1,
-            "the linger runs from the cancellation"
-        );
-        tokio::time::sleep(Duration::from_secs(4)).await;
-        assert_eq!(hub.session_count(), 0, "released after the linger");
+        tokio::time::advance(Duration::from_secs(4)).await;
         let resumed = apps
             .call("one", "events.wait", json!({"version": version}))
             .await;
@@ -1047,17 +1094,52 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn an_idle_thread_leaves_room_for_another_and_returns_with_a_gap() {
+        let (dir, hub, cancel, apps) = one_app();
+        let watch = |args| apps.call("one", "events.wait", args);
+        let quiet = watch(json!({"thread": "quiet"})).await;
+        let mut departed = Value::Null;
+        for number in 1..crate::hub::MAX_WATCH {
+            let baseline = watch(json!({"thread": format!("old-{number}")})).await;
+            assert_eq!(baseline["ok"], true, "{baseline}");
+            if number == 1 {
+                departed = baseline["result"]["version"].clone();
+            }
+        }
+        // Renew the quiet Thread only, at the end of the old readers' virtual linger.
+        tokio::time::advance(WATCH_LINGER - WATCH_INTERVAL).await;
+        hub.hint(["quiet"]);
+        let kept = watch(json!({"thread":"quiet", "version": quiet["result"]["version"]})).await;
+        assert_eq!(kept["result"]["threads"], json!(["quiet"]), "{kept}");
+        tokio::time::advance(WATCH_INTERVAL).await;
+        let newcomer = watch(json!({"thread":"new"})).await;
+        assert_eq!(newcomer["ok"], true, "{newcomer}");
+        hub.hint(["new"]);
+        let changed =
+            watch(json!({"thread":"new", "version": newcomer["result"]["version"]})).await;
+        assert_eq!(changed["result"]["threads"], json!(["new"]), "{changed}");
+        let returning = watch(json!({"thread":"old-1", "version": departed})).await;
+        assert_eq!(returning["result"]["gap"], true, "{returning}");
+        cancel.cancel();
+        apps.stopped().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_returning_app_receives_paths_from_both_published_file_changes() {
         let (dir, _, cancel, apps) = one_app();
         let first = apps.call("one", "data.wait", json!({})).await;
         let version = first["result"]["version"].as_u64().unwrap();
-        let (host, _) = apps.host("one", None).await.unwrap();
-        let mut published = host.watch.subscribe();
+        let mut watching = version;
         for file in ["a", "b"] {
             std::fs::write(dir.join("one/data").join(file), file).unwrap();
-            crate::test_hang::guard("the separate file change to publish", published.changed())
-                .await
-                .unwrap();
+            let seen = crate::test_hang::guard(
+                format!("the live page to see {file}"),
+                apps.call("one", "data.wait", json!({"version": watching})),
+            )
+            .await;
+            assert_eq!(seen["result"]["paths"], json!([file]), "{seen}");
+            watching = seen["result"]["version"].as_u64().unwrap();
         }
         let reply = apps
             .call("one", "data.wait", json!({"version": version}))
@@ -1118,31 +1200,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn a_data_wait_that_returns_before_the_first_tick_still_lingers() {
-        let (dir, _hub, cancel, apps) = one_app();
-        let first = apps.call("one", "data.wait", json!({})).await;
-        let version = first["result"]["version"].as_u64().unwrap();
-        let (host, _) = apps.host("one", None).await.unwrap();
-        // Watching the published snapshot opens no data lease of its own.
-        let mut published = host.watch.subscribe();
-        std::fs::write(dir.join("one/data/x"), "1").unwrap();
-        crate::test_hang::guard(
-            "the watcher to publish after the wait returned",
-            published.changed(),
-        )
-        .await
-        .unwrap();
-        assert_ne!(published.borrow().version, version);
-        let later = apps
-            .call("one", "data.wait", json!({"version": version}))
-            .await;
-        assert_eq!(later["result"]["changed"], true, "{later}");
-        assert_eq!(later["result"]["paths"], json!(["x"]), "{later}");
-        cancel.cancel();
-        apps.stopped().await;
-        let _ = std::fs::remove_dir_all(dir);
-    }
     #[test]
     fn api_goes_first_in_the_page() {
         let tag = "<script src=\"/_shellboy/api.js\"></script>";

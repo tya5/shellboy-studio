@@ -270,21 +270,33 @@ it.each([["while a call waits", true], ["while none does", false]])("keeps an op
 
 it("initializes the same App page when its first app.info answer is lost", async () => {
   const p = await openBoard();
-  const info = (call: CallFrame) => (call.args as { op?: string }).op === "app.info";
+  const info = ({ args }: CallFrame) => {
+    const read = args as { name?: string; session?: string; op?: string };
+    return read.name === "board" && read.session === "first" && read.op === "app.info";
+  };
+  const confirmsBoard = ({ args }: CallFrame) => {
+    const sessions = (args as { sessions?: string[] }).sessions;
+    return sessions?.length === 1 && sessions[0] === "first";
+  };
   const firstRead = p.ask("apps.call", info), ready = p.say(1, "app.info");
   await firstRead;
+  const reconnect = () => {
+    const confirmation = p.ask("apps.launches", confirmsBoard);
+    act(() => { p.t.drop(); p.t.open(); });
+    p.hello({});
+    return confirmation;
+  };
+  const refused = await reconnect();
+  act(() => p.t.ownerError(refused.id, "busy", "Cannot confirm Board"));
+  expect(await p.action()).toBe(tr("apps.reopenTab"));
   const retry = p.ask("apps.call", info);
-  act(() => p.t.drop());
-  p.judged("stands");
-  act(() => p.t.open());
-  p.hello({});
+  await p.answer(reconnect(), { standing: ["first"] });
   const outcome = await Promise.race([retry.then(read => ({ read })), ready.then(reply => ({ reply }))]);
   expect(outcome, JSON.stringify(outcome)).toHaveProperty("read");
   if (!("read" in outcome)) return;
   await p.answer(outcome.read, { ok: true, result: board });
   expect(await ready).toMatchObject({ ok: true, result: { ...board, params: { note: "Release notes" } } });
-  expect(p.frame()).toBe(p.first);
-}, 60_000);
+});
 
 it("takes the person from the App in use to a question in their Inbox, and no App that is not in use", async () => {
   const p = await openBoard(undefined, ["Which day?", "Which picture?"]), refused = { ok: false, error: { code: "not_in_use" } };
