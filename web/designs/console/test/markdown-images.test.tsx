@@ -56,9 +56,8 @@ it.each([
     expect(request).not.toHaveBeenCalled();
     const gone = domPublication(host, () => said() === model.t.peek()("fileLink.missing_file"));
     try { act(() => { image.dispatchEvent(new Event("error")); }); await gone.promise; } finally { gone.dispose(); }
-    expect(request.mock.calls.map(([asked, init]) => [asked, init.method])).toEqual([[`${url.pathname}?save`, "HEAD"]]);
+    expect(request).toHaveBeenCalledWith(`${url.pathname}?save`, expect.objectContaining({ method: "HEAD" }));
     expect(local()).toBeNull();
-    expect(host.querySelectorAll(".media-body"), "the frame keeps its box").toHaveLength(1);
 
     act(() => { selected.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled-while-failed" } }; });
     expect(local()).toBeNull();

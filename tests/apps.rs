@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use shellboy::protocol::{ApiError, Command, ErrorCode};
+use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
 use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use shellboy_studio::{
     auth::Auth,
@@ -194,8 +194,12 @@ fn summary(id: &str, known: &Registered) -> Value {
         "owner_title": "stale artifact owner title", "latest": {"version": known.version, "uri": known.uri, "title": known.title, "mime": known.mime, "created_at": "now"}})
 }
 
+/// Core's own refusal is a reply; only a call that never reached it is an error of the transport.
 fn refused(code: ErrorCode, message: &str) -> Option<common::Reply> {
-    Some(Err(ApiError::new(code, message)))
+    Some(Ok(Response::failure(
+        "fixture",
+        ApiError::new(code, message),
+    )))
 }
 
 async fn fixture() -> Fixture {
