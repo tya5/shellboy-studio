@@ -44,6 +44,9 @@ export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 /** The store members a page run reads through (Studio 558 step 12: a screen-typed store passes). */
 export type PageRunStore = Pick<ShellboyData, "binding" | "reads" | "watchHints" | "observePageTransport" | "retainedBudget"> & Partial<Pick<ShellboyData, "authorizeEachRead">>;
 
+/** Whether a Thread's accepted rows outlive a lost connection (`retain-on-disconnect`) or end with it. */
+type Transport = "session" | "retain-on-disconnect";
+
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
   private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false, unavailable: false, emptyAllowed: false });
@@ -68,16 +71,16 @@ export class PageRun<T, H = never> {
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
     private readonly retainOnRelease?: { extra?(): unknown; evicted?(): void }) {}
 
-  observe(hints: HintSource, load: Load<T, H>, kind: { keep?: boolean; rebinds?: boolean } = {}): () => void {
+  observe(hints: HintSource, load: Load<T, H>, kind: { keep?: boolean; rebinds?: boolean; transport?: Transport } = {}): () => void {
     // A kept run outlives an owner change; for another data directory it empties and reads again.
     if (typeof hints === "function") return this.observeBound({ load, resumable: kind.keep === true, displayOnly: false, keep: kind.keep === true, rebinds: kind.rebinds === true }, hints);
-    return this.data.binding.thread(hints, thread => this.observeThread(thread, load), () => {
+    return this.data.binding.thread(hints, thread => this.observeThread(thread, load, true, kind.transport === "retain-on-disconnect"), () => {
       throw new Error("Page observer requires its Thread owner");
     });
   }
 
   /** Identical reads on a Thread entry share one retained cut and one hint subscription. */
-  share(context: ThreadContext, load: Load<T, H>, observeHints = true, transport: "session" | "retain-on-disconnect" = "session"): () => void {
+  share(context: ThreadContext, load: Load<T, H>, observeHints = true, transport: Transport = "session"): () => void {
     const resumable = transport === "retain-on-disconnect";
     return this.data.binding.thread(context, thread => {
       let session = this.session;
