@@ -226,3 +226,56 @@ it("gives a film and a sound their player with the saved answer, and says what o
     await failure("audio", t("fileLink.unplayable"));
   } finally { render(null, host); host.remove(); }
 });
+
+function mountedPlan() {
+  const { model, request, download } = imageInputs("available", "finder");
+  const host = document.body.appendChild(document.createElement("div"));
+  const planAddress = `/message-file/i1/i1.epoch/${encodeURIComponent("/recorded/plan.pdf")}?save`;
+  const port: FileLinkPort = { perform: async () => ({ kind: "refused", reason: "reveal_failed" }), save() {} };
+  const show = (mounted: boolean) => act(() => render(<ConversationFileFeedback model={model} scope={scope} port={port}>
+    {mounted && <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
+      <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+    </ConversationFileLinks>}
+  </ConversationFileFeedback>, host));
+  const button = (label: string) => [...host.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === label);
+  show(true);
+  return { model, request, download, planAddress, host, button, show,
+    press: (label: string) => act(() => button(label)!.click()),
+    close: () => { act(() => render(null, host)); host.remove(); } };
+}
+
+it("hands off a pending Download after its row leaves the mounted window", async () => {
+  const f = mountedPlan();
+  let finish!: (response: Response) => void;
+  const asked = new Promise<void>(resolve => f.request.mockImplementation((url, init) => {
+    if (url !== f.planAddress || init?.method !== "HEAD") throw new Error(`Unexpected request: ${init?.method} ${url}`);
+    return new Promise(done => { finish = done; resolve(); });
+  }));
+  try {
+    f.press("Download");
+    await asked;
+    f.show(false);
+    expect(f.button("Download")).toBeUndefined();
+    const handed = new Promise<string>(resolve => f.download.mockImplementation(url => resolve(url)));
+    await act(async () => finish(new Response(null)));
+    expect(await handed).toBe(f.planAddress);
+  } finally { f.close(); }
+});
+
+it("keeps the newest file action's refusal when its row leaves and returns", async () => {
+  const f = mountedPlan();
+  const t = f.model.t.peek();
+  const said = () => f.host.querySelector('[role="alert"]')?.textContent;
+  const press = async (label: string, words: string) => {
+    const visible = domPublication(f.host, () => said() === words);
+    try { f.press(label); await visible.promise; } finally { visible.dispose(); }
+  };
+  try {
+    await press("Download", t("fileLink.missing_file"));
+    await press(t("artifact.reveal.finder"), t("fileLink.reveal_failed"));
+    f.show(false);
+    expect(f.button("Download")).toBeUndefined();
+    f.show(true);
+    expect(said()).toBe(t("fileLink.reveal_failed"));
+  } finally { f.close(); }
+});

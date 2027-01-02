@@ -15,13 +15,11 @@ assert(chrome, 'Pass the Chrome executable');
 for (const key of ['SHELLBOY_SOCKET', 'SHELLBOY_INSTANCE', 'SHELLBOY_ORIGIN']) assert(!(key in process.env), `Unset ${key}`);
 const root = fileURLToPath(new URL('../web', import.meta.url));
 const server = await createServer({ root, configFile: false, define: releaseVersions, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
-  server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } }, plugins: [{ name: 'conversation-witness-fixture', configureServer(vite) {
-    for (const [route, entry] of [['/fixture', 'append-anchor'], ['/file-actions', 'conversation-file-actions']]) {
-      vite.middlewares.use(route, (_, response) => {
-        response.setHeader('Content-Type', 'text/html');
-        response.end(`<!doctype html><html data-ds="console"><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module" src="/designs/console/test/browser/${entry}.tsx"></script>`);
-      });
-    }
+  server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } }, plugins: [{ name: 'append-anchor-fixture', configureServer(vite) {
+    vite.middlewares.use('/fixture', (_, response) => {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<!doctype html><html data-ds="console"><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module" src="/designs/console/test/browser/append-anchor.tsx"></script>');
+    });
   } }] });
 const profile = await mkdtemp(join(tmpdir(), 'studio-append-anchor-'));
 // One deadline at a time: start-up, each case, then closing. The DevTools calls of the running stage fail when it
@@ -151,18 +149,6 @@ try {
   assert(cases.every(row => row.idle.length === (row.mode === 'tail' ? 1 : 2) && row.idle.every(check => check.mounted && check.settled && check.scheduled === 0)),
     'A quiet conversation with a mounted Work group must schedule no scroller frame, following or scrolled up');
   console.log('APPEND_ANCHOR_OK');
-  for (const mode of ['file-handoff', 'file-refusal']) await within(mode, 60_000, async () => {
-    const witnessUrl = new URL(`/file-actions?mode=${mode}`, url).href;
-    await call('Page.navigate', { url: witnessUrl });
-    await evaluate(mode => new Promise((resolve, reject) => {
-      const started = () => {
-        if (new URLSearchParams(location.search).get('mode') !== mode || !window.conversationFileActions) return requestAnimationFrame(started);
-        window.conversationFileActions.then(resolve, reject);
-      };
-      started();
-    }), mode);
-    console.log(`CONVERSATION_FILE_ACTION_OK ${mode}`);
-  });
 } finally {
   begin('closing', 15_000);
   try { await browser?.close(); } finally { clearTimeout(stage.timer); await server.close(); await removeBrowserScratch(profile); }

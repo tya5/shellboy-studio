@@ -12,7 +12,7 @@ import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
 import { mediaByType } from "../system/components/MediaFrame";
 import type { NativeImage } from "../system/components/RetainedImage";
 import { FileFrame, type FrameFile } from "./FileFrame";
-import { fileBlock, fileRefusal, noFiles, saveFile, useFileAttempts } from "./file-actions";
+import { fileBlock, fileRefusal, noFiles, saveFile, useFileAttempts, type FileAttempts } from "./file-actions";
 
 import { useSignal } from "@preact/signals";
 import { artifactPage, artifactReadIn, selectedArtifactVersion, shownArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionEvent, type ArtifactVersionState } from "./artifact-panel-state";
@@ -40,15 +40,14 @@ function fileName(uri: string): string {
 
 /** One version's file: where the bridge serves it, and how this computer shows it in its folder. */
 function versionFile(model: AppModel, thread: string, artifact: string, version: number): Pick<FrameFile, "url" | "reveal"> & { address: () => FrameFile["url"] } {
-  const at = (owner: ReturnType<typeof ownerScope>, connected: boolean) => {
-    const info = scopeInfo(owner);
-    return connected && info?.instance_id && info.operation_epoch
+  const selected = scopeInfo(ownerScope(model.data));
+  const at = (info: typeof selected, connected: boolean) =>
+    connected && info?.instance_id && info.instance_id === selected?.instance_id && info.operation_epoch
       ? shownFileUrl("artifact-file", info.instance_id, info.operation_epoch, thread, artifact, String(version)) : undefined;
-  };
   const target = { thread: model.data.threadContext(thread), artifact_id: artifact, version };
   return {
-    url: at(ownerScope(model.data), model.connection.value === "connected"),
-    address: () => at(peekOwnerScope(model.data), model.connection.peek() === "connected"),
+    url: at(selected, model.connection.value === "connected"),
+    address: () => at(scopeInfo(peekOwnerScope(model.data)), model.connection.peek() === "connected"),
     reveal: async signal => {
       return fileRefusal(await model.data.artifactFiles.revealArtifact(target, signal).catch(() => "reveal_failed" as const));
     },
@@ -214,7 +213,8 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
       }
     }
   };
-  const frame = row && version && localFile(version.uri) ? <VersionFrame key={versionPlace(thread, artifact, version)} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} /> : null;
+  const fileActions = useFileAttempts(model);
+  const frame = row && version && localFile(version.uri) ? <VersionFrame key={versionPlace(thread, artifact, version)} model={model} thread={row.thread_id} artifact={row.artifact_id} version={version} owner={fileActions} /> : null;
   return <ArtifactDetailView frame={frame} view={{ t: model.t.value, lang: model.lang.value, cut, selection, version, action, preview, failed: !!versionState.asked?.refused, openFailed: artifactReadIn(open, contentScope)?.result === false,
     disconnected: !connected }} onIntent={intent} />;
 }
@@ -222,10 +222,9 @@ export function ArtifactDetail({ model }: { model: AppModel }) {
 const versionPlace = (thread: string | undefined, artifact: string | undefined, version: ArtifactVersion) => JSON.stringify([thread, artifact, version.version, version.uri]);
 
 /** The version's file in the shared frame, above its facts (Studio issue 769). */
-function VersionFrame({ model, thread, artifact, version }: { model: AppModel; thread: string; artifact: string; version: ArtifactVersion }) {
+function VersionFrame({ model, thread, artifact, version, owner }: { model: AppModel; thread: string; artifact: string; version: ArtifactVersion; owner: FileAttempts }) {
   const browse = model.data.pathBrowse.value;
   const found = browse === "available" ? versionFile(model, thread, artifact, version.version) : undefined;
-  const owner = useFileAttempts(model);
   return <FileFrame model={model} media={mediaByType(version.mime)} name={fileName(version.uri)} path={version.uri} place={versionPlace(thread, artifact, version)} words={noFiles(browse)}
     file={found && { ...found, actions: { owner, save: saveFile(model, found.address) }, read: found.url && { url: found.url, generation: model.data.connectionGeneration.value } }}
     picture={image => <ArtifactPicture image={image} alt={version.title} />} />;
