@@ -3,7 +3,7 @@ import { refusalGeneral, refusalWords } from "./refusal-words";
 import type { Translate as RefusalTranslate } from "./i18n";
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
-import { computed, signal, untracked, type Signal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals-core";
 import { peekOwnerScope, recordInfo, scopeInfo, type OwnerScope } from "./owner-connection";
 import { lostConnection } from "../../data/src/errors";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
@@ -203,9 +203,7 @@ export class AppsModel {
       // Another data directory is another Studio process, so no old session is left to end.
       if (event === "owner-moved") this.end();
     });
-    data.ownerConnection.subscribe(connection => {
-      if (connection) this.confirmation = this.confirmLaunches(connection.serial);
-    });
+    data.ownerConnection.subscribe(connection => { if (connection) void this.confirmLaunches(connection.serial); });
   }
 
   /** Another data directory, or the person signed out: no page of the earlier session stays. */
@@ -214,15 +212,18 @@ export class AppsModel {
     this.tabs.value = [];
   }
 
-  private confirmation?: Promise<void>;
+  private readonly launchCheck = signal<number | undefined>(undefined);
 
-  private async afterReconnect(serial: number | undefined, cancel: Cancel) {
+  private async awaitStanding(session: string, after: number | undefined, cancel: Cancel) {
     let stopWatching = () => {}, stopCancel = () => {};
     try {
       return await new Promise<number | undefined>(resolve => {
-        stopWatching = this.data.ownerConnection.subscribe(connection => {
-          if (!connection || connection.serial === serial) return;
-          void this.confirmation?.then(() => resolve(connection.serial));
+        stopWatching = effect(() => {
+          const tab = this.tabs.value.find(tab => tab.session === session);
+          if (!tab || tab.launch === "ended") return resolve(undefined);
+          const checked = this.launchCheck.value;
+          if (checked !== undefined && checked !== after && tab.launch !== "unconfirmed"
+            && this.data.ownerConnection.value?.serial === checked && this.data.availability.value === "connected") resolve(checked);
         });
         stopCancel = cancel.add(() => resolve(undefined));
       });
@@ -240,7 +241,10 @@ export class AppsModel {
     // A resync retires the read, not its answer.
     await this.ops.appsLaunches(shown, { onFreshValue: value => { standing = value as readonly unknown[]; } });
     if (this.data.ownerConnection.peek()?.serial !== serial || this.data.availability.peek() !== "connected") return;
-    this.settleLaunches(shown, session => !standing ? "unconfirmed" : standing.includes(session) ? undefined : "ended");
+    batch(() => {
+      this.settleLaunches(shown, session => !standing ? "unconfirmed" : standing.includes(session) ? undefined : "ended");
+      this.launchCheck.value = serial;
+    });
   }
 
   /** An ended launch stays ended, whichever answer comes last: only Reopen makes another. */
@@ -586,13 +590,11 @@ export class AppsModel {
     let out = await request();
     while (op === "app.info" && !out.ok && !state.cancel.cancelled && (lostConnection(out.error)
       || out.error.kind === "cancelled" && (this.data.availability.peek() !== "connected" || this.data.ownerConnection.peek()?.serial !== serial))) {
-      serial = await this.afterReconnect(serial, state.cancel);
-      const current = this.tabs.peek().find(open => open.session === tab.session);
-      if (serial === undefined || !current || current.launch === "ended") {
+      serial = await this.awaitStanding(tab.session, serial, state.cancel);
+      if (serial === undefined || state.cancel.cancelled) {
         state.count--;
         return launchEnded;
       }
-      if (current.launch === "unconfirmed" || this.data.ownerConnection.peek()?.serial !== serial) continue;
       out = await request();
     }
     state.count--;

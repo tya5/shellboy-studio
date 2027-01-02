@@ -471,8 +471,6 @@ async fn count_bounds_watcher_reports_the_bounded_snapshot_difference() {
     std::fs::write(staged.join(&nested), "").unwrap();
     expected.insert(nested);
     std::fs::rename(staged, f.apps.join("one/data")).unwrap();
-    // A versionless read refreshes the app-wide snapshot without waiting for a tick.
-    let _ = call(&f, "one", "data.wait", json!({})).await;
     let changed = call(
         &f,
         "one",
