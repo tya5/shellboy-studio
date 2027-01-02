@@ -5,7 +5,7 @@ import { Cancel, pageContinuationBlock, shownFileUrl, type ArtifactContentTarget
 import { formatRoute, type AppModel } from "../../../ui-core/src";
 import { Notice } from "../system/components/Notice";
 import { countFromCut, readFailed } from "../../../ui-core/src/accepted-page";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
 import { blocked, LOST_CONNECTION } from "../system/connection-status";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec, PropertyRowSpec } from "../system/section/spec";
@@ -226,10 +226,8 @@ function VersionFrame({ model, thread, artifact, version }: { model: AppModel; t
   const browse = model.data.pathBrowse.value;
   const found = browse === "available" ? versionFile(model, thread, artifact, version.version) : undefined;
   const owner = useFileAttempts(model);
-  const address = useRef(found?.url);
-  address.current = found?.url;
   return <FileFrame model={model} media={mediaByType(version.mime)} name={fileName(version.uri)} path={version.uri} place={versionPlace(thread, artifact, version)} words={noFiles(browse)}
-    file={found && { ...found, actions: { owner, save: saveFile(model, () => address.current) }, read: found.url && { url: found.url, generation: model.data.connectionGeneration.value } }}
+    file={found && { ...found, actions: { owner, save: saveFile(model, found.address) }, read: found.url && { url: found.url, generation: model.data.connectionGeneration.value } }}
     picture={image => <ArtifactPicture image={image} alt={version.title} />} />;
 }
 

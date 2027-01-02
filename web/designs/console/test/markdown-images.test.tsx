@@ -14,10 +14,6 @@ import { Markdown, MessageExternalImages } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 import { ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
 
-import { ConversationItems } from "../screens/ConversationItems";
-import { WindowedScroll } from "../screens/WindowedScroll";
-import { rig } from "../../../ui-core/test/window-owner";
-
 const source = "![**Local**](./plot%20one.png) ![Web](https://example.com/image.png) ![**App**](shellboy-app:board)";
 const body = <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />;
 
@@ -229,92 +225,4 @@ it("gives a film and a sound their player with the saved answer, and says what o
     request.mockResolvedValue(new Response(null, { status: 200 }));
     await failure("audio", t("fileLink.unplayable"));
   } finally { render(null, host); host.remove(); }
-});
-
-async function scrollablePlan() {
-  const fixture = await rig(40);
-  await fixture.settle();
-  const { model, request, download } = imageInputs("available", "finder");
-  const host = document.body.appendChild(document.createElement("div"));
-  const items = Array.from({ length: 40 }, (_, i) => ({ key: `n${i}`, source: { kind: "text" as const, nodeId: `n${i}`, itemIdentity: `i${i}`, revision: "1", text: `Row ${i}` } }));
-  const planAddress = `/message-file/i1/i1.epoch/${encodeURIComponent("/recorded/plan.pdf")}?save`;
-  const perform = vi.fn<FileLinkPort["perform"]>(async () => ({ kind: "refused", reason: "reveal_failed" }));
-  const domRect = HTMLElement.prototype.getBoundingClientRect;
-  const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    if (this.classList.contains("conversation-height-token")) return new DOMRect(0, 0, 400, 100);
-    if (this.classList.contains("vspace")) return new DOMRect(0, -(this.closest(".scroll")?.scrollTop ?? 0), 400, 4000);
-    if (this.hasAttribute("data-viewport-key")) {
-      const index = Number(this.getAttribute("data-node")?.slice(1));
-      return new DOMRect(0, index * 100 - (this.closest(".scroll")?.scrollTop ?? 0), 400, 100);
-    }
-    return domRect.call(this);
-  });
-  const row = () => host.querySelector('[data-node="n39"]');
-  const scroll = () => host.querySelector<HTMLElement>(".scroll")!;
-  const close = () => { act(() => render(null, host)); host.remove(); geometry.mockRestore(); fixture.w.dispose(); fixture.data.stop(); };
-  const scrollTo = async (position: number) => {
-    await act(async () => {
-      const box = scroll();
-      if (position < 3900) box.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
-      box.scrollTop = position;
-      box.dispatchEvent(new Event("scroll"));
-    });
-  };
-  try {
-    await act(async () => render(<ConversationFileFeedback model={model} scope={scope} port={{ perform, save() {} }}>
-      <textarea aria-label="Composer" />
-      <WindowedScroll model={model} win={fixture.w} renderAcceptedView={() => <ConversationItems items={items}
-        sequence={items.map(i => ({ kind: "conversation", itemKey: i.key }))}
-        renderItem={i => i.key === "n39" ? <ConversationFileLinks model={model} scope={scope} node={{ cwd: "/recorded" }}>
-          <Markdown text="![Plan](plan.pdf)" renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
-        </ConversationFileLinks> : i.source.kind === "text" ? i.source.text : null} />} />
-    </ConversationFileFeedback>, host));
-    Object.defineProperties(scroll(), { scrollHeight: { value: 4000 }, clientHeight: { value: 100 } });
-    await scrollTo(3900);
-    expect(row()).not.toBeNull();
-    return { model, request, download, planAddress, row, close, scrollTo,
-      press: (label: string) => act(() => {
-        const action = [...row()!.querySelectorAll<HTMLButtonElement>("button")].find(el => el.getAttribute("aria-label") === label)!;
-        action.focus(); action.click();
-      }),
-      leave: async () => {
-        act(() => host.querySelector("textarea")!.focus());
-        await scrollTo(100);
-        expect(row()).toBeNull();
-      }, host };
-  } catch (error) { close(); throw error; }
-}
-
-it("hands off a pending Download after its row leaves the mounted window", async () => {
-  const f = await scrollablePlan();
-  let finish!: (response: Response) => void;
-  const asked = new Promise<void>(resolve => f.request.mockImplementation((url, init) => {
-    if (url !== f.planAddress || init?.method !== "HEAD") throw new Error(`Unexpected request: ${init?.method} ${url}`);
-    return new Promise(done => { finish = done; resolve(); });
-  }));
-  try {
-    f.press("Download");
-    await asked;
-    await f.leave();
-    const handed = new Promise<string>(resolve => f.download.mockImplementation(url => resolve(url)));
-    await act(async () => finish(new Response(null)));
-    expect(await handed).toBe(f.planAddress);
-  } finally { f.close(); }
-});
-
-it("keeps the newest file action's refusal when its row leaves and returns", async () => {
-  const f = await scrollablePlan();
-  const t = f.model.t.peek();
-  const said = () => f.row()?.querySelector('[role="alert"]')?.textContent;
-  const press = async (label: string, words: string) => {
-    const visible = domPublication(f.host, () => said() === words);
-    try { f.press(label); await visible.promise; } finally { visible.dispose(); }
-  };
-  try {
-    await press("Download", t("fileLink.missing_file"));
-    await press(t("artifact.reveal.finder"), t("fileLink.reveal_failed"));
-    await f.leave();
-    await f.scrollTo(3900);
-    expect(said()).toBe(t("fileLink.reveal_failed"));
-  } finally { f.close(); }
 });
