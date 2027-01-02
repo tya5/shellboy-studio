@@ -133,10 +133,12 @@ Hidden files and folders (names starting with `.`, such as `.env` and `.git`) ar
 
 ## Redistributing an app
 
-An app is a portable folder with no Thread ID inside. To share it, ship the folder (git or zip) with:
+An app is a portable folder with no Thread ID inside. Share only a clean copy. Leave out live `data/`, credentials, and private files. Check the contents before sharing the repository or ZIP archive.
+
+Include:
 
 - a `README.md` with the install steps ([register the folder](#register-the-folder), then run `shellboy service add ...` if needed), the credentials it needs and where the person puts them (outside the folder), and the preference questions to ask the person first;
-- a `.gitignore` that excludes `data/`.
+- a `.gitignore` that excludes `data/` from Git. It does not filter a ZIP of the working folder.
 
 Installing is the person asking a Thread to follow that README; there is no install command.
 
