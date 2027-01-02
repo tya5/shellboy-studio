@@ -8,7 +8,7 @@ Download Studio for your platform from the [published releases](https://github.c
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is not signed with an Apple Developer ID and is not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
-- **CLI (including Linux x64):** Start `shellboy serve` or use a running Shellboy TUI that owns the same data directory. In another terminal run `shellboy-studio` and open the printed URL. Keep its token private. Studio binds to `127.0.0.1:8751` by default. If you use a custom Core data directory, pass the same `--data-dir DIR` to Studio or set `SHELLBOY_DATA_DIR`.
+- **CLI (including Linux x64):** Run `shellboy` and leave that terminal open. Skip starting Core only if the required Core version is already running under the same OS account for the same data directory. In another terminal run `shellboy-studio` and open the printed URL. Keep its token private. Studio binds to `127.0.0.1:8751` by default. If you use a custom Core data directory, pass the same absolute `--data-dir DIR` to both commands.
 
 The desktop app opens your default browser and signs in locally. It attaches to a Core instance already running on the selected data directory or starts its bundled Core if needed. To use custom Core settings, launch with `--config PATH` and `--data-dir PATH`; relative paths are resolved from the launch folder. Don't start another Core instance for the same data. Opening the app again reopens the running Studio, but a different requested data directory requires quitting the existing Studio first.
 
@@ -22,7 +22,12 @@ Each time it starts, the desktop app asks GitHub once whether a newer Studio is 
 
 ### Run the Linux desktop AppImage
 
-On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, make it executable (for example, `chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage`), and run it from a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when Core is not already running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
+On x86_64 Linux, verify the `.AppImage` against the release’s `SHA256SUMS`, then run the commands below from the download folder in a graphical desktop session. You need FUSE 2, `xdg-open` (from `xdg-utils`), and a default browser. Studio opens that browser and starts the bundled Core when Core is not already running. FUSE-free extract-and-run is not supported; use the CLI instead if the desktop requirements cannot be met. The release smoke check covers the bundled tools and headless launch; use on a real Linux desktop has not been verified.
+
+```sh
+chmod +x ./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+```
 
 The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Services recipes. As on macOS and Windows, Studio makes the tools available on the PATH of the Core it starts; it does not install them onto your system PATH or configure Zed for you.
 
@@ -102,7 +107,11 @@ Apps now take the place of Home. Studio no longer shows a Home you kept, and lea
 
 ## Connect a model
 
-If there is no model connection, choose **Connect a model service**. Select your provider or proxy, verify the address and API format, and provide a key if required. An API key is separate from a Claude or ChatGPT subscription. Claude Code and Codex are connected under External agent. Supported presets can offer to use a key already in the Core's environment. **Test connection** asks for the model list; it doesn't send a conversation or guarantee that the provider verified the key. Choose a model in the same card or enter its exact ID. Testing writes nothing; only Save writes the connection. Then select **Save and use this connection**. On the saved screen, choose **New thread** to open the composer when there are no Threads yet, or **Go to Conversation** if that is what the screen shows. Embeddings are optional. If you already have a portable TOML file, choose **Import settings** instead.
+**Get a reply.** On **Connect a model service**, choose a provider, enter a key if required, and select **Test connection**. Choose a model and select **Save and use this connection**. On a fresh install, select **New thread**. Type “Reply with the sentence: Setup is ready.” and select **Send**. You’re connected when the reply appears in the conversation, not when the connection test passes.
+
+**Make something yours.** In the same conversation, ask “Make a release checklist with sample items and register it as a Studio App.” Open the App from the reply. If you only get a code block, ask that conversation to save the files and register the folder as a Studio App. Once it opens, ask “Add a Reset button to this App.” Open the updated App and check that the button resets the checklist.
+
+If **Go to Conversation** appears after saving, choose it to open your existing conversation. **Test connection** asks for a model list; it does not send a message. An API key is separate from a Claude or ChatGPT subscription. For **External agent**, install the agent and a compatible handler on the Core computer, then follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent). Use **Import settings** only with a [trusted file](#share-settings-with-a-colleague). Studio exports omit API key values.
 
 ## Find Threads and read a conversation
 
@@ -425,7 +434,7 @@ Keep default authentication for normal use. Explicit `--no-auth` is for disposab
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread panel under **Outputs > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. **Settings > Studio > User guide** opens this guide on GitHub, for the version you run. In the CLI version, `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. The agent guide and the app API guide are available from `studio-guide` when the selected Core has that source; the app API guide is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers the App folder by reference, not by copying it. See [the registration commands](agent-guide.md#register-an-app) if you are registering it yourself. The same app opens from the Thread panel under **Outputs > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. **Settings > Studio > User guide** opens this guide on GitHub, for the version you run. In the CLI version, `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. The agent guide and the app API guide are available from `studio-guide` when the selected Core has that source; the app API guide is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -446,7 +455,7 @@ Use **New app** or choose a template to start a request. Review the prompt and w
 
 The page cannot start a service itself. It calls a named service of the artifact's owning Thread: `shellboy.call("tracker", "/issues")`; Studio asks Core to resolve that name within the same Thread and forwards the request with its token. One service can serve multiple pages: for example, `board.html` and `report.html` can both call `tracker`. A single dashboard can combine independent services, for example calling both `tracker` and `calendar` and arranging their results; the services do not call or know about each other. Ask a Thread "watch my issue tracker and show me a board" to create the page, add a named service with `shellboy service add --name tracker ...`, and have it serve tracker requests; the page can also redraw from its own `data/` when its files change. Your tracker login stays outside the artifact folder. A stopped service makes calls report that the backend is down, while the page remains available.
 
-To share an app, copy its folder (git or zip). It carries a README with the install steps (register the artifact and add named services to the same Thread), the credentials it needs (never inside the folder) and the questions the Thread should ask you about preferences. Ask a Thread to follow that README to install it. The folder's `.gitignore` excludes `data/`.
+Share a clean copy of the App folder. Leave live `data/`, credentials, and private files out of the copy or archive. Include sample data and setup instructions. Ask the recipient to register their own copy and configure any services it needs.
 
 
 If Studio cannot reach Core, check that Core is running under the same OS account, the data directories match, and both binaries match the release pairing. Studio does not downgrade the protocol. Do not reset data or restart a Core instance running work just to clear a mismatch. Follow the release notes for verification limits; the presence of an archive is not proof of a physical-device test.
@@ -459,7 +468,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。Apple の Developer ID による署名と公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
-- **CLI（Linux x64 を含む）：** `shellboy serve` を起動するか、同じデータディレクトリを使用中の Shellboy TUI を使います。別のターミナルで `shellboy-studio` を実行し、表示された URL を開きます。URL のトークンは共有しないでください。既定の待ち受け先は `127.0.0.1:8751` です。Core のデータディレクトリを変更している場合は、Studio にも同じ `--data-dir DIR` または `SHELLBOY_DATA_DIR` を指定してください。
+- **CLI（Linux x64 を含む）：** `shellboy` を実行し、そのターミナルを開いたままにします。指定の版の Core が同じ OS アカウントと同じデータディレクトリで稼働中の場合だけ、この起動手順を省きます。別のターミナルで `shellboy-studio` を実行し、表示された URL を開きます。URL のトークンは共有しないでください。既定の待ち受け先は `127.0.0.1:8751` です。Core のデータディレクトリを変更している場合は、両方のコマンドに同じ絶対パスを `--data-dir DIR` で指定してください。
 
 デスクトップ版は既定のブラウザを開き、ローカルで認証します。指定のデータディレクトリに稼働中の Core がいれば接続し、いなければ同梱の Core を起動します。Core の設定とデータの場所は `--config PATH` と `--data-dir PATH` で指定でき、相対パスの基準は起動フォルダです。同じデータに対して別の Core を起動しないでください。アプリをもう一度開くと既存の Studio が開きます。別のデータディレクトリを使う場合は、先に既存の Studio を終了してください。
 
@@ -473,7 +482,12 @@ macOS・Windows のデスクトップ ZIP と Linux の AppImage には、バー
 
 ### Linux でデスクトップ版 AppImage を起動する
 
-x86_64 Linux では、リリースの `SHA256SUMS` で `.AppImage` を検証し、`chmod +x shellboy-studio-desktop-vX.Y.Z-x86_64.AppImage` など で実行権限を付け、グラフィカルなデスクトップから起動します。FUSE 2、`xdg-utils` の `xdg-open`、既定のブラウザが必要です。Studio は既定のブラウザを開き、稼働中の Core がなければ同梱の Core を起動します。FUSE を使わずに展開して起動する方法はサポートしません。要件を満たせない場合は CLI 版を使ってください。リリースのスモークテストは同梱ツールと画面を使わない起動が対象です。実際の Linux デスクトップ環境での利用は未確認です。
+x86_64 Linux では、リリースの `SHA256SUMS` で `.AppImage` を検証し、グラフィカルなデスクトップで、ダウンロード先のフォルダーから次のコマンドを実行します。FUSE 2、`xdg-utils` の `xdg-open`、既定のブラウザが必要です。Studio は既定のブラウザを開き、稼働中の Core がなければ同梱の Core を起動します。FUSE を使わずに展開して起動する方法はサポートしません。要件を満たせない場合は CLI 版を使ってください。リリースのスモークテストは同梱ツールと画面を使わない起動が対象です。実際の Linux デスクトップ環境での利用は未確認です。
+
+```sh
+chmod +x ./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+```
 
 AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services のレシピが含まれます。macOS・Windows と同様に、ツールは Studio が起動した Core の PATH から使えます。システムの PATH や Zed の設定は変更しません。
 
@@ -525,7 +539,11 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 ### モデルの初期設定
 
-接続がなければ **モデルのサービスに接続** を選びます。サービスやプロキシを選び、接続先と API 形式を確認して、必要な場合はキーを入力します。APIキーは、ClaudeやChatGPTのサブスクリプションとは別のものです。Claude CodeとCodexは「外部エージェント」で接続します。一部のサービスでは Coreの環境にあるキーを使えます。**接続を確認** はモデル一覧の取得で、会話は送らず、キーが提供元で検証されたとは限りません。同じカードで一覧からモデルを選ぶか、正確な ID を入力します。接続の確認では書き込まず、保存時に接続を記録します。**保存してこの接続を使う** を選びます。保存後、スレッドがまだない場合は **新しいスレッド** で入力欄を開きます。**会話へ進む** が表示されている場合は、そちらを選びます。埋め込みは任意です。共有用の TOML がある場合は **設定を取り込む** を選べます。
+**返事を受け取る。** **モデルのサービスに接続** でサービスを選び、必要ならキーを入力して **接続を確認** を押します。モデルを選び、**保存してこの接続を使う** を押します。初めて使う場合は **新しいスレッド** を選びます。「準備ができました、と返事してください」と入力して **送信** を押します。接続の確認だけでなく、会話に返事が表示されることを確かめます。
+
+**自分のアプリを作る。** 同じ会話で「サンプル項目入りのリリース用チェックリストを作り、Studio のアプリとして登録して」と頼みます。返事のリンクからアプリを開きます。コードだけが返ってきたら、同じ会話でファイルを保存し、フォルダーをアプリとして登録するよう頼みます。開けたら「このアプリにリセットボタンを追加して」と頼み、追加されたボタンでチェックが元に戻ることを確かめます。
+
+保存後に **会話へ進む** が表示されたら、既存の会話を開きます。**接続を確認** はモデル一覧の取得で、会話は送りません。API キーは Claude や ChatGPT のサブスクリプションとは別です。**外部エージェント** を使うには、Core の端末にエージェントと対応するハンドラーをインストールし、[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)に従います。**設定を取り込む** には信頼できるファイルのみを使います。Studio の書き出しに API キーの値は入りません。
 
 ### スレッド一覧と会話
 
@@ -754,7 +772,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**成果 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。**設定 > Studio > ユーザーガイド** を選ぶと、使用中のバージョンのガイドが GitHub で開きます。CLI 版では、`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。選択中の Core で `studio-guide` が利用できる場合は、agent ガイドとアプリ API のガイドをその Docs ソースから読めます。アプリ API のガイドは `/_shellboy/guide.md` でも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。アプリの登録では、フォルダーをコピーせず参照を記録します。自分で登録する場合は [agent ガイドのコマンド（英語）](agent-guide.md#register-an-app)を参照してください。同じアプリは**成果 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。**設定 > Studio > ユーザーガイド** を選ぶと、使用中のバージョンのガイドが GitHub で開きます。CLI 版では、`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。選択中の Core で `studio-guide` が利用できる場合は、agent ガイドとアプリ API のガイドをその Docs ソースから読めます。アプリ API のガイドは `/_shellboy/guide.md` でも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
@@ -775,7 +793,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ページはサービスを起動しません。成果物を所有するスレッドの名前付きサービスを `shellboy.call("tracker", "/issues")` のように呼びます。Studio は Core に同じスレッド内で名前を解決させ、サービスのトークンを使って転送します。1つのサービスを複数のページで共有できます。たとえば `board.html` と `report.html` がどちらも `tracker` を呼びます。1つのダッシュボードから複数の独立したサービス（例: `tracker` と `calendar`）を呼び出して組み合わせることもできます。サービス同士は呼び合わず、互いを知りません。スレッドに「課題トラッカーを監視してボードで見せて」と頼むと、ページと `shellboy service add --name tracker ...` で追加するサービスを作り、`data/` を更新できます。ファイルが変わるとページが再描画します。ログイン情報は成果物フォルダの外に置きます。サービスが止まってもページは開けますが、呼び出しはバックエンド停止を返します。
 
-アプリを配るにはフォルダをコピー（git か zip）します。フォルダの README に、インストール手順（成果物の登録と同じスレッドへの名前付きサービスの追加）、必要な認証情報（フォルダの中には置かない）、スレッドが好みを尋ねる質問を書きます。インストールはスレッドにその README を実行してもらいます。フォルダの `.gitignore` は `data/` を除外します。
+アプリを共有するときは、確認したフォルダーのコピーを渡します。運用中の `data/`、認証情報、非公開ファイルはコピーや ZIP に入れません。サンプルデータと設定手順を添えます。受け取った人は、自分のコピーを登録し、必要なサービスを設定します。
 
 
 Core に接続できない場合は、同じ OS アカウントで起動したか、データディレクトリが一致するか、リリースノートどおりの組み合わせかを確認します。古いプロトコルへの切り替えはありません。不一致を解消するためにデータを初期化したり、作業中の Core を無断で再起動したりしないでください。配布物があるだけでは実機検証済みとはいえません。検証範囲はリリースノートを参照してください。

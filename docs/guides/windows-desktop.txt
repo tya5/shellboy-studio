@@ -13,9 +13,10 @@ opens your default browser and does not open a console. Follow the browser's
 connection setup if prompted, then open a conversation.
 
 Microsoft Defender SmartScreen may warn about this unsigned package.
-Check the source of your download. Only if you trust it, choose More info,
-then Run anyway if Windows offers it. Do not turn off SmartScreen or bypass
-your organization's policy.
+On a managed computer, stop and ask IT if Windows blocks the app. Do not
+turn off SmartScreen or bypass policy. On your own computer, verify the ZIP
+and proceed only if you trust it: choose More info, then Run anyway if
+Windows offers it.
 
 Double-click again to reopen the running Studio. Closing the browser tab
 doesn't stop Studio. Choose Quit Studio directly on the dedicated startup
