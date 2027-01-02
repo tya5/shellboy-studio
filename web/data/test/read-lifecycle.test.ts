@@ -112,9 +112,10 @@ const cases: [string, Step[]][] = [
   ["supersede, cancel, cool, and warm accepted complete empty", [
     [bind, "active/hint/-/-/-/false/-"], ["settle", "active/-/c/-/1/true/-", accepted([])],
     [hint, "active/hint/c/-/1/true/-"], [reconcile, "active/reconcile/c/-/1/true/-"],
-    [{ type: "cancel", unavailable: true }, "active/-/c/-/1/false/-"],
+    [{ type: "cancel", unavailable: true }, "active/-/c/-/1/true/-"],
     [{ type: "cool" }, "cooled/-/c/-/1/false/-"], [{ type: "ready" }, "cooled/-/c/-/1/false/-"],
     [{ type: "warm", request: request("reconcile") }, "active/reconcile/c/-/1/true/-"],
+    [{ type: "ready", replaced: true, keep: true }, "active/-/c/-/1/false/-"],
     [{ type: "retire", denied: true }, "retired/-/-/-/-/false/-"],
   ]],
 ];

@@ -330,7 +330,7 @@ export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolea
   const intent = state.queued?.intent ?? state.current?.work.request.intent;
   return { loading: !!state.current || !!state.wanted, loadingMore: intent === "more" || intent === "extend", refreshing: intent === "restart" || intent === "reconcile",
     // An admitted refresh does not change the accepted display cut.
-    emptyAllowed: canStart(state.mode) && !state.failure && !state.invalidated && isCompleteEmpty(state.cut, empty) };
+    emptyAllowed: state.mode.attachment === "active" && !state.cut?.unconfirmed && !state.failure && !state.invalidated && isCompleteEmpty(state.cut, empty) };
 }
 
 export class ReadLifecycle<C, S = unknown> {
