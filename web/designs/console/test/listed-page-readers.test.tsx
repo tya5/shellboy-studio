@@ -98,7 +98,7 @@ it("names a quiet child as the recipient of a sent request", async () => {
   const f = await mounted({ view: "conversation", threadId: "lead" }, drawn => {
     context = drawn;
     return <ConversationInspectorParts context={drawn.model.data.threadContext("lead")} sections={["thread-requests"]}
-      runtime={{ model: context.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />;
+      runtime={{ model: context.model, visible: true, shown: true, jumpQueued() { return false; } }} />;
   }, db => { db.replies.push(pendingReply("sent", "lead", { kind: "thread", thread_id: "quiet" }, "Check the plan")); return undefined; });
   try {
     expect(f.host.querySelector('[data-panel-row-id="sent"]')?.textContent).toContain(TITLE);

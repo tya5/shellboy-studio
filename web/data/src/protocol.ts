@@ -129,6 +129,8 @@ export type ClientFrame =
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
+/** The OS file manager, as the bridge names it. */
+export type RevealPlatform = "finder" | "explorer" | "folder";
 export type PathBrowse = "available" | "remote_owner" | "rescue_session";
 
 export type ThreadExecution = {
@@ -151,7 +153,7 @@ export type ReportedSelection = { model?: string; model_name?: string; effort?: 
 
 export type ServerFrame =
   | { t: "named_requests"; offer: unknown }
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner_mark?: string; owner: OwnerState; desktop?: boolean; login_startup?: boolean; release_notice?: ReleaseNoticeState; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean; local_attachments?: boolean; enrolled_owner: string | null }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner_mark?: string; owner: OwnerState; desktop?: boolean; login_startup?: boolean; release_notice?: ReleaseNoticeState; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; reveal_platform?: RevealPlatform | null; local_attachments?: boolean; enrolled_owner: string | null }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
@@ -260,7 +262,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
         || (v.owner_mark !== undefined && (typeof v.owner_mark !== "string" || !/^[0-9a-f]{64}$/.test(v.owner_mark) || typeof v.data_dir !== "string"))
         || (v.local_attachments !== undefined && typeof v.local_attachments !== "boolean")
-        || (v.local_reveal !== undefined && typeof v.local_reveal !== "boolean")
+        || (v.reveal_platform !== undefined && v.reveal_platform !== null && v.reveal_platform !== "finder" && v.reveal_platform !== "explorer" && v.reveal_platform !== "folder")
         || (v.login_startup !== undefined && typeof v.login_startup !== "boolean")
         || (v.enrolled_owner !== null && typeof v.enrolled_owner !== "string")
         || (v.path_browse !== undefined && v.path_browse !== "available" && v.path_browse !== "remote_owner" && v.path_browse !== "rescue_session")

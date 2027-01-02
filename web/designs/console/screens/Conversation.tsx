@@ -70,7 +70,7 @@ import { ACTION_PENDING, HELD, READY, blocked, ConnectionStatus, control, LOST_C
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External } from "../system/components/External";
 import { userGuide } from "../../../ui-core/src/guide-links";
-import { ArtifactDetail, artifactListSection, useArtifactListRows, useArtifactReveal } from "./ArtifactPanel";
+import { ArtifactDetail, artifactListSection, useArtifactListRows } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
 import { statedRelation } from "../../../data/src/message-provenance";
@@ -979,10 +979,10 @@ function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, targ
 
 type AttachmentListControls = NonNullable<ReturnType<typeof useAttachmentRemoval>["controls"]>;
 
-function usePossessionSections({ model, platform, attachments, artifacts, live, publication, context, removal, attachmentHeading }: { context: ThreadContext; removal?: AttachmentListControls; attachmentHeading?: Ref<HTMLHeadingElement>; model?: AppModel; attachments?: AttachmentSection; artifacts?: ArtifactObservation; live: boolean; publication?: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["outputs"]>; platform: ReturnType<typeof useArtifactReveal> }) {
+function usePossessionSections({ model, attachments, artifacts, live, publication, context, removal, attachmentHeading }: { context: ThreadContext; removal?: AttachmentListControls; attachmentHeading?: Ref<HTMLHeadingElement>; model?: AppModel; attachments?: AttachmentSection; artifacts?: ArtifactObservation; live: boolean; publication?: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["outputs"]> }) {
   const page = publication?.attachments?.page;
   const state = page && admitsInspectorPage(page, context) ? page : { items: [], loading: true, cursor: undefined };
-  const artifactRows = useArtifactListRows(model, platform, publication?.artifacts?.page,
+  const artifactRows = useArtifactListRows(model, publication?.artifacts?.page,
     live && model ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined);
   if (!model || !attachments || !artifacts) return null;
   const t = model.t.value;
@@ -1208,7 +1208,7 @@ export function PendingDetail({ t, back, row, body, action, operation, heldAtAcc
     </div>;
 }
 
-function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visible, admitsQuestion, layoutContext }: { layoutContext?: DesignContext | undefined; binding: ConversationBinding; visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
+function PanelDetail({ model, binding, tabLabel, onBack, visible, admitsQuestion, layoutContext }: { layoutContext?: DesignContext | undefined; binding: ConversationBinding; visible: boolean; admitsQuestion?: (item: PendingItem) => boolean; model: AppModel; tabLabel: string; onBack: () => void }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
   const connectionStatus = useContext(ConnectionStatus);
@@ -1281,7 +1281,7 @@ function PanelDetail({ model, binding, tabLabel, onBack, artifactPlatform, visib
     const heldAtAcceptance = model.acceptedSends.value.find(own => own.messageId === detail.id)?.heldAtAcceptance;
     return <PendingDetail t={t} back={back} row={row} body={detailBody} action={action} operation={operation} heldAtAcceptance={heldAtAcceptance} />;
   }
-  if (detail.kind === "artifact") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}</div><ArtifactDetail model={model} platform={artifactPlatform} /></div>;
+  if (detail.kind === "artifact") return <div class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}</div><ArtifactDetail model={model} /></div>;
   if (detail.kind === "attachment") {
     const attachments = model.attachmentSection.state.value;
     const row = attachments.items.find(item => item.attachment_id === detail.id);
@@ -1427,8 +1427,6 @@ function RightPanel({ model, binding, opening, exposed, layout, layoutContext, p
   const panelExposed = exposed && (phone === true || panelVisible);
   const shown = panelExposed && !panelCollapsed;
   useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"), publication?.children.demand === true);
-  const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
-    !!binding && shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner, model.connection.value === "connected");
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
     panelCollapsed={panelCollapsed} exposed={exposed} opening={opening} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     layout={layout} contentKey={binding?.threadId} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
@@ -1436,8 +1434,8 @@ function RightPanel({ model, binding, opening, exposed, layout, layoutContext, p
     onSelect={select} onCloseDetail={() => model.closePanelDetail()} forYouHeading={forYouHeading}
     renderList={(id, visible) => !context ? opening ? <LoadingRows label={t("convo.loading")} rows={5} /> : null : Object.hasOwn(conversationInspectorLayout, id) ?
       <ImageViewerHost.Provider value={openImage}><PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
-        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle, forYouHeading }} /></ImageViewerHost.Provider> : null}
-    renderDetail={(tab, detail, close) => binding && <ImageViewerHost.Provider value={openImage}><PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} admitsQuestion={publication?.decisions.admitsQuestion} layoutContext={layoutContext} /></ImageViewerHost.Provider>} />;
+        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, actions: context, publication, panelHandle, forYouHeading }} /></ImageViewerHost.Provider> : null}
+    renderDetail={(tab, detail, close) => binding && <ImageViewerHost.Provider value={openImage}><PanelDetail binding={binding} key={JSON.stringify([binding.threadId, detail.kind, detail.id])} visible={shown} model={model} tabLabel={tab.label} onBack={close} admitsQuestion={publication?.decisions.admitsQuestion} layoutContext={layoutContext} /></ImageViewerHost.Provider>} />;
 }
 
 type InspectorRuntimeValue = {
@@ -1452,7 +1450,7 @@ type InspectorRuntimeValue = {
   forYouHeading?: Ref<HTMLHeadingElement>;
   removal?: AttachmentListControls;
   attachmentHeading?: Ref<HTMLHeadingElement>;
-  jumpQueued(id: string): boolean; artifactPlatform: ReturnType<typeof useArtifactReveal>;
+  jumpQueued(id: string): boolean;
 };
 const InspectorRuntime = createContext<InspectorRuntimeValue | undefined>(undefined);
 
@@ -1809,7 +1807,7 @@ function useInspectorOutputs(context: ThreadContext) {
   useEffect(() => opened && readAttachments ? attachments?.observe(context) : undefined, [opened, readAttachments, attachments, context]);
   useEffect(() => opened && readArtifacts ? artifacts?.observeList(context) : undefined, [opened, readArtifacts, artifacts, context]);
   useEffect(() => opened && readArtifacts && artifactId ? artifacts?.observeHistory(context, artifactId) : undefined, [opened, readArtifacts, artifacts, context, artifactId]);
-  return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });
+  return usePossessionSections({ model, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });
 }
 
 function useInspectorUsage(context: ThreadContext) {

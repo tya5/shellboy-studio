@@ -105,7 +105,7 @@ it("Analytics by Thread renders on a commit of a ranked Thread, not of another T
 it("the Conversation panel renders on a commit of a recipient it shows, not of another Thread", async () => {
   const f = await mounted({ view: "conversation", threadId: "lead" }, context =>
     <ConversationInspectorParts context={context.model.data.threadContext("lead")} sections={["thread-requests"]}
-      runtime={{ model: context.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined }} />,
+      runtime={{ model: context.model, visible: true, shown: true, jumpQueued() { return false; } }} />,
   db => { db.replies.push(pendingReply("sent", "lead", { kind: "thread", thread_id: "shown" }, "Check the plan")); });
   const row = () => f.host.querySelector('[data-panel-row-id="sent"]')?.textContent;
   try {

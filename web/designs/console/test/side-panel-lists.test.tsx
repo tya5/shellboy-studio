@@ -87,7 +87,7 @@ it("shows a Direct child’s accepted activity and waiting count independently",
       pendingReply("child-q", "child", { kind: "name", name: "human" }, "Child question")];
   } });
   const host = document.createElement("div");
-  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, artifactPlatform: undefined, disclosure: { kind: "info" as const, key: 1 } };
+  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() { return false; }, disclosure: { kind: "info" as const, key: 1 } };
   const mark = (id: string) => host.querySelector(`[data-panel-row-id="${id}"] [data-status]`)?.getAttribute("data-status");
   try {
     f.model.pending.observe?.();

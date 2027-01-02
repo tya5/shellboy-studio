@@ -398,7 +398,7 @@ export class ShellboyData {
   readonly startupProgress = computed(() => this.session.value.startupProgress);
   readonly startupStage = computed(() => this.session.value.startupStage);
   readonly ownerLocations = computed(() => this.session.value.locations);
-  readonly localReveal = computed(() => this.session.value.localReveal);
+  readonly revealPlatform = computed(() => this.session.value.revealPlatform);
   readonly enrolledOwner = computed(() => this.session.value.enrolledOwner);
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
