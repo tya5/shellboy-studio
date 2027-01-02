@@ -232,7 +232,7 @@ it("shows and dismisses Reload refusal and uncertain Send independently", async 
     const sent = t.request("message.send", () => true);
     const send = appTabEntries(model, id).find(entry => entry.key === "app-send");
     if (!send || !("onSelect" in send)) throw new Error("Expected Send errors in the tab menu");
-    act(() => send.onSelect?.());
+    act(() => send.onSelect?.(null, null));
     const call = await sent;
     const warning = text("refusal.kind.unconfirmed");
     const visible = domPublication(host, () => !!notice(warning));
