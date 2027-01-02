@@ -99,7 +99,8 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
   const markable = !!image?.path && !!beginAddNote;
   const noteReason = image && !image.path ? labels.noLocalFile : undefined;
   const showNote = !!box && !drawing && hasArea(box);
-  const reset = () => { saving.value = undefined; setZoom(1); setMarking(false); setBox(undefined); setDrawing(false); setNote(""); drag.current = undefined; };
+  const replaceNote = (bounds?: ImageBox) => { saving.value = undefined; setBox(bounds); setNote(""); };
+  const reset = () => { replaceNote(); setZoom(1); setMarking(false); setDrawing(false); drag.current = undefined; };
   useLayoutEffect(() => { if (!open) reset(); }, [open]);
   useLayoutEffect(() => { if (showNote) form.current?.querySelector("textarea")?.focus(); }, [showNote]);
   const go = (target: number) => {
@@ -115,7 +116,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
     return { x: clamp((event.clientX - rect.left) / (rect.width || 1)), y: clamp((event.clientY - rect.top) / (rect.height || 1)) };
   };
   const stopDrag = () => { drag.current = undefined; setDrawing(false); };
-  const cancelNote = () => { saving.value = undefined; setBox(undefined); setMarking(false); setNote(""); markButton.current?.focus(); };
+  const cancelNote = () => { replaceNote(); setMarking(false); markButton.current?.focus(); };
   async function submit() {
     const path = image?.path;
     const img = picture.current;
@@ -149,7 +150,7 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
             event.preventDefault();
             event.currentTarget.setPointerCapture?.(event.pointerId);
             drag.current = { pointer: event.pointerId, anchor: point(event) };
-            setBox(undefined); setNote(""); setDrawing(true);
+            replaceNote(); setDrawing(true);
           }}
           onPointerMove={event => {
             const active = drag.current;
@@ -196,9 +197,9 @@ export function ImageViewer({ t, images, index, onIndex, onClose, getReturnFocus
         </div> : null}
         <div class="image-viewer-group">
           <Button variant="plain" buttonRef={markButton} aria-pressed={marking} tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => {
-            saving.value = undefined; setMarking(!marking); setBox(undefined); setNote(""); setZoom(1);
+            replaceNote(); setMarking(!marking); setZoom(1);
           }}>{labels.markArea}</Button>
-          <Button variant="ghost" tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => { saving.value = undefined; setMarking(false); setZoom(1); setNote(""); setBox(WHOLE_IMAGE); }}>{labels.noteWhole}</Button>
+          <Button variant="ghost" tooltipSlot reason={noteReason} state={!markable && !noteReason ? UNAVAILABLE : undefined} onClick={() => { replaceNote(WHOLE_IMAGE); setMarking(false); setZoom(1); }}>{labels.noteWhole}</Button>
         </div>
       </div>
     </div> : null}

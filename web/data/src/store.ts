@@ -540,6 +540,7 @@ export class ShellboyData {
     return { close: () => {
       if (this.childTotalDemand.get(key) !== demand) return;
       this.childTotalDemand.delete(key);
+      this.totalHints.delete(key);
       demand.cancel.cancel();
       const cuts = new Map(this.childTotalCuts.peek());
       cuts.delete(key);
