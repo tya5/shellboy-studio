@@ -55,11 +55,22 @@ Get-FileHash .\shellboy-studio-desktop-v0.22.0-x86_64-pc-windows-msvc.zip -Algor
 
 - **macOS:** extract the ZIP and open **Shellboy Studio.app**. The app is not signed with an Apple Developer ID and is not notarized; use **Open Anyway** in **System Settings > Privacy & Security** only if you trust the verified download.
 - **Windows:** extract the whole ZIP, keep the files together and open `Shellboy Studio.exe`. The app is unsigned. On a company PC, ask IT if it is blocked; do not bypass SmartScreen, Defender, or application-control policy. [Windows guide](docs/guides/windows-desktop.txt)
-- **Linux:** make the AppImage executable with `chmod +x` and run it in a graphical session. It needs FUSE 2, `xdg-utils` and a default browser. Real Linux desktop use has not yet been verified. [Linux guide](docs/guides/user-guide.md#run-the-linux-desktop-appimage)
+- **Linux:** after verifying the download, run these commands from its folder in a graphical session. You need FUSE 2, `xdg-utils`, and a default browser. Real Linux desktop use has not yet been verified. See the [Linux guide](docs/guides/user-guide.md#run-the-linux-desktop-appimage).
 
-**4. Look around, then connect a model.** Studio opens in your browser at **Connect a model service**, in Japanese if your browser is set to Japanese and in English otherwise. You can open Apps, Settings and the other pages before you connect one. When you are ready, choose a provider and select **Test connection**, or use **Import settings** if you have a portable TOML file.
+  ```sh
+  chmod +x ./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+  ./shellboy-studio-desktop-v0.22.0-x86_64.AppImage
+  ```
 
-**5. Before your first request,** remember that the working folder does not limit what commands can reach: they can read other files your account can read, including credentials, and use the network. "Do not change files" is a request to the model, not a lock. Use a restricted account or a disposable VM with no unrelated secrets.
+**Before your first request,** remember that the working folder does not limit what commands can reach: they can read other files your account can read, including credentials, and use the network. "Do not change files" is a request to the model, not a lock. Use a restricted account or a disposable VM with no unrelated secrets.
+
+**Get a reply.** On **Connect a model service**, choose a provider, enter a key if required, and select **Test connection**. Choose a model and select **Save and use this connection**. On a fresh install, select **New thread**. Type “Reply with the sentence: Setup is ready.” and select **Send**. You’re connected when the reply appears in the conversation, not when the connection test passes.
+
+**Make something yours.** In the same conversation, ask “Make a release checklist with sample items and register it as a Studio App.” Open the App from the reply. If you only get a code block, ask that conversation to save the files and register the folder as a Studio App. Once it opens, ask “Add a Reset button to this App.” Open the updated App and check that the button resets the checklist.
+
+For **External agent**, install the agent and a compatible handler on the Core computer. Follow the [installed-agent setup](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent).
+
+If you use **Import settings**, choose only a trusted TOML file. Studio exports omit API key values. Review the changes and supply your own key if needed before choosing **Start a conversation**.
 
 The desktop package includes [Shellboy Services tools and recipes](docs/guides/user-guide.md#install-and-open-studio) but doesn't start them.
 
@@ -83,13 +94,8 @@ The desktop package includes [Shellboy Services tools and recipes](docs/guides/u
 
 2. Download the `shellboy-studio-v0.22.0` archive for your system from the [release](https://github.com/tya5/shellboy-studio/releases/tag/v0.22.0), verify it against `SHA256SUMS` as above, and extract it.
 
-3. Start the newly installed Core for the same data directory. Leave `shellboy serve` running in a separate terminal; if Core 0.35.0 is already serving that directory, use that instance. This example uses the macOS data directory; see [the others](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#locations-and-precedence).
-
-   ```sh
-   shellboy serve --data-dir "$HOME/Library/Application Support/shellboy/data"
-   ```
-
-4. In another terminal, run `./shellboy-studio` (Windows: `.\shellboy-studio.exe`) from the extracted folder and open the printed URL. Keep its token private.
+3. With default locations, run `shellboy` and leave its terminal open. Skip this step only if Core 0.35.0 is already running under the same OS account for the same data directory.
+4. In another terminal, run `./shellboy-studio` (Windows: `.\shellboy-studio.exe`) from the extracted folder and open the printed URL. Keep its token private. For a custom data directory, pass `--data-dir "FULL_PATH"` to both commands, replacing `FULL_PATH` with the same absolute path.
 
 ## Upgrading and connecting
 
@@ -141,5 +147,13 @@ Studio はブラウザーで開きます。デスクトップ版には、コマ�
 Shellboy は MIT ライセンスです。対応するモデルの API か、互換性のあるローカルサーバーにつないで使います。API の利用には料金がかかることがあります。Claude Code や Codex など、インストール済みのエージェントを使う場合は、「外部エージェント」を選び、対応するハンドラーを設定します。
 
 > **安全について：** コマンドは Core を動かしているアカウントの権限で実行されます。サンドボックスはなく、実行前の確認もありません。初めて試すときは、権限を絞ったアカウント、コンテナ、仮想マシンのいずれかを使ってください。
+
+**返事を受け取る。** **モデルのサービスに接続** でサービスを選び、必要ならキーを入力して **接続を確認** を押します。モデルを選び、**保存してこの接続を使う** を押します。初めて使う場合は **新しいスレッド** を選びます。「準備ができました、と返事してください」と入力して **送信** を押します。接続の確認だけでなく、会話に返事が表示されることを確かめます。
+
+**自分のアプリを作る。** 同じ会話で「サンプル項目入りのリリース用チェックリストを作り、Studio のアプリとして登録して」と頼みます。返事のリンクからアプリを開きます。コードだけが返ってきたら、同じ会話でファイルを保存し、フォルダーをアプリとして登録するよう頼みます。開けたら「このアプリにリセットボタンを追加して」と頼み、追加されたボタンでチェックが元に戻ることを確かめます。
+
+**外部エージェント** を使うには、Core の端末にエージェントと対応するハンドラーをインストールします。[設定手順（英語）](https://github.com/tya5/shellboy/blob/v0.35.0/docs/guides/configuration.md#installed-agent)を参照してください。
+
+**設定を取り込む** には信頼できる TOML のみを使います。Studio の書き出しに API キーの値は入りません。変更を確認し、必要なキーを入力してから **会話を始める** を選びます。
 
 [導入手順（英語）](#start) · [日本語ガイド](docs/guides/user-guide.md#日本語)

@@ -11,8 +11,26 @@ guide folder exists. If the source was configured manually, use its registered
 name. Read the result with the returned `shellboy docs get` command. If the
 current Core has no source for the Studio guides, read `app-guide.md` next
 to this installed agent guide for the layout, sandbox, APIs and limits. An app is a frontend folder (the artifact) plus, when it needs a
-backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
-`shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
+backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register. There is no apps directory.
+
+### Register an App
+
+Run from the parent of `my-checks`. Put `index.html` inside `my-checks`.
+Registration points to the folder; it does not copy it.
+
+Bash (in a Thread shell):
+
+```bash
+shellboy artifact add --thread "$SHELLBOY_THREAD_ID" --uri 'shellboy-app:./my-checks' --title 'Release checks'
+```
+
+PowerShell (in a Thread shell):
+
+```powershell
+shellboy artifact add --thread "$env:SHELLBOY_THREAD_ID" --uri 'shellboy-app:./my-checks' --title 'Release checks'
+```
+
+Outside a Thread shell, replace the variable with the actual Thread ID.
 
 A layout App can subscribe with `shellboy.screen.onChange` to follow the local
 Conversation beside it. Use the existing Thread API for any additional details.
