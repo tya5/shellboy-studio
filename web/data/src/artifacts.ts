@@ -26,7 +26,7 @@ export class ArtifactObservation {
       if (!out.ok) return out;
       const { versions: page, ...header } = out.value;
       return { ok: true, value: { page, header } };
-    });
+    }, { transport: "retain-on-disconnect" });
   }
 
   close(): void { this.list.close(); this.history.close(); }

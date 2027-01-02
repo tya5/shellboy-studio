@@ -1598,7 +1598,7 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
   const readable = model.connection.value === "connected";
   function subject<T extends { loaded?: boolean }>(capability: string, page: T | undefined) {
     const supported = caps.includes(capability);
-    return supported || !readable && page?.loaded ? { supported, page } : undefined;
+    return supported || !readable && page?.loaded ? { page } : undefined;
   }
   return { outputs: {
     attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.attachments.state.value),
@@ -1808,8 +1808,7 @@ function useInspectorOutputs(context: ThreadContext) {
   const opened = useInspectorDemand(context, !!runtime?.shown);
   useEffect(() => opened && readAttachments ? attachments?.observe(context) : undefined, [opened, readAttachments, attachments, context]);
   useEffect(() => opened && readArtifacts ? artifacts?.observeList(context) : undefined, [opened, readArtifacts, artifacts, context]);
-  const readHistory = opened && publication?.artifacts?.supported && model?.connection.value === "connected";
-  useEffect(() => readHistory && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [readHistory, artifacts, context, artifactId]);
+  useEffect(() => opened && readArtifacts && artifactId ? artifacts?.observeHistory(context, artifactId) : undefined, [opened, readArtifacts, artifacts, context, artifactId]);
   return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });
 }
 
