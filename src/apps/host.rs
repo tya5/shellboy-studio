@@ -6,7 +6,10 @@ use super::{
     Apps, ENTRY, Opened, ReadFail,
     catalog::{self, Latest},
 };
-use crate::{hub::SessionGuard, owner::Owner};
+use crate::{
+    hub::{MAX_WATCH, SessionGuard},
+    owner::Owner,
+};
 use axum::{
     body::Body,
     http::{Method, StatusCode, header},
@@ -508,6 +511,9 @@ impl<O: Owner> AppHost<O> {
                 .or(new_session.as_ref())
                 .ok_or(("busy", "Too many sessions".to_owned()))?;
             let new_thread = !hints.threads.contains_key(&thread);
+            if new_thread && hints.threads.len() >= MAX_WATCH {
+                return Err(("busy", "Too many Threads are being watched".to_owned()));
+            }
             let new_list = list && hints.list.is_none();
             if new_thread || new_list {
                 let mut threads: Vec<_> = hints.threads.keys().cloned().collect();
@@ -1099,13 +1105,15 @@ mod tests {
         let watch = |args| apps.call("one", "events.wait", args);
         let quiet = watch(json!({"thread": "quiet"})).await;
         let mut departed = Value::Null;
-        for number in 1..crate::hub::MAX_WATCH {
+        for number in 1..MAX_WATCH {
             let baseline = watch(json!({"thread": format!("old-{number}")})).await;
             assert_eq!(baseline["ok"], true, "{baseline}");
             if number == 1 {
                 departed = baseline["result"]["version"].clone();
             }
         }
+        let full = watch(json!({"thread":"new"})).await;
+        assert_eq!(full["error"]["code"], "busy", "{full}");
         // Renew the quiet Thread only, at the end of the old readers' virtual linger.
         tokio::time::advance(WATCH_LINGER - WATCH_INTERVAL).await;
         hub.hint(["quiet"]);

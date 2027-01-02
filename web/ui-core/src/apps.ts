@@ -3,7 +3,7 @@ import { refusalGeneral, refusalWords } from "./refusal-words";
 import type { Translate as RefusalTranslate } from "./i18n";
 // Apps: the list, the open tabs, and what an app's page reports. Tabs live here, so an app keeps
 // running while other views show. Everything an app sends is treated as text from an untrusted page.
-import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals-core";
+import { computed, effect, signal, untracked, type Signal } from "@preact/signals-core";
 import { peekOwnerScope, recordInfo, scopeInfo, type OwnerScope } from "./owner-connection";
 import { lostConnection } from "../../data/src/errors";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
@@ -84,8 +84,8 @@ export interface OpenApp {
   id: number;
   reloading?: boolean;
   launchRefusal?: LaunchRefusal;
-  /** Studio's last word on the launch, when it is not that it stands: the page stays, and the person's Reopen asks for a new one. */
-  launch?: "ended" | "unconfirmed";
+  /** Studio's verdict on this launch after reconnect. A fresh launch has no reconnect verdict yet. */
+  launch?: "ended" | "unconfirmed" | { standingOn: number };
   name: string;
   query?: string;
   title: string;
@@ -212,8 +212,6 @@ export class AppsModel {
     this.tabs.value = [];
   }
 
-  private readonly launchCheck = signal<number | undefined>(undefined);
-
   private async awaitStanding(session: string, after: number | undefined, cancel: Cancel) {
     let stopWatching = () => {}, stopCancel = () => {};
     try {
@@ -221,8 +219,8 @@ export class AppsModel {
         stopWatching = effect(() => {
           const tab = this.tabs.value.find(tab => tab.session === session);
           if (!tab || tab.launch === "ended") return resolve(undefined);
-          const checked = this.launchCheck.value;
-          if (checked !== undefined && checked !== after && tab.launch !== "unconfirmed"
+          const checked = typeof tab.launch === "object" ? tab.launch.standingOn : undefined;
+          if (checked !== undefined && checked !== after
             && this.data.ownerConnection.value?.serial === checked && this.data.availability.value === "connected") resolve(checked);
         });
         stopCancel = cancel.add(() => resolve(undefined));
@@ -241,10 +239,8 @@ export class AppsModel {
     // A resync retires the read, not its answer.
     await this.ops.appsLaunches(shown, { onFreshValue: value => { standing = value as readonly unknown[]; } });
     if (this.data.ownerConnection.peek()?.serial !== serial || this.data.availability.peek() !== "connected") return;
-    batch(() => {
-      this.settleLaunches(shown, session => !standing ? "unconfirmed" : standing.includes(session) ? undefined : "ended");
-      this.launchCheck.value = serial;
-    });
+    this.settleLaunches(shown, session => !standing ? "unconfirmed"
+      : standing.includes(session) ? { standingOn: serial } : "ended");
   }
 
   /** An ended launch stays ended, whichever answer comes last: only Reopen makes another. */
