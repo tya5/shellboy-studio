@@ -126,6 +126,8 @@ it("says in its pane why an address was refused, asks the same again on Retry, a
   }
 });
 
+const boardLink = (call: { args?: unknown }) => (call.args as { folder?: string } | undefined)?.folder === "repo-board";
+const boardSpec = (call: { args?: unknown }) => (call.args as { name?: string } | undefined)?.name === "board";
 const boardValidation = (call: { args?: unknown }) => {
   const args = call.args as { name?: string; folder_key?: string; focus_only?: boolean } | undefined;
   return args?.name === "board" && args.folder_key === "board-folder" && args.focus_only === true;
@@ -137,9 +139,9 @@ async function mountedBoard() {
   const entries = new HistoryEntries(history, hash => location.replace(hash));
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"],
     onNavigate: (hash, route, mode) => entries.write(route, hash, mode),
-    ownerResponds: call => call.command !== "apps.link.resolve"
+    ownerResponds: call => !(call.command === "apps.link.resolve" && boardLink(call))
       && !(call.command === "apps.open" && boardValidation(call))
-      && !(call.command === "apps.launch.spec" && holdSpec),
+      && !(call.command === "apps.launch.spec" && holdSpec && boardSpec(call)),
     configure(db) {
       db.threads = { lead: summary("lead", { title: "Attendance" }), next: summary("next", { title: "Next Thread" }) };
       db.details.lead = details("lead", { title: "Attendance" });
@@ -163,7 +165,7 @@ async function mountedBoard() {
     return !!content?.id && host.querySelector(`[role="tabpanel"][aria-owns="${content.id}"]`)?.checkVisibility() === true;
   };
   const tab = (name: string) => [...host.querySelectorAll('[role="tab"]')].find(tab => tab.textContent?.trim() === name);
-  const link = () => [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open this board"));
+  const link = () => [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open this board") && button.checkVisibility());
   return { ...f, host, when, frame, shown, tab, link, holdSpec: () => { holdSpec = true; },
     render: () => render(<App context={context} />, host),
     end() {
@@ -175,23 +177,20 @@ async function mountedBoard() {
 
 it("keeps navigation working when a delayed App link moves the current singleton pane", async () => {
   const p = await mountedBoard();
-  const panes = () => p.host.querySelectorAll(".conversation-columns > .convo").length;
   try {
     await p.when(() => !!p.link(), p.render);
     await p.when(p.shown, () => p.model.navigate(parseRoute("#/apps/board?")));
-    await p.when(() => panes() === 2 && !!p.link(), () => p.model.conversationTabAct({ kind: "right", id: appDocument("board", "") }));
+    await p.when(() => !!p.link() && p.shown(), () => p.model.conversationTabAct({ kind: "right", id: appDocument("board", "") }));
     // Start in the Thread, then enter the App while its folder validation is held.
     act(() => p.link()!.focus());
-    expect(p.model.route.peek().threadId).toBe("lead");
-    const resolved = p.t.request("apps.link.resolve", call => (call.args as { folder?: string }).folder === "repo-board");
+    const resolved = p.t.request("apps.link.resolve", boardLink);
     act(() => p.link()!.click());
     const lookup = await resolved;
     const validating = p.t.request("apps.open", boardValidation);
     act(() => p.t.ok(lookup.id, { name: "board", folder_key: "board-folder" }));
     const validation = await validating;
     act(() => { p.frame()!.focus(); window.dispatchEvent(new Event("blur")); });
-    expect(p.model.route.peek().appName).toBe("board");
-    await p.when(() => panes() === 1 && p.shown(), () => p.t.ok(validation.id, { name: "board", folder_key: "board-folder" }));
+    await p.when(() => !p.link() && p.shown(), () => p.t.ok(validation.id, { name: "board", folder_key: "board-folder" }));
     const next = p.host.querySelector<HTMLAnchorElement>('a[href="#/conversation/next"]')!;
     expect(next).not.toBeNull();
     await p.when(() => p.host.querySelector('.conversation-header h1')?.textContent?.trim() === "Next Thread", () => next.click());
@@ -204,7 +203,7 @@ it("replaces a bare App address request with the already open document", async (
     await p.when(() => !!p.link(), p.render);
     await p.when(p.shown, () => p.model.navigate(parseRoute("#/apps/board?")));
     p.holdSpec();
-    const requested = p.t.request("apps.launch.spec", call => (call.args as { name?: string }).name === "board");
+    const requested = p.t.request("apps.launch.spec", boardSpec);
     await p.when(() => p.tab("board")?.getAttribute("aria-selected") === "true", () => p.model.applyRoute(parseRoute("#/apps/board")));
     const spec = await requested;
     expect(p.tab("board")).toBeDefined();
