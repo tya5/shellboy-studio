@@ -5,7 +5,7 @@ import { openFileLink, saveFileLinkDownload, type FileLinkReason } from "../../.
 import { shownFileUrl, type HistoryItem, type ThreadDetails } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
 import { FileFrame, type FrameFile } from "./FileFrame";
-import { fileRefusal, noFiles, saveFile, useFileAttempts, type FileAct, type Said } from "./file-actions";
+import { fileRefusal, noFiles, saveFile, useFileAttempts, type FileAttempts } from "./file-actions";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
 import { ownerScope, peekOwnerScope, scopeInfo, type OwnerScope, type OwnerSource, type ScreenData } from "../../../ui-core/src/owner-connection";
@@ -31,7 +31,7 @@ const FileFeedback = createContext<{
   begin: (target: Target, origin: HTMLElement) => (reason: Failure) => void;
   reveal: (target: Target, origin: HTMLElement) => void;
   dismiss: () => void;
-  download: { said(key: string): Said; run(key: string, act: FileAct): void };
+  actions: FileAttempts;
 } | undefined>(undefined);
 
 export function ConversationFileFeedback({ model, scope, children, port = browser }: {
@@ -40,7 +40,7 @@ export function ConversationFileFeedback({ model, scope, children, port = browse
   const owner = ownerScope(model.data);
   const mounted = useContext(MountedConversation);
   const binding = scope ?? mounted;
-  const downloads = useFileAttempts(binding);
+  const actions = useFileAttempts(binding);
   const [failure, setNotice] = useState<{ owner: typeof owner; binding: typeof binding; reason: Failure; path: string; origin: HTMLElement }>();
   const latest = useRef<symbol>();
   const revealing = useRef(new Set<AbortController>());
@@ -73,7 +73,7 @@ export function ConversationFileFeedback({ model, scope, children, port = browse
     }
   }
   const t = model.t.value;
-  return <FileFeedback.Provider value={{ port, begin, reveal, download: downloads, dismiss: () => setNotice(undefined) }}>
+  return <FileFeedback.Provider value={{ port, begin, reveal, actions, dismiss: () => setNotice(undefined) }}>
     {children}<MessageFileNotice failure={current ? {
       status: t(`fileLink.${current.reason}`), path: current.path, label: t("fileLink.dismiss"),
       dismiss: ownsFocus => {
@@ -153,9 +153,8 @@ function ConversationFileFrame({ file, downloadAddress, ...frame }: Omit<Compone
 }) {
   const feedback = useContext(FileFeedback);
   const perform = feedback?.port.perform ?? openFileLink;
-  const downloads = feedback?.download;
-  const download = downloads && { said: downloads.said(frame.place), run: () => downloads.run(frame.place, saveFile(frame.model, downloadAddress)) };
-  return <FileFrame {...frame} file={file && { url: file.url, read: file.read, download, reveal: async signal => {
+  const actions = feedback && { owner: feedback.actions, save: saveFile(frame.model, downloadAddress) };
+  return <FileFrame {...frame} file={file && { url: file.url, read: file.read, actions, reveal: async signal => {
     if (!file.target) return "fileLink.owner_changed";
     const result = await perform(file.target.instance, file.target.path, "reveal", signal);
     return result.kind === "revealed" ? undefined : fileRefusal(result.kind === "refused" ? result.reason : "unavailable");

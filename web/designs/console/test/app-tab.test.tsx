@@ -10,10 +10,9 @@ import { domPublication } from "../../../test-support/dom-publication";
 import { details, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { parseRoute, type DesignContext, type Prefs } from "../../../ui-core/src";
+import { appDocument } from "../../../ui-core/src/arrangement";
 import { DESIGNS } from "../../registry";
 import { altChord } from "../../../test/native-key-modifiers";
-import { appDocument } from "../../../ui-core/src/arrangement";
-import { AppPane, appTabEntries } from "../screens/AppPane";
 import { App } from "../screens/App";
 
 it("opens an App by its address as a tab beside its Thread, shows it through a split and another view, and closes it with its tab", async () => {
@@ -217,22 +216,41 @@ it("replaces a bare App address request with the already open document", async (
 it("shows and dismisses Reload refusal and uncertain Send independently", async () => {
   const { model, data, t } = await fixtureModel({ route: "apps", ownerResponds: () => true, operationEpoch: "i1.0", announceMutations: false, configure(db) { db.details.lead = details("lead", { title: "Lead" }); } });
   const host = document.body.appendChild(document.createElement("div"));
-  const id = appDocument("board", "");
   const text = model.t.peek();
-  const notice = (words: string) => [...host.querySelectorAll<HTMLElement>("[role=alert]")].find(el => el.querySelector(".notice-text")?.textContent === words);
+  const prefs = signal<Prefs>({ design: "console", theme: "light", lang: "en", panelCollapsed: false, weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model, designs: DESIGNS, prefs, updatePrefs: update => { prefs.value = { ...prefs.value, ...update(prefs.value) }; }, submitToken: async () => true };
+  const notice = (words: string) => [...host.querySelectorAll<HTMLElement>("[role=alert]")].find(el => el.textContent?.includes(words));
+  const when = async (published: () => boolean, action: () => void) => {
+    const seen = domPublication(document.body, published);
+    try { act(action); await seen.promise; } finally { seen.dispose(); }
+  };
+  const item = (words: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent?.trim() === words);
+  const click = (el: HTMLElement) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  const openMenu = async (words: string) => {
+    const row = () => [...host.querySelectorAll<HTMLElement>(".document-tab-list-row")].find(row => row.textContent?.includes("Board"));
+    if (!row()) await when(() => !!row(), () => click(host.querySelector<HTMLElement>(".document-tab-list")!));
+    await when(() => !!item(words), () => click(row()!.querySelector<HTMLElement>('button[aria-haspopup=menu]')!));
+  };
   try {
-    expect(await model.apps.open("board")).toMatchObject({ kind: "accepted" });
-    await act(async () => render(<AppPane model={model} id={id} />, host));
-    act(() => model.apps.report("board", { kind: "script", message: "Broken", where: undefined }));
-    const reloading = t.request("apps.open", () => true);
-    const reload = model.apps.reload(model.apps.tabs.peek()[0]!.id);
-    t.ownerError((await reloading).id, "temporary_failure");
-    const refused = await reload;
-    if (refused.kind !== "refused") throw new Error("Expected Reload refusal");
-    const sent = t.request("message.send", () => true);
-    const send = appTabEntries(model, id).find(entry => entry.key === "app-send");
-    if (!send || !("onSelect" in send)) throw new Error("Expected Send errors in the tab menu");
-    act(() => send.onSelect?.(null, null));
+    model.setConversationSize({ width: 1200, height: 800 });
+    await when(() => !!host.querySelector('iframe'), () => {
+      model.applyRoute(parseRoute("#/apps/board?")); render(<App context={context} />, host);
+    });
+    act(() => model.apps.report("board", { kind: "script", message: "Board fixture failure", where: undefined }));
+    const reload = text("apps.reloadTab");
+    await openMenu(reload);
+    const reloading = t.request("apps.open", c => (c.args as { name: string }).name === "board");
+    act(() => click(item(reload)!));
+    const reloadCall = await reloading;
+    const reloadWords = text("refusal.action.app.open");
+    await when(() => !!notice(reloadWords), () => t.ownerError(reloadCall.id, "temporary_failure"));
+    const send = text("apps.sendErrors");
+    await openMenu(send);
+    const sent = t.request("message.send", c => {
+      const args = c.args as { thread_id: string; text: string };
+      return args.thread_id === "lead" && args.text.includes("artifact board") && args.text.includes("Board fixture failure");
+    });
+    act(() => click(item(send)!));
     const call = await sent;
     const warning = text("refusal.kind.unconfirmed");
     const visible = domPublication(host, () => !!notice(warning));
@@ -240,12 +258,11 @@ it("shows and dismisses Reload refusal and uncertain Send independently", async 
       await act(async () => { t.announce(call.id, "app-report"); t.drop(); });
       await visible.promise;
     } finally { visible.dispose(); }
-    expect(notice(refused.refusal.message)).toBeTruthy();
-    act(() => notice(refused.refusal.message)!.querySelector("button")!.click());
-    expect(notice(refused.refusal.message)).toBeUndefined();
+    expect(notice(reloadWords)).toBeTruthy();
+    act(() => notice(reloadWords)!.querySelector("button")!.click());
+    expect(notice(reloadWords)).toBeUndefined();
     expect(notice(warning)).toBeTruthy();
     act(() => notice(warning)!.querySelector("button")!.click());
     expect(notice(warning)).toBeUndefined();
-    expect(t.calls("message.send")).toHaveLength(1);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });

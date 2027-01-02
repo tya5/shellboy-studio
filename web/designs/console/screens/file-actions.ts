@@ -15,37 +15,55 @@ export type FileAct = (signal: AbortSignal) => Promise<MessageKey | undefined>;
 /** The one owner of a file's running actions (Studio issue 769): the frame, a list row and the viewer. They end with `scope`. */
 export function useFileAttempts(scope: unknown) {
   const scheduler = useContext(SchedulerContext);
-  const attempts = useMemo(() => new Map<string, Attempt>(), [scope, scheduler]);
+  const groups = useMemo(() => new Map<string, { latest: string; attempts: Map<string, Attempt> }>(), [scope, scheduler]);
   const [, update] = useState(0);
   const publish = () => update(n => n + 1);
   const forget = (stays: (key: string) => boolean) => {
-    for (const [key, attempt] of attempts) {
+    for (const [key, group] of groups) {
       if (stays(key)) continue;
-      attempt.abort.abort(); attempt.clear?.(); attempts.delete(key);
+      for (const attempt of group.attempts.values()) { attempt.abort.abort(); attempt.clear?.(); }
+      groups.delete(key);
     }
   };
-  useLayoutEffect(() => () => forget(() => false), [attempts]);
+  useLayoutEffect(() => () => forget(() => false), [groups]);
   return {
-    said: (key: string): Said => attempts.get(key)?.said ?? {},
+    said: (key: string, action = ""): Said => groups.get(key)?.attempts.get(action)?.said ?? {},
+    latest(key: string): Said {
+      const group = groups.get(key);
+      return group?.attempts.get(group.latest)?.said ?? {};
+    },
     forget,
-    run(key: string, act: FileAct, done?: MessageKey): void {
-      const prior = attempts.get(key);
-      if (prior?.said.running) return;
-      prior?.clear?.();
+    run(key: string, act: FileAct, done?: MessageKey, action = ""): void {
+      const group = groups.get(key) ?? { latest: action, attempts: new Map<string, Attempt>() };
+      const { attempts } = group;
+      if (attempts.get(action)?.said.running) return;
+      // Older operations may finish, but their results never speak after a newer press.
+      for (const [slot, prior] of attempts) if (!prior.said.running) { prior.clear?.(); attempts.delete(slot); }
       const attempt: Attempt = { abort: new AbortController(), said: { running: true } };
-      attempts.set(key, attempt); publish();
+      group.latest = action;
+      groups.set(key, group);
+      attempts.set(action, attempt); publish();
+      const current = () => groups.get(key) === group && attempts.get(action) === attempt;
+      const retire = () => {
+        attempts.delete(action);
+        if (!attempts.size) groups.delete(key);
+        publish();
+      };
       void act(attempt.abort.signal).catch((): MessageKey => "fileLink.unavailable").then(failed => {
-        if (attempts.get(key) !== attempt) return;
-        if (!failed && !done) { attempts.delete(key); publish(); return; }
-        attempt.said = failed ? { failed } : done ? { done } : {};
-        if (!failed && done) attempt.clear = scheduler.timeout(() => {
-          if (attempts.get(key) === attempt) { attempts.delete(key); publish(); }
-        }, 1500);
+        if (!current()) return;
+        if (group.latest !== action) { retire(); return; }
+        if (failed) attempt.said = { failed };
+        else if (done) {
+          attempt.said = { done };
+          attempt.clear = scheduler.timeout(() => { if (current()) retire(); }, 1500);
+        } else { retire(); return; }
         publish();
       });
     },
   };
 }
+
+export type FileAttempts = ReturnType<typeof useFileAttempts>;
 
 export const fileRefusal = (reason: FileLinkReason | undefined): MessageKey | undefined => reason && `fileLink.${reason}`;
 

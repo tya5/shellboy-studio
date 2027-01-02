@@ -508,7 +508,7 @@ it("opens an inspector artifact in the selected Conversation viewer with the ima
   } finally { drawFixture(null, host); closeHistory?.(); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("does not add a cancelled crop or close the replacement note", async () => {
+it.each(["Cancel", "redraw"])("does not add an old crop or close the replacement note after %s", async replacement => {
   const { model, binding, target } = viewerModel();
   const host = document.body.appendChild(document.createElement("div"));
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
@@ -519,7 +519,6 @@ it("does not add a cancelled crop or close the replacement note", async () => {
   });
   const press = (label: Parameters<typeof t>[0]) => act(() => button(sheet()!, t(label))!.click());
   const note = (value: string) => {
-    press("viewer.noteWhole");
     const field = sheet()!.querySelector("textarea")!;
     act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
   };
@@ -528,10 +527,23 @@ it("does not add a cancelled crop or close the replacement note", async () => {
       <Opener images={[{ src: "/diagram.png", alt: "Diagram", path: "diagram.png" }]} />
     </ConversationImageViewer>, host));
     await act(async () => host.querySelector<HTMLButtonElement>("#open-viewer")!.click());
-    note("Cancelled note");
+    const drag = (from: number, to: number) => act(() => {
+      const surface = sheet()!.querySelector(".image-viewer-surface")!;
+      for (const [type, at] of [["pointerdown", from], ["pointerup", to]] as const) {
+        surface.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: "touch", clientX: at, clientY: at }));
+      }
+    });
+    if (replacement === "Cancel") press("viewer.noteWhole");
+    else {
+      vi.spyOn(sheet()!.querySelector("img")!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+      press("viewer.markArea");
+      drag(10, 30);
+    }
+    note("Old note");
     press("viewer.addNote");
     await started;
-    press("viewer.cancelNote");
+    if (replacement === "Cancel") { press("viewer.cancelNote"); press("viewer.noteWhole"); }
+    else drag(50, 80);
     note("Replacement note");
     await act(async () => held(new Blob(["png"], { type: "image/png" })));
     expect(model.pageDrafts.get(target).images).toHaveLength(0);

@@ -18,4 +18,4 @@ The component only draws. `screens/FileFrame.tsx` binds it to one file, for the 
 
 Do not add a player of our own, a second place for a file's actions, explanatory text, or a height of its own in a caller.
 
-In Conversation, Download belongs to the open Thread and the file. Scrolling its row out of the mounted window does not stop the handoff; a refusal is shown in the same frame when it returns.
+In Conversation, Download and Show in Folder belong to the open Thread and the file. Scrolling its row out of the mounted window does not stop the handoff. When the frame returns, only the most recent press can supply its action result.
