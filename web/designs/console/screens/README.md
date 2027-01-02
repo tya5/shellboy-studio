@@ -149,8 +149,9 @@ Use `Section` for a titled Activity list. Pass the read resource (`value`,
 - Refresh in flight: keep the last rows, count, and accepted empty caption.
   `panelPageState` uses PageRun's `emptyAllowed` without gating it on request
   activity. Do not reconstruct emptiness from retained rows, coverage or cursor fields.
-- Refresh failed or disconnected: keep the accepted rows and show the failure.
-  A paged section does not show a settled-empty caption in this state.
+- Disconnected: keep the accepted rows, count, and accepted empty caption.
+- Refresh failed: keep the accepted rows and show the failure instead of a
+  settled-empty caption.
 
 Read-backed empty lines (#303):
 

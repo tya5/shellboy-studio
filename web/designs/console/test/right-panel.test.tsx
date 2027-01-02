@@ -1578,22 +1578,27 @@ describe('right panel purpose',()=>{
    ownerResponds: call => call.command !== 'attachment.list',
   });
   const page = f.host.querySelector('#panel-page-outputs')!;
-  const attachments = () => namedRegion(page, f.model.t.value('panel.attachments'));
+  const t = f.model.t.value;
+  const attachments = () => namedRegion(page, t('panel.attachments'));
+  const caption = () => attachments()?.querySelector('[data-section-slot="empty"]')?.textContent;
+  const connection = () => f.host.querySelector(`#${CONNECTION_STATUS_ID}`)?.textContent;
   try {
    const initial = threadRead(f, 'attachment.list');
    await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
    const call = await initial;
+   expect(attachments()).toBeTruthy();
+   expect(caption()).toBeUndefined();
    await interact(() => f.t.ok(call.id, {items: []}));
-   await observePublication(page, () => attachments()?.textContent?.includes(f.model.t.value('panel.emptyList')) === true);
-   const accepted = attachments()?.textContent;
+   await observePublication(page, () => caption() === t('panel.emptyList'));
+   await observePublication(f.host, () => connection() === t('conn.connected'));
    const owner = f.data.owner.peek();
    if (owner.state !== 'connected') throw new Error('Expected a connected fixture owner');
    await interact(() => f.t.drop());
-   expect(f.data.connection.peek()).not.toBe('open');
-   expect(attachments()?.textContent).toBe(accepted);
+   await observePublication(f.host, () => connection() === t('conn.reconnecting') || connection() === t('conn.disconnected'));
+   expect(caption()).toBe(t('panel.emptyList'));
    await interact(() => { f.t.open(); f.t.push({ t: 'hello', enrolled_owner: null, bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
-   expect(f.data.connection.peek()).toBe('open');
-   expect(attachments()?.textContent).toBe(accepted);
+   await observePublication(f.host, () => connection() === t('conn.connected'));
+   expect(caption()).toBe(t('panel.emptyList'));
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
